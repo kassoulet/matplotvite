@@ -56,6 +56,6 @@ Version support
 ---------------
 
 The backend targets pandas 2.x and 3.x. CI runs the tests against the latest
-pandas release resolved for each supported Python version (3.9 through 3.14);
+pandas release resolved for each supported Python version (3.10 through 3.14);
 pandas 2.x is used where pandas 3.x no longer supports the interpreter. Older
 pandas releases are not tested.

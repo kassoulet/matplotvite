@@ -1,4 +1,4 @@
-# python-floor: 3.9
+# python-floor: 3.10
 # The PEP 517 backend used to build and install the extension.
 #
 # Regenerate with `python tools/check_requirements.py --write`.

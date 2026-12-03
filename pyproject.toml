@@ -9,7 +9,7 @@ name = "matplotvite"
 dynamic = ["version"]
 description = "Matplotlib-style static plots rendered in Rust, with numpy as the only Python dependency"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE", "assets/fonts/LICENSE_DEJAVU.txt",
                  "assets/fonts/LICENSE_GEIST_OFL.txt"]
@@ -22,7 +22,6 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -35,10 +34,10 @@ dependencies = ["numpy"]  # numpy only; no matplotlib, no Pillow
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8",
+    "pytest>=9",
     "pytest-cov>=6",
-    # Hypothesis 6.170 requires Python 3.11; keep the 3.9/3.10 resolution on
-    # the last release that supports them.
+    # Hypothesis 6.170 requires Python 3.11; keep the 3.10 resolution on
+    # the last release that supports it.
     "hypothesis==6.100.0; python_version < '3.11'",
     "hypothesis>=6.100; python_version >= '3.11'",
     "ruff==0.17.6",
@@ -47,7 +46,7 @@ dev = [
 ]
 
 test = [
-    "pytest>=8",
+    "pytest>=9",
     "pytest-cov>=6",
     "hypothesis==6.100.0; python_version < '3.11'",
     "hypothesis>=6.100; python_version >= '3.11'",
@@ -63,6 +62,8 @@ Issues = "https://github.com/kassoulet/matplotvite/issues"
 Changelog = "https://github.com/kassoulet/matplotvite/blob/main/CHANGELOG.md"
 
 [tool.ruff]
+# Keep the lint target at the oldest syntax still written: raising it to the
+# runtime floor (3.10) would demand PEP 604 annotations across the package.
 target-version = "py39"
 
 [tool.ruff.lint]

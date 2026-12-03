@@ -29,22 +29,22 @@ pip install matplotvite
 
 Wheels are published to PyPI from each `v*` version tag: Linux glibc and musl 1.2
 (x86_64, aarch64), macOS (arm64, x86_64) and Windows (x64, arm64). They use the
-stable ABI, so a single wheel serves CPython 3.9 and newer; other platforms
+stable ABI, so a single wheel serves CPython 3.10 and newer; other platforms
 install from the sdist.
 
 The latest release is 0.7.0; version tags after it publish automatically.
 
 ### Python support
 
-Matplotvite supports CPython 3.9 through 3.14. CI runs every supported minor at
+Matplotvite supports CPython 3.10 through 3.14. CI runs every supported minor at
 least once, using the stable-ABI wheel on Linux; macOS and Windows use the
 current hosted interpreters. PyPy and free-threaded builds are not tested.
 
-CPython 3.9 and 3.10 are past their upstream end-of-life dates (31 October 2025
-and 31 October 2026). They remain supported in the 0.6.x line because the
-`cp39-abi3` wheel covers them without a separate build. A future minor release
-may drop them; dropping a Python version is recorded in the changelog and is a
-minor change under the pre-1.0 compatibility policy.
+CPython 3.9 reached its upstream end-of-life on 31 October 2025 and is no
+longer supported. 3.10 remains supported for now even though its own
+end-of-life date (31 October 2026) has passed; dropping a Python version is
+recorded in the changelog and is a minor change under the pre-1.0
+compatibility policy.
 
 ### API stability
 
@@ -154,8 +154,8 @@ sources. Nothing on the drawing path shells out or links a system graphics libra
 Type stubs (`.pyi`) and the PEP 561 `py.typed` marker ship in the wheel, so editors
 and type checkers see the public API; CI runs `mypy.stubtest` against the
 installed wheel to catch stub drift. Wheels use CPython's stable ABI
-(`cp39-abi3`), so one build per platform and Linux libc supports Python 3.9 and
-newer.
+(`cp310-abi3`), so one build per platform and Linux libc supports Python 3.10
+and newer.
 
 ## Usage
 ```python

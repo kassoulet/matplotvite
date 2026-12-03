@@ -9,6 +9,17 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ## [Unreleased]
 
+### Changed
+
+- Python 3.9 is no longer supported: `requires-python` is now 3.10, the
+  stable-ABI wheels are `cp310-abi3`, and the test dependencies require
+  `pytest>=9`. Python 3.9 left upstream support on 31 October 2025.
+
+### Security
+
+- Updated `pin-project-lite` to 0.2.19, the first release that fixes the
+  unsound drop guarantee and is not yanked.
+
 ## [0.7.0] - 2026-11-27
 
 ### Added

@@ -233,11 +233,11 @@ jobs:
       matrix:
         # macOS and Windows wheels only exist on tags and release/ branches.
         os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
-        # Every supported minor (3.9 through 3.14) runs at least once on Linux.
+        # Every supported minor (3.10 through 3.14) runs at least once on Linux.
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         exclude:
-          # Python 3.9 and 3.10 are no longer available on current hosted
-          # macOS/Windows images; the stable-ABI wheel still supports them.
+          # Python 3.10 is no longer available on current hosted macOS/Windows
+          # images; the stable-ABI wheel still supports it.
           - os: macos-latest
             python: "3.10"
           - os: macos-latest
@@ -248,9 +248,6 @@ jobs:
             python: "3.13"
           - os: windows-latest
             python: "3.10"
-        include:
-          - os: ubuntu-22.04
-            python: "3.9"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -330,8 +327,8 @@ jobs:
           wheels = glob.glob("wheel-a/*.whl")
           assert len(wheels) == 1, wheels
           # The sdist must keep the abi3 configuration, or every interpreter
-          # above 3.9 would lose its wheel.
-          assert "cp39-abi3" in pathlib.Path(wheels[0]).name, wheels[0]
+          # above 3.10 would lose its wheel.
+          assert "cp310-abi3" in pathlib.Path(wheels[0]).name, wheels[0]
           print(f"built {wheels[0]}")
           PY
       - name: Install and smoke-test the sdist wheel

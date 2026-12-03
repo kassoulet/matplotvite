@@ -127,8 +127,8 @@ jobs:
         with:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
-          # Same stable-ABI wheel as CI: one cp39-abi3 build serves every
-          # interpreter above 3.9, so the matrix only varies by platform.
+          # Same stable-ABI wheel as CI: one cp310-abi3 build serves every
+          # interpreter above 3.10, so the matrix only varies by platform.
           # musllinux cross images autodetect Python; manylinux needs it named.
           args: --release --out dist ${{ matrix.interpreter && format('--interpreter {0}', matrix.interpreter) || '' }}
       - name: Build the sdist

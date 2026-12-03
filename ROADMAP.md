@@ -315,4 +315,4 @@ Animation (`FuncAnimation`), widgets, `%matplotlib inline`, and non-GPUI GUI bac
 - prek pre-commit hooks: fast checks only — `cargo fmt`, `cargo clippy --deny warnings`, whitespace/EOF checks, Bandit, and a commit-msg check that rejects `Co-Authored-By` trailers
 - prek pre-push hooks: `cargo test`, `pytest` (after `maturin develop --release`), and the mandatory security audit
 - Mandatory security scan on pre-push and CI: `cargo audit`, Bandit on runtime Python, `pip-audit`, and secret-key detection
-- Python test matrix: 3.9 → 3.14 on every PR (`maturin develop --release`, then `pytest`)
+- Python test matrix: 3.10 → 3.14 on every PR (`maturin develop --release`, then `pytest`)
