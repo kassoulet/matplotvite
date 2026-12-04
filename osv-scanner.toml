@@ -1,0 +1,15 @@
+# Accepted advisories for the dependency scanners (osv-scanner, and therefore
+# Scorecard's Vulnerabilities check). Both are "unmaintained" notices with no
+# patched release; deny.toml carries the same two IDs for cargo-deny.
+#
+# Re-check at the expiry date: the notices clear when the PDF stack moves off
+# these crates (svg2pdf -> usvg 0.49+/harfrust, plotters -> a skrifa backend).
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+reason = "ttf-parser is unmaintained. It is pulled by svg2pdf 0.13 (fontdb) and by plotters' ab_glyph text backend; no patched release exists, and no known exploit applies to the embedded fonts."
+effectiveUntil = 2027-06-30
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+reason = "rustybuzz is unmaintained. svg2pdf 0.13 pins usvg 0.45, which uses it for text shaping; usvg 0.49+ already uses harfrust, so the notice clears when svg2pdf follows. No patched release exists."
+effectiveUntil = 2027-06-30
