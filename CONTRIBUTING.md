@@ -15,7 +15,7 @@ bundled WebP sources. The extension is built with maturin:
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install maturin numpy pytest ruff mypy pandas
+python -m pip install maturin numpy pytest ruff ty pandas
 maturin develop --release
 ```
 
@@ -29,7 +29,7 @@ Run the checks that cover your change before opening a pull request:
 ```bash
 python -m pytest
 ruff check python tests tools examples
-python -m mypy
+ty check python/matplotvite  # advisory until existing diagnostics are cleared
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets

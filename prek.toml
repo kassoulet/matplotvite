@@ -47,5 +47,7 @@ hooks = [
   { id = "cargo-deny", name = "cargo deny", entry = "sh -c 'if command -v cargo-deny >/dev/null; then cargo deny check; else echo cargo-deny not installed, CI runs it; fi'", language = "system", pass_filenames = false, stages = ["pre-push"] },
   # CI always runs trivy; locally it only runs when the binary is installed.
   { id = "trivy", name = "trivy fs", entry = "sh -c 'if command -v trivy >/dev/null; then trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --skip-dirs target,fuzz/target,.venv --exit-code 1 --quiet .; else echo trivy not installed, CI runs it; fi'", language = "system", pass_filenames = false, stages = ["pre-push"] },
+  # Secret scanning: only runs locally when gitleaks is installed.
+  { id = "gitleaks", name = "gitleaks", entry = "sh -c 'if command -v gitleaks >/dev/null; then gitleaks git --pre-commit --staged --redact --verbose; else echo gitleaks not installed, skipping; fi'", language = "system", pass_filenames = false },
   { id = "no-co-authored-by", name = "reject Co-Authored-By trailers", entry = "python tools/check_commit_message.py", language = "python", stages = ["commit-msg"] },
 ]

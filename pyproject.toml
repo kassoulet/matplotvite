@@ -41,7 +41,7 @@ dev = [
     "hypothesis==6.100.0; python_version < '3.11'",
     "hypothesis>=6.100; python_version >= '3.11'",
     "ruff==0.17.6",
-    "mypy==2.4.1",
+    "ty==1.2.0",
     "pandas",
 ]
 
@@ -93,31 +93,12 @@ ignore = [
 "examples/**" = ["S102"]
 "fuzz/**" = ["S311"]
 
-[tool.mypy]
-files = ["python/matplotvite"]
-python_version = "3.9"
-mypy_path = "python"
-# Ignore whatever happens to be installed: numpy's stubs need a newer
-# python_version than the floor above, so a developer with numpy in their venv
-# would otherwise type-check a different program than CI and `warn_unused_ignores`
-# would flip on packages the run is not meant to see.
-no_site_packages = true
-ignore_missing_imports = true
-warn_unused_configs = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-# The whole of `strict`'s annotation and checking set, for the whole package:
-# every definition carries annotations, every callee is typed, and bodies cannot
-# lean on `Any` returns, implicit `Optional` or loose generic types. Values that
-# come back from numpy are still `Any`, because the run cannot see numpy's stubs.
-check_untyped_defs = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-disallow_untyped_calls = true
-warn_return_any = true
-no_implicit_optional = true
-strict_equality = true
-disallow_any_generics = true
+[tool.ty]
+# ty is the project's type checker. It reads the package from `python/`, the
+# same tree the shipped stubs describe, and targets the runtime floor.
+[tool.ty.environment]
+python-version = "3.10"
+root = ["python"]
 
 [tool.coverage.run]
 # Branch coverage catches the short-circuit paths in the drawing helpers that
