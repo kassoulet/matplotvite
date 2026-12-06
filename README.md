@@ -25,8 +25,11 @@ only Python runtime dependency.
 ## Install
 
 ```bash
-pip install matplotvite
+uv pip install matplotvite
 ```
+
+See the [installation and quickstart guide](https://kassoulet.github.io/matplotvite/api/quickstart.html)
+for a first figure and the supported save formats.
 
 Wheels are published to PyPI from each `v*` version tag: Linux glibc and musl 1.2
 (x86_64, aarch64), macOS (arm64, x86_64) and Windows (x64, arm64). They use the
@@ -63,7 +66,7 @@ promise.
 ### Build from source
 
 ```bash
-pip install maturin numpy
+uv pip install maturin numpy
 maturin develop --release
 ```
 
@@ -503,7 +506,7 @@ Criterion provides the lower-noise, output-stage measurements.
 
 ```bash
 maturin develop --release
-pip install pytest ruff ty
+uv pip install pytest ruff ty
 pytest
 ruff check python tests tools examples
 ty check python/matplotvite  # advisory until existing diagnostics are cleared
@@ -531,7 +534,7 @@ with Bandit, and audits installed Python packages with `pip-audit`:
 
 ```bash
 cargo install cargo-audit --locked
-pip install "bandit>=1.9" "pip-audit>=2.9" numpy
+uv pip install "bandit>=1.9" "pip-audit>=2.9" numpy
 python tools/security_audit.py
 ```
 

@@ -54,7 +54,9 @@ def main(argv: list[str]) -> int:
 
     uv = shutil.which("uv")
     if uv is None:
-        print("uv is required to check the pins: pip install uv", file=sys.stderr)
+        print("uv is required to check the pins; install it from "
+              "https://docs.astral.sh/uv/getting-started/installation/",
+              file=sys.stderr)
         return 1
 
     sources = sorted(REQUIREMENTS.glob("*.in"))

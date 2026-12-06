@@ -43,13 +43,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Type-check the Python package
         # ty is the project checker. The package still has diagnostics to clear,
         # so this step is advisory until they are fixed.
         continue-on-error: true
         run: |
-          python -m pip install --require-hashes -r .github/requirements/tools.txt
-          python -m pip install ty==1.2.0
+          uv pip install --system --require-hashes -r .github/requirements/tools.txt
+          uv pip install --system ty==1.2.0
           ty check python/matplotvite
 
   coverage:
@@ -124,9 +132,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Run dependency and static security checks
         run: |
-          python -m pip install --require-hashes -r .github/requirements/tools.txt
+          uv pip install --system --require-hashes -r .github/requirements/tools.txt
           python tools/security_audit.py
       - name: Check for dead code
         run: python tools/dead_code.py
@@ -210,13 +226,21 @@ jobs:
         with:
           name: wheel-linux-x86_64
           path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Install the wheel and Sphinx
         run: |
-          # The wheel install is offline, so numpy must be resolved first or pip
+          # The wheel install is offline, so numpy must be resolved first or uv
           # fails on the wheel's only runtime dependency.
-          python -m pip install --require-hashes -r .github/requirements/runtime.txt
-          python -m pip install --no-index --no-deps dist/*.whl
-          python -m pip install --require-hashes -r .github/requirements/docs.txt
+          uv pip install --system --require-hashes -r .github/requirements/runtime.txt
+          uv pip install --system --no-index --no-deps dist/*.whl
+          uv pip install --system --require-hashes -r .github/requirements/docs.txt
       - name: Check public docstring coverage
         run: python tools/check_docstrings.py
       - name: Build the API reference
@@ -259,7 +283,7 @@ jobs:
           python-version: ${{ matrix.python }}
       # Only this runner's wheel is needed, and each one is a stable-ABI build
       # for the whole platform, so a conditional download beats merging every
-      # platform's artifact and relying on pip to pick a compatible file.
+      # platform's artifact and relying on uv to pick a compatible file.
       - name: Download the Linux wheel
         if: runner.os == 'Linux'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -278,12 +302,20 @@ jobs:
         with:
           name: wheel-windows-x86_64
           path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Install the built wheel
         # bash everywhere: PowerShell on Windows does not expand dist/*.whl.
         shell: bash
         run: |
-          python -m pip install --require-hashes -r .github/requirements/test.txt
-          python -m pip install --no-index --no-deps dist/*.whl
+          uv pip install --system --require-hashes -r .github/requirements/test.txt
+          uv pip install --system --no-index --no-deps dist/*.whl
       - name: Run the test suite against the installed wheel
         # The repo root is not on sys.path ahead of site-packages, so these
         # imports resolve to the installed wheel rather than the source tree.
@@ -313,12 +345,20 @@ jobs:
         with:
           name: sdist
           path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Build two wheels from the sdist
-        # Same PEP 517 path a user gets from `pip install matplotvite` on a
+        # Same PEP 517 path a user gets from `uv pip install matplotvite` on a
         # platform without a wheel, using the pinned maturin instead of an
         # isolated resolution. Building twice catches non-deterministic output.
         run: |
-          python -m pip install --require-hashes -r .github/requirements/build.txt
+          uv pip install --system --require-hashes -r .github/requirements/build.txt
           SOURCE_DATE_EPOCH=0 python -m pip wheel --no-deps --no-build-isolation --wheel-dir wheel-a dist/*.tar.gz
           SOURCE_DATE_EPOCH=0 python -m pip wheel --no-deps --no-build-isolation --wheel-dir wheel-b dist/*.tar.gz
           python tools/check_reproducible_wheel.py wheel-a wheel-b
@@ -337,8 +377,8 @@ jobs:
           PY
       - name: Install and smoke-test the sdist wheel
         run: |
-          python -m pip install --require-hashes -r .github/requirements/test.txt
-          python -m pip install --no-deps wheel-a/*.whl
+          uv pip install --system --require-hashes -r .github/requirements/test.txt
+          uv pip install --system --no-deps wheel-a/*.whl
           python -m pytest -q tests/test_wheel.py
 
   benchmarks:
@@ -356,14 +396,22 @@ jobs:
         with:
           name: wheel-linux-x86_64
           path: wheel
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Run benchmarks and report the regression budget
         env:
           MPLBACKEND: Agg
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install --require-hashes -r .github/requirements/corpus.txt
-          pip install --no-index --no-deps wheel/*.whl
+          uv pip install --require-hashes -r .github/requirements/corpus.txt
+          uv pip install --no-index --no-deps wheel/*.whl
           python tools/benchmark.py --quick --out dist/benchmarks.json
           python tools/benchmark_guard.py --warn-only dist/benchmarks.json tools/benchmark_baseline.json
           python tools/visual_compare.py dist/visual --json dist/visual_diff.json
@@ -399,12 +447,20 @@ jobs:
         with:
           name: wheel-linux-x86_64
           path: wheel
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Build
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install --require-hashes -r .github/requirements/corpus.txt
-          pip install --no-index --no-deps wheel/*.whl
+          uv pip install --require-hashes -r .github/requirements/corpus.txt
+          uv pip install --no-index --no-deps wheel/*.whl
       - name: Cache the Matplotlib sdist and tests
         if: matrix.name == 'corpus'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -431,8 +487,12 @@ jobs:
           if find dist/mpl-sdist -path '*/lib/matplotlib/tests' -type d | grep -q .; then
             exit 0
           fi
-          pip download --no-binary :all: --no-deps "matplotlib==3.11.2" -d dist/sdist
-          mkdir -p dist/mpl-sdist
+          # Pinned to the immutable files.pythonhosted.org URL and checked
+          # against PyPI's published SHA-256 instead of resolving through pip.
+          mkdir -p dist/sdist dist/mpl-sdist
+          curl -fsSL -o dist/sdist/matplotlib-3.11.2.tar.gz \
+            https://files.pythonhosted.org/packages/e7/c8/9aa712a0afb882649424dd8de8ad9aa6235e796e84c6052e8f6dc1598d0d/matplotlib-3.11.2.tar.gz
+          echo "cec596316640f2b394b8f0daa0ea61a8eae82d017b620b9f202befb972a59ea4  dist/sdist/matplotlib-3.11.2.tar.gz" | sha256sum -c -
           tar -xzf dist/sdist/matplotlib-3.11.2.tar.gz -C dist/mpl-sdist
       - name: Fetch the Matplotlib examples
         if: matrix.name == 'examples'
@@ -563,15 +623,23 @@ jobs:
         with:
           name: wheel-linux-x86_64
           path: wheel
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Check the shipped stubs
         # Class stubs stay intentionally partial; stubtest still verifies every
         # declared public name and every signature the stubs expose. The Rust
         # classes are final, so the PEP 800 disjoint-base heuristic does not
         # apply to them.
         run: |
-          python -m pip install --require-hashes -r .github/requirements/runtime.txt \
+          uv pip install --system --require-hashes -r .github/requirements/runtime.txt \
             -r .github/requirements/tools.txt
-          python -m pip install --no-index --no-deps wheel/*.whl
+          uv pip install --system --no-index --no-deps wheel/*.whl
           stubtest matplotvite --ignore-missing-stub \
             --ignore-disjoint-bases \
             --mypy-config-file tools/stubtest.ini \
@@ -590,13 +658,21 @@ jobs:
         with:
           name: wheel-linux-x86_64
           path: wheel
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
       - name: Check coverage against baseline
         env:
           MPLBACKEND: Agg
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install --require-hashes -r .github/requirements/corpus.txt
-          pip install --no-index --no-deps wheel/*.whl
+          uv pip install --require-hashes -r .github/requirements/corpus.txt
+          uv pip install --no-index --no-deps wheel/*.whl
           TRACE_DIR=$(python -c "import matplotlib, pathlib; print(pathlib.Path(matplotlib.__file__).parent / 'tests')")
           python tools/trace_unsupported.py --check "$TRACE_DIR"

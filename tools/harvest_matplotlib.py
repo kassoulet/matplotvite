@@ -337,8 +337,8 @@ def main() -> int:
 
     tests_root = find_tests_root(args.source)
     if tests_root is None:
-        print("No Matplotlib baseline images found. Point --source at a checkout or "
-              "run `pip download --no-binary :all: matplotlib`; the wheel omits them.")
+        print("No Matplotlib baseline images found. Point --source at an unpacked "
+              "Matplotlib sdist; the wheel omits the tests.")
         return 1
     if args.write_metadata is not None:
         metadata = build_metadata(harvest(tests_root), tests_root)

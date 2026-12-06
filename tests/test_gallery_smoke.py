@@ -2,10 +2,15 @@
 
 Excluded from the default run by tests/conftest.py: a full pass renders over a
 thousand snippets and needs sources that the repository does not vendor. Run
-with `pytest -m gallery` (or `pytest --galleries`), and fetch the sources first:
+with `pytest -m gallery` (or `pytest --galleries`), and fetch the sources first.
+The wheel omits Matplotlib's tests, so fetch the pinned sdist and unpack it
+(the workflows use the same URL and digest):
 
-  pip download --no-binary :all: --no-deps matplotlib==3.11.2 -d dist/sdist
-  mkdir -p dist/mpl-sdist && tar -xzf dist/sdist/matplotlib-3.11.2.tar.gz -C dist/mpl-sdist
+  mkdir -p dist/sdist dist/mpl-sdist
+  curl -fsSL -o dist/sdist/matplotlib-3.11.2.tar.gz \
+      https://files.pythonhosted.org/packages/e7/c8/9aa712a0afb882649424dd8de8ad9aa6235e796e84c6052e8f6dc1598d0d/matplotlib-3.11.2.tar.gz
+  echo "cec596316640f2b394b8f0daa0ea61a8eae82d017b620b9f202befb972a59ea4  dist/sdist/matplotlib-3.11.2.tar.gz" | sha256sum -c -
+  tar -xzf dist/sdist/matplotlib-3.11.2.tar.gz -C dist/mpl-sdist
   git clone --depth 1 --filter=blob:none --sparse -b v3.11.2 \\
       https://github.com/matplotlib/matplotlib dist/mpl-src
   git -C dist/mpl-src sparse-checkout set galleries/examples

@@ -27,6 +27,12 @@ six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
 
 .. toctree::
    :maxdepth: 2
+   :caption: Guide
+
+   quickstart
+
+.. toctree::
+   :maxdepth: 2
    :caption: Reference
 
    pandas

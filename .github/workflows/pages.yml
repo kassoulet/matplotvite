@@ -29,18 +29,27 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
+
       - name: Build matplotvite
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install --require-hashes -r .github/requirements/build.txt \
+          uv pip install --require-hashes -r .github/requirements/build.txt \
             -r .github/requirements/test.txt -r .github/requirements/corpus.txt
           maturin develop --release
 
       - name: Build the API reference
         run: |
           . .venv/bin/activate
-          python -m pip install --require-hashes -r .github/requirements/docs.txt
+          uv pip install --require-hashes -r .github/requirements/docs.txt
           mkdir -p dist
           python -m sphinx -W -b html docs dist/api
 
@@ -48,7 +57,9 @@ jobs:
         run: |
           . .venv/bin/activate
           mkdir -p /tmp/mpl-sdist /tmp/sdist
-          pip download --no-binary :all: --no-deps "matplotlib==3.11.2" -d /tmp/sdist
+          curl -fsSL -o /tmp/sdist/matplotlib-3.11.2.tar.gz \
+            https://files.pythonhosted.org/packages/e7/c8/9aa712a0afb882649424dd8de8ad9aa6235e796e84c6052e8f6dc1598d0d/matplotlib-3.11.2.tar.gz
+          echo "cec596316640f2b394b8f0daa0ea61a8eae82d017b620b9f202befb972a59ea4  /tmp/sdist/matplotlib-3.11.2.tar.gz" | sha256sum -c -
           tar -xzf /tmp/sdist/matplotlib-3.11.2.tar.gz -C /tmp/mpl-sdist
           git clone --depth 1 --filter=blob:none --sparse -b v3.11.2 \
             https://github.com/matplotlib/matplotlib /tmp/mpl-src

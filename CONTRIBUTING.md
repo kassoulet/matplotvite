@@ -13,9 +13,9 @@ You need Rust 1.88 or newer, Python 3.10 or newer, and a C compiler for the
 bundled WebP sources. The extension is built with maturin:
 
 ```bash
-python -m venv .venv
+uv venv
 . .venv/bin/activate
-python -m pip install maturin numpy pytest ruff ty pandas
+uv pip install maturin numpy pytest ruff ty pandas
 maturin develop --release
 ```
 
@@ -44,6 +44,37 @@ those tests need external checkouts and are skipped by default.
 The `prek` hooks run the fast checks on commit and the test suite on push. The
 commit-msg hook rejects `Co-Authored-By` trailers, so do not add attribution
 trailers to commits.
+
+### Bumping the Matplotlib sdist
+
+The corpus and examples workflows, the Pages build, and the gallery smoke-test
+instructions all fetch one pinned Matplotlib source distribution by its
+immutable `files.pythonhosted.org` URL, then check it against a hard-coded
+SHA-256. Do not edit those copies by hand; a single command resolves the
+published URL and digest from PyPI and rewrites every site, including the
+`mpl-sdist-*`/`mpl-src-*` cache keys, the `-b vX.Y.Z` checkout tags and the
+local `matplotlib-X.Y.Z.tar.gz` file names:
+
+```bash
+# Bump to a new release; omit --version to re-resolve the current pin.
+python tools/refresh_matplotlib_sdist_pin.py --version X.Y.Z
+```
+
+It needs network access, and it fails without changing anything when the sites
+disagree on a version, in which case fix the odd one out or pass `--version`.
+The matching `matplotlib-sdist-pin` prek hook runs offline and fails when a
+URL, digest, cache key, tag or file name drifts from the others:
+
+```bash
+python tools/check_matplotlib_sdist_pin.py
+```
+
+The `matplotlib` pin in `.github/requirements/corpus.in` is a separate,
+install-time dependency. To move the tests to a new release as well, bump it
+there, refresh the compiled file with `python tools/check_requirements.py
+--write`, and regenerate the corpus metadata with `python
+tools/harvest_matplotlib.py --source dist/mpl-sdist --write-metadata
+tests/mpl_corpus.json` from the new checkout.
 
 ## Pull requests
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 # Autodoc imports the installed package: a source checkout has no compiled
 # `_core` extension, so putting `python/` on sys.path would shadow the wheel and
-# make the build fail in CI. `pip install -e .` or `maturin develop` covers
+# make the build fail in CI. `uv pip install -e .` or `maturin develop` covers
 # local builds.
 project = "Matplotvite"
 author = "Gautier Portet"

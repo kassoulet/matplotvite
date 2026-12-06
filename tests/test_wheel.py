@@ -1,4 +1,4 @@
-"""Smoke tests for an installed wheel, run after `pip install dist/*.whl`."""
+"""Smoke tests for an installed wheel, run after `uv pip install dist/*.whl`."""
 
 import importlib
 import io
