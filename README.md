@@ -5,6 +5,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/matplotvite?label=python)](https://pypi.org/project/matplotvite/)
 [![License](https://img.shields.io/pypi/l/matplotvite?label=license)](https://github.com/kassoulet/matplotvite#license)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/matplotvite/badge)](https://securityscorecards.dev/viewer/?uri=github.com/kassoulet/matplotvite)
+[![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=orange)](https://github.com/kassoulet/lintlint)
 
 > **Experimental.** Matplotvite is under active development. Its API may change
 > between releases, and it does not cover the full matplotlib surface. Validate
@@ -152,7 +153,7 @@ dependencies: the `pyo3`/`numpy` FFI, OS bindings in transitive crates, and libw
 sources. Nothing on the drawing path shells out or links a system graphics library.
 
 Type stubs (`.pyi`) and the PEP 561 `py.typed` marker ship in the wheel, so editors
-and type checkers see the public API; CI runs `mypy.stubtest` against the
+and type checkers see the public API; CI runs `stubtest` against the
 installed wheel to catch stub drift. Wheels use CPython's stable ABI
 (`cp310-abi3`), so one build per platform and Linux libc supports Python 3.10
 and newer.
@@ -502,10 +503,10 @@ Criterion provides the lower-noise, output-stage measurements.
 
 ```bash
 maturin develop --release
-pip install pytest ruff mypy
+pip install pytest ruff ty
 pytest
 ruff check python tests tools examples
-python -m mypy
+ty check python/matplotvite  # advisory until existing diagnostics are cleared
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
@@ -555,5 +556,9 @@ changes.
 
 ## License
 
-Dual-licensed under either of [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE), at your option.
+Licensed under either of
+
+* Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE))
+* MIT license ([`LICENSE-MIT`](LICENSE-MIT))
+
+at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work shall be dual licensed as above, without any additional terms or conditions.

@@ -8,7 +8,7 @@ authors:
     given-names: Gautier
 repository-code: "https://github.com/kassoulet/matplotvite"
 url: "https://kassoulet.github.io/matplotvite/"
-license: "MIT"
+license: "MIT OR Apache-2.0"
 version: "0.7.0"
 date-released: "2026-11-27"
 keywords:
