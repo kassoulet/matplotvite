@@ -27,14 +27,14 @@ hooks = [
 [[repos]]
 repo = "local"
 hooks = [
-  { id = "bandit", name = "bandit", entry = "python -m bandit -q -c pyproject.toml -r python/matplotvite tools", language = "python", additional_dependencies = ["bandit>=1.9"], pass_filenames = false },
-  { id = "vulture", name = "vulture dead code", entry = "python tools/dead_code.py", language = "python", additional_dependencies = ["vulture>=2.14"], pass_filenames = false },
+  { id = "bandit", name = "bandit", entry = "python -m bandit -q -c pyproject.toml -r python/matplotvite tools", language = "python", additional_dependencies = ["bandit==1.9.4"], pass_filenames = false },
+  { id = "vulture", name = "vulture dead code", entry = "python tools/dead_code.py", language = "python", additional_dependencies = ["vulture==2.16"], pass_filenames = false },
   { id = "cargo-fmt", name = "cargo fmt --check", entry = "cargo fmt --all -- --check", language = "system", pass_filenames = false },
   { id = "cargo-clippy", name = "cargo clippy", entry = "cargo clippy --all-targets -- -D warnings", language = "system", pass_filenames = false },
   { id = "cargo-test", name = "cargo test", entry = "cargo test --all-targets", language = "system", pass_filenames = false, stages = ["pre-push"] },
   # Builds the extension first so the tests never run against a stale binary.
   { id = "pytest", name = "pytest", entry = "sh -c 'maturin develop --release -q && python -m pytest -q'", language = "system", pass_filenames = false, stages = ["pre-push"] },
-  { id = "security-audit", name = "security audit", entry = "python tools/security_audit.py", language = "python", additional_dependencies = ["bandit>=1.9", "pip-audit>=2.9", "numpy"], pass_filenames = false, stages = ["pre-push"] },
+  { id = "security-audit", name = "security audit", entry = "python tools/security_audit.py", language = "python", additional_dependencies = ["bandit==1.9.4", "pip-audit==2.10.1", "numpy"], pass_filenames = false, stages = ["pre-push"] },
   # The pinned files are compiled output: editing a pin by hand, or bumping a
   # dependency without refreshing its hashes, fails here. No `files` filter: the
   # check recompiles against live PyPI, so a new upstream release makes it fail
@@ -49,7 +49,7 @@ hooks = [
   { id = "matplotlib-sdist-pin", name = "matplotlib sdist pin", entry = "python tools/check_matplotlib_sdist_pin.py", language = "python", files = '^(\.github/workflows/.*\.ya?ml|tests/test_gallery_smoke\.py)$', pass_filenames = false },
   # Dependency advisories: on every commit that touches a lockfile or pin, so a
   # vulnerable bump is caught before it lands (pre-push runs the full audit).
-  { id = "dep-audit", name = "dependency advisories", entry = "python tools/security_audit.py", language = "python", additional_dependencies = ["bandit>=1.9", "pip-audit>=2.9", "numpy"], files = '^(Cargo\.lock|\.github/requirements/.*|pyproject\.toml|deny\.toml)$', pass_filenames = false },
+  { id = "dep-audit", name = "dependency advisories", entry = "python tools/security_audit.py", language = "python", additional_dependencies = ["bandit==1.9.4", "pip-audit==2.10.1", "numpy"], files = '^(Cargo\.lock|\.github/requirements/.*|pyproject\.toml|deny\.toml)$', pass_filenames = false },
   { id = "cargo-deny", name = "cargo deny", entry = "sh -c 'if command -v cargo-deny >/dev/null; then cargo deny check; else echo cargo-deny not installed, CI runs it; fi'", language = "system", pass_filenames = false, stages = ["pre-push"] },
   # CI always runs trivy; locally it only runs when the binary is installed.
   { id = "trivy", name = "trivy fs", entry = "sh -c 'if command -v trivy >/dev/null; then trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --skip-dirs target,fuzz/target,.venv --exit-code 1 --quiet .; else echo trivy not installed, CI runs it; fi'", language = "system", pass_filenames = false, stages = ["pre-push"] },

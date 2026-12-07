@@ -33,26 +33,32 @@ classifiers = [
 dependencies = ["numpy"]  # numpy only; no matplotlib, no Pillow
 
 [project.optional-dependencies]
+# The dev, test and docs versions mirror .github/requirements/*.in so
+# `uv sync` and the hash-pinned CI installs resolve the same releases; bump
+# them together with `python tools/check_requirements.py --write`.
 dev = [
-    "pytest>=9",
-    "pytest-cov>=6",
+    "pytest==9.0.3",
+    "pytest-cov==7.1.0",
     # Hypothesis 6.170 requires Python 3.11; keep the 3.10 resolution on
     # the last release that supports it.
     "hypothesis==6.100.0; python_version < '3.11'",
-    "hypothesis>=6.100; python_version >= '3.11'",
+    "hypothesis==6.170.15; python_version >= '3.11'",
     "ruff==0.17.6",
     "ty==1.2.0",
-    "pandas",
+    "pandas==2.2.3; python_version < '3.12'",
+    "pandas==3.1.1; python_version >= '3.12'",
 ]
 
 test = [
-    "pytest>=9",
-    "pytest-cov>=6",
+    "pytest==9.0.3",
+    "pytest-cov==7.1.0",
     "hypothesis==6.100.0; python_version < '3.11'",
-    "hypothesis>=6.100; python_version >= '3.11'",
-    "pandas",
+    "hypothesis==6.170.15; python_version >= '3.11'",
+    "pandas==2.2.3; python_version < '3.12'",
+    "pandas==3.1.1; python_version >= '3.12'",
 ]
-docs = ["sphinx>=8"]
+# Sphinx 8.2.3 needs Python 3.11, and the docs jobs run 3.12+ anyway.
+docs = ["sphinx==8.2.3; python_version >= '3.11'"]
 
 [project.urls]
 Homepage = "https://kassoulet.github.io/matplotvite/"
