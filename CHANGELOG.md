@@ -17,6 +17,9 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Security
 
+- Updated `serde_json` to 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650 (skipped validation of `RawValue` maps, and a stack
+  overflow when parsing untrusted input).
 - Updated `pin-project-lite` to 0.2.19, the first release that fixes the
   unsound drop guarantee and is not yanked.
 
