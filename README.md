@@ -3,7 +3,7 @@
 [![CI](https://github.com/kassoulet/matplotvite/actions/workflows/ci.yml/badge.svg)](https://github.com/kassoulet/matplotvite/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/pypi/v/matplotvite?label=version)](https://pypi.org/project/matplotvite/)
 [![Python](https://img.shields.io/pypi/pyversions/matplotvite?label=python)](https://pypi.org/project/matplotvite/)
-[![License](https://img.shields.io/pypi/l/matplotvite?label=license)](https://github.com/kassoulet/matplotvite#license)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/kassoulet/matplotvite#license)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/matplotvite/badge)](https://securityscorecards.dev/viewer/?uri=github.com/kassoulet/matplotvite)
 [![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=orange)](https://github.com/kassoulet/lintlint)
 
