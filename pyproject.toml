@@ -93,6 +93,14 @@ ignore = [
 "examples/**" = ["S102"]
 "fuzz/**" = ["S311"]
 
+[tool.bandit]
+# Shared by the prek hook and tools/security_audit.py (`bandit -c pyproject.toml`).
+# Targets stay on the command line: bandit ignores them in the config file.
+# Build tools invoke fixed argument lists (never a shell), and the flagged B105
+# values are colour literals, so those low-severity checks are disabled
+# explicitly instead of leaving tools/ unscanned.
+skips = ["B404", "B603", "B607", "B105"]
+
 [tool.ty]
 # ty is the project's type checker. It reads the package from `python/`, the
 # same tree the shipped stubs describe, and targets the runtime floor.

@@ -1,0 +1,13 @@
+# Secret scanning for `gitleaks git` (prek hook, and any CI caller).
+# https://github.com/gitleaks/gitleaks#configuration
+
+[extend]
+# Keep the built-in rule set; this file only adds the repository allowlist.
+useDefault = true
+
+[allowlist]
+description = "Known false positive: the pin test asserts on a cache key line."
+regexes = [
+  # The secret generic-api-key extracts from `assert "key: mpl-sdist-3.12.0"`.
+  '''mpl-sdist-\d+\.\d+\.\d+''',
+]

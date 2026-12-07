@@ -46,13 +46,11 @@ def main() -> int:
         return 1
 
     run(["cargo", "audit"])
-    # The shipped package and the development tools are both in scope. Build
-    # tools invoke fixed argument lists (never a shell), and the flagged B105
-    # values are colour literals, so those low-severity checks are disabled
-    # explicitly instead of leaving tools/ unscanned.
+    # The shipped package and the development tools are both in scope; the
+    # skips live in pyproject.toml so the prek hook runs the same list.
     run([
-        sys.executable, "-m", "bandit", "-q", "-r", "python/matplotvite", "tools",
-        "-s", "B404,B603,B607,B105",
+        sys.executable, "-m", "bandit", "-q", "-c", "pyproject.toml",
+        "-r", "python/matplotvite", "tools",
     ])
     # Audit the pinned requirements, not the (tool-only) environment pip-audit
     # happens to run in. Every hash-pinned file is separate so each CI job can
