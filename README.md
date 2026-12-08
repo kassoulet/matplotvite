@@ -48,7 +48,6 @@ everything underneath:
   before relying on it in production.
 
 Links: [example gallery](https://kassoulet.github.io/matplotvite/) ·
-[KARIOS report figures](https://kassoulet.github.io/matplotvite/karios.html) ·
 [benchmarks](https://kassoulet.github.io/matplotvite/benchmarks.html) ·
 [architecture](architecture.md) · [supported API](#whats-supported) ·
 [roadmap](ROADMAP.md)
@@ -455,15 +454,17 @@ count drops (`tools/trace_unsupported.py --check`).
 
 ### Gallery and visual comparison
 
-The gallery, KARIOS report and performance pages are generated from the repository:
+The gallery and performance pages are generated from the repository:
 
 ```bash
 python tools/build_pages.py --out dist
-# open dist/index.html, dist/karios.html, or dist/benchmarks.html
+# open dist/index.html or dist/benchmarks.html
 ```
 
 The gallery examples are defined in `examples/samples.py`. Both the page
-generator and `tests/test_samples.py` run every example.
+generator and `tests/test_samples.py` run every example. The "Complex app"
+category shows a whole application module instead of a snippet: the KARIOS
+image-registration report figures from `examples/karios_figures.py`.
 
 To run the benchmark suite and the visual comparison:
 

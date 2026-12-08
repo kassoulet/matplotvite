@@ -1,8 +1,32 @@
 Matplotvite
 ===========
 
-Matplotvite renders matplotlib-style static figures with a Rust renderer and
-NumPy as its only runtime dependency.
+**Matplotlib's plotting API, rendered in Rust.**
+
+Matplotvite aims to be a drop-in replacement for matplotlib when you only need
+to save figures to files. Change one import:
+
+.. code-block:: python
+
+   import matplotvite as plt   # instead of: import matplotlib.pyplot as plt
+
+Your existing ``plot`` / ``scatter`` / ``imshow`` / ``savefig`` code then
+produces the same kind of figure, typically 10–35× faster, and the only Python
+package it needs is NumPy. It is built for report generators, web services, CLI
+tools and CI jobs: anywhere matplotlib is used only to write images to files.
+
+- **Same API.** Covers 95% of the matplotlib calls in matplotlib's own test
+  suite, and works as a pandas plotting backend.
+- **Fast.** Layout, drawing, rasterisation and encoding all run in Rust.
+- **Light.** One ``abi3`` wheel per platform, with fonts and colormaps built in.
+  There is no matplotlib, Pillow, Cairo or fontconfig to install.
+- **Outputs.** PNG, SVG, vector PDF, lossless WebP and EPS.
+
+Matplotvite is experimental. It does not open interactive windows, it does
+not draw true 3-D plots, and its API may change between releases.
+
+Architecture
+------------
 
 The native implementation is split into three crates: ``matplotvite-core`` owns
 the drawing model, layout, rasterisation and export pipeline and builds without

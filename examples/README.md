@@ -8,5 +8,6 @@ python examples/quickstart.py
 ```
 
 `gallery_render.py` in `tools/` renders the larger example gallery shown on the
-project site. `samples.py` and `karios_figures.py` in this directory are the
-fixtures that gallery uses; they are not tutorials.
+project site. `samples.py` in this directory defines that gallery, and
+`karios_figures.py` is the application module behind its "Complex app"
+examples. Neither is a tutorial.

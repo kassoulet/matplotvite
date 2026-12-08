@@ -1,8 +1,10 @@
-"""Synthetic KARIOS report figures used by the site build and regression tests.
+"""Report figures from KARIOS, an image-registration quality tool, on synthetic data.
 
-The figures exercise the demanding KARIOS layouts without karios, pandas or GDAL:
-an overview with two images, two scatter panels and side colorbars, and shift
-profiles with marginal bars, twin axes and legends.
+This is a real application's plotting code, not a snippet: an overview page
+with two images, two scatter panels and side colorbars, and shift pages with
+marginal count bars, twin axes, legends and std bands. It needs only NumPy and
+matplotvite (no karios, pandas or GDAL). The data is synthetic and deterministic.
+The site gallery and tests/test_karios_figures.py render these same builders.
 """
 
 from __future__ import annotations

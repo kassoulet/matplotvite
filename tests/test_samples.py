@@ -135,6 +135,9 @@ FEATURE_SAMPLES = {
     "style": "style_context",
     "svg": "svg_export",
     "webp": "webp_export",
+    "complex_app": "karios_overview",
+    "add_axes": "karios_overview",
+    "twiny": "karios_dx",
 }
 
 

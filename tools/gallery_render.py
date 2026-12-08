@@ -2,8 +2,8 @@
 """Render the gallery, comparison and benchmark assets for the static site.
 
 This module owns everything that needs a live plotting backend: running the
-sample snippets, timing them, rendering the matplotlib comparisons, the scaling
-chart and the KARIOS figures. It writes `samples.json` beside the images, so
+sample snippets, timing them, rendering the matplotlib comparisons and the scaling
+chart. It writes `samples.json` beside the images, so
 `tools/build_pages.py` can build the HTML from that data without importing
 matplotlib or re-rendering anything.
 """
@@ -30,7 +30,6 @@ if importlib.util.find_spec("matplotvite") is None and str(ROOT / "python") not 
 import matplotvite
 import numpy as np
 
-from examples.karios_figures import make_data, overview, shift_by_row_col
 from examples.samples import SAMPLES
 
 try:
@@ -188,17 +187,6 @@ def _render_comparisons(samples_info: list[dict[str, object]], out_dir: Path) ->
     return mpl_available
 
 
-def _render_karios(out_dir: Path) -> None:
-    """Render the KARIOS report figures used by karios.html."""
-    karios_dir = out_dir / "karios"
-    karios_dir.mkdir(parents=True, exist_ok=True)
-    data = make_data()
-    print("Rendering KARIOS report figures ...")
-    overview(karios_dir / "01_overview.png", data)
-    shift_by_row_col(karios_dir / "02_dx.png", "dx", data)
-    shift_by_row_col(karios_dir / "03_dy.png", "dy", data)
-
-
 def render_gallery(out_dir: Path) -> dict[str, object]:
     """Render every site image and write `samples.json` for the HTML step."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -217,8 +205,6 @@ def render_gallery(out_dir: Path) -> dict[str, object]:
     scaling_chart_path = out_dir / "benchmark_scaling.png"
     render_scaling_chart(scaling_chart_path, bench_data.get("results", []))
     print(f"Wrote scaling chart -> {scaling_chart_path}")
-
-    _render_karios(out_dir)
 
     data = {
         "samples": [_sample_record(sample) for sample in samples_info],

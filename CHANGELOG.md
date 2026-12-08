@@ -11,6 +11,10 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
+- The project site no longer has a separate KARIOS page. The KARIOS report
+  figures are now gallery examples in a "Complex app" category, showing the
+  full `examples/karios_figures.py` source.
+
 - Python 3.9 is no longer supported: `requires-python` is now 3.10, the
   stable-ABI wheels are `cp310-abi3`, and the test dependencies require
   `pytest>=9`. Python 3.9 left upstream support on 31 October 2025.

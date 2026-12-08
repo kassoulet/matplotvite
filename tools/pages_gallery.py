@@ -79,8 +79,8 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Matplotvite — Matplotlib-compatible plotting in Rust</title>
-  <meta name="description" content="Matplotvite renders static matplotlib-style figures from Python using a Rust extension, with NumPy as the only runtime dependency.">
+  <title>Matplotvite — Matplotlib's plotting API, rendered in Rust</title>
+  <meta name="description" content="Matplotvite aims to be a drop-in replacement for matplotlib when saving figures to files: change one import and the same code runs typically 10–35× faster, with NumPy as the only Python dependency.">
   {prism_stylesheet()}
   <style>
     {shared_css()}
@@ -92,27 +92,30 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
   {shared_navbar("gallery")}
 
   <header class="hero">
-    <p class="hero-kicker">Python plotting · Rust rendering path</p>
-    <h1 class="hero-title">Static matplotlib-style figures, native renderer</h1>
+    <p class="hero-kicker">A drop-in replacement for matplotlib, for saving figures to files</p>
+    <h1 class="hero-title">Matplotlib's plotting API, rendered in Rust</h1>
     <p class="hero-subtitle">
-      Matplotvite maps NumPy arrays and dataframes to a fast Rust renderer and
-      writes PNG, SVG, PDF, or WebP output. The public API follows matplotlib's
-      pyplot and object-oriented interfaces where practical.
+      Replace <code>import matplotlib.pyplot as plt</code> with
+      <code>import matplotvite as plt</code>. Your existing plotting code then
+      produces the same kind of figure, typically 10–35× faster, and NumPy is the
+      only Python package it needs. It is built for report generators, web
+      services, CLI tools and CI jobs, anywhere you write images to files.
     </p>
     <ul class="hero-meta">
-      <li>NumPy is the only runtime dependency</li>
+      <li>Covers 95% of the matplotlib calls in matplotlib's own test suite</li>
+      <li>No matplotlib, Pillow, Cairo or fontconfig to install</li>
+      <li>PNG, SVG, PDF, WebP and EPS output</li>
       <li>Python 3.10+ stable-ABI wheels (glibc/musl, macOS, Windows)</li>
-      <li>Figures can be written to a path, a file object, or returned as bytes</li>
+      <li>Experimental: not interactive, no true 3-D, and the API may change between releases</li>
     </ul>
     <div class="hero-actions">
       <a href="#gallery" class="btn btn-primary">Browse examples</a>
-      <a href="karios.html" class="btn btn-secondary">KARIOS reports</a>
       <a href="comparison.html" class="btn btn-secondary">Compare backends</a>
       <a href="benchmarks.html" class="btn btn-secondary">Performance measurements</a>
     </div>
     <div class="quick-start">
-      <code>maturin develop --release</code>
-      <button class="copy-btn" onclick="navigator.clipboard.writeText('maturin develop --release')">Copy</button>
+      <code>uv pip install matplotvite</code>
+      <button class="copy-btn" onclick="navigator.clipboard.writeText('uv pip install matplotvite')">Copy</button>
     </div>
   </header>
 
@@ -130,11 +133,11 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
         </div>
         <div class="design-note">
           <h3>Static output formats</h3>
-          <p>PNG and lossless WebP are rasterized directly. SVG preserves vector paths, and PDF keeps text selectable rather than embedding a raster image.</p>
+          <p>PNG and lossless WebP are rasterized directly. SVG keeps vector paths, PDF keeps text selectable instead of embedding a raster image, and EPS wraps a raster image.</p>
         </div>
         <div class="design-note">
           <h3>Embedded typography</h3>
-          <p>The Geist sans, serif, and mono faces are compiled into the extension, so output does not depend on fontconfig or host font discovery.</p>
+          <p>DejaVu Sans (the matplotlib default) and the Geist Serif and Geist Mono faces are compiled into the extension, so output does not depend on fontconfig or on the fonts installed on the host.</p>
         </div>
         <div class="design-note">
           <h3>Panel parallelism and caching</h3>
@@ -142,7 +145,7 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
         </div>
         <div class="design-note">
           <h3>Compatibility scope</h3>
-          <p>The API covers common static plotting calls. It is not a complete matplotlib implementation; implemented, accepted-and-ignored, and missing call sites are tracked in TRACE.md.</p>
+          <p>Matplotvite covers 95% of the matplotlib calls in matplotlib's own test suite and renders 389 of the 507 scripts in its example gallery, but it is not a complete matplotlib implementation. TRACE.md lists which calls are implemented, accepted and ignored, or missing.</p>
         </div>
       </div>
     </section>

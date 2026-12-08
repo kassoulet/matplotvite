@@ -39,6 +39,26 @@ def _sample(
     }
 
 
+# The "Complex app" samples show a whole application module rather than a
+# snippet: the card source is examples/karios_figures.py followed by one call,
+# so the gallery, its tests and tests/test_karios_figures.py share one layout.
+_KARIOS_SOURCE = Path(__file__).with_name("karios_figures.py").read_text(encoding="utf-8")
+
+
+def _karios_sample(*, id: str, title: str, description: str, filename: str,
+                   call: str) -> dict[str, object]:
+    """Build a "Complex app" entry from the KARIOS report module and one call."""
+    return _sample(
+        id=id,
+        title=title,
+        category="Complex app",
+        description=description,
+        filename=filename,
+        format="png",
+        code=f"{_KARIOS_SOURCE.rstrip()}\n\n\n{call}\n",
+    )
+
+
 SAMPLES: list[dict[str, object]] = [
     _sample(
         id="trigonometric_waves",
@@ -886,5 +906,36 @@ plt.xlabel("x")
 plt.ylabel("Amplitude")
 plt.savefig("webp_export.webp")
 """,
+    ),
+    _karios_sample(
+        id="karios_overview",
+        title="Image-registration report: errors overview",
+        description=(
+            "A full report page from an image-registration tool: two image panels, radial "
+            "and angular error scatters of 13,700 keypoints, side colorbars and a two-line "
+            "header, all placed with explicit add_axes rectangles."
+        ),
+        filename="karios_overview.png",
+        call='overview("karios_overview.png")',
+    ),
+    _karios_sample(
+        id="karios_dx",
+        title="Image-registration report: dx shift by row/column",
+        description=(
+            "Per-keypoint dx shifts with a left colorbar, plus column and row profiles: "
+            "count bars, mean lines and standard-deviation bands on twinx/twiny axes."
+        ),
+        filename="karios_dx.png",
+        call='shift_by_row_col("karios_dx.png", "dx")',
+    ),
+    _karios_sample(
+        id="karios_dy",
+        title="Image-registration report: dy shift by row/column",
+        description=(
+            "The same marginal layout for the dy component: barh, fill_betweenx and "
+            "zero reference lines on a rotated row profile."
+        ),
+        filename="karios_dy.png",
+        call='shift_by_row_col("karios_dy.png", "dy")',
     ),
 ]

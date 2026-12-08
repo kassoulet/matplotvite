@@ -67,7 +67,6 @@ from tools.pages_gallery import (
     generate_gallery_html,
     generate_svg_comparison_html,
 )
-from tools.pages_karios import write_karios_page
 
 
 def write_galleries_page(out_dir: Path) -> Path:
@@ -126,9 +125,6 @@ def build_pages_from_data(out_dir: Path,
 
     galleries_path = write_galleries_page(out_dir)
     print(f"Wrote galleries page -> {galleries_path}")
-
-    karios_path = write_karios_page(out_dir)
-    print(f"Wrote KARIOS page -> {karios_path}")
 
 
 def main() -> None:
