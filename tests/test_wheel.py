@@ -45,12 +45,16 @@ def test_toolkit_shim_is_scoped_inside_matplotvite():
         assert not any(path.startswith("mpl_toolkits/") for path in files)
 
 
-def test_bundled_font_licences_are_installed():
+def test_only_project_licences_are_installed():
+    # The font licences ship in the sdist next to the fonts, but they are not
+    # project licences, so the wheel installs only the MIT and Apache-2.0 texts.
     files = [str(path) for path in metadata.files("matplotvite")]
     if "matplotvite/__init__.py" not in files:
         pytest.skip("editable installs do not expose the wheel's licence list")
-    assert any(path.endswith("LICENSE_DEJAVU.txt") for path in files)
-    assert any(path.endswith("LICENSE_GEIST_OFL.txt") for path in files)
+    assert any(path.endswith("LICENSE-MIT") for path in files)
+    assert any(path.endswith("LICENSE-APACHE") for path in files)
+    assert not any(path.endswith("LICENSE_DEJAVU.txt") for path in files)
+    assert not any(path.endswith("LICENSE_GEIST_OFL.txt") for path in files)
 
 
 def test_matplotlib_toolkit_namespace_is_not_shadowed():
