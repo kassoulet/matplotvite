@@ -63,8 +63,12 @@ def run_isolated(entry: str, snippet: str, options: dict | None = None,
         snippet_path.write_text(snippet, encoding="utf-8")
         options_path.write_text(json.dumps(options), encoding="utf-8")
         env = dict(os.environ, MPLBACKEND="Agg")
+        # A tool run as `python tools/<name>.py` imports its siblings without
+        # the `tools.` prefix, so `entry` can be either `tools.mpl_render._x`
+        # or `mpl_render._x`; the child must resolve both.
         env["PYTHONPATH"] = os.pathsep.join(
-            part for part in (str(ROOT), env.get("PYTHONPATH", "")) if part)
+            part for part in (str(ROOT), str(ROOT / "tools"), env.get("PYTHONPATH", ""))
+            if part)
         command = [
             sys.executable, "-c", _CHILD_DRIVER, entry,
             str(snippet_path), str(options_path), str(result_path),
