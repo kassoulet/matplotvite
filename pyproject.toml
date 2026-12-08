@@ -143,9 +143,10 @@ manifest-path = "crates/matplotvite-py/Cargo.toml"
 python-source = "python"
 # The workspace manifest names every member, so the sdist must carry the
 # builder crate and the shared golden test target as well as the renderer's
-# embedded font files.
+# embedded font files, together with the font licences that must accompany them.
 include = [
     { path = "assets/fonts/*.ttf", format = "sdist" },
+    { path = "assets/fonts/LICENSE_*.txt", format = "sdist" },
     { path = "crates/matplotvite/Cargo.toml", format = "sdist" },
     { path = "crates/matplotvite/src/**/*", format = "sdist" },
     { path = "tests/golden.rs", format = "sdist" },
