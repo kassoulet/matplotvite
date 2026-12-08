@@ -10,16 +10,36 @@ Pre-push installs Bandit and pip-audit through prek. CI installs the same
 tools explicitly. cargo-audit must be available on the developer's PATH:
 `cargo install cargo-audit --locked`.
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Git exports these to hooks. cargo audit clones and updates the RustSec
+# advisory database with git, and an inherited GIT_INDEX_FILE makes that
+# write the database's file list into this repository's index, which breaks
+# the commit the hook runs in. Run every tool without them.
+_GIT_REPO_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+)
+
+
+def clean_env() -> dict[str, str]:
+    """Return the environment without the variables that pin git to this repo."""
+    return {key: value for key, value in os.environ.items() if key not in _GIT_REPO_VARS}
+
 
 def run(command: list[str]) -> None:
     print("+", " ".join(command), flush=True)
-    subprocess.run(command, cwd=ROOT, check=True)
+    subprocess.run(command, cwd=ROOT, check=True, env=clean_env())
 
 
 def has_cargo_audit() -> bool:
@@ -28,6 +48,7 @@ def has_cargo_audit() -> bool:
             ["cargo", "audit", "--version"],
             cwd=ROOT,
             check=True,
+            env=clean_env(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
