@@ -11,7 +11,6 @@ import html
 import importlib.util
 import json
 import pathlib
-import re
 import tempfile
 
 import matplotlib
@@ -82,7 +81,11 @@ def gallery_cases() -> dict[str, str]:
             line for line in str(sample["code"]).splitlines()
             if not line.startswith(("import matplotvite", "import matplotlib",
                                     "from matplotlib")))
-        code = re.sub(r"(fig|plt)\.savefig\([^)]*\)", r"\1.savefig(OUT)", code)
+        # Every sample names its output file exactly once, as a string literal
+        # (tests/test_samples.py checks this). Swapping that literal for OUT also
+        # covers the "Complex app" samples, whose module saves to a `path`
+        # argument with extra savefig keywords.
+        code = code.replace(f'"{sample["filename"]}"', "OUT")
         cases[f"gallery_{sample['id']}"] = code
     return cases
 
