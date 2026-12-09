@@ -80,6 +80,15 @@ def shared_css() -> str:
     a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
     code, pre { font-family: var(--mono); }
+    :where(p, li, td, dd) > code {
+      padding: 0.1em 0.4em;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 0.88em;
+      white-space: nowrap;
+    }
 
     .topnav {
       background: var(--page);
