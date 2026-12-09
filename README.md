@@ -7,7 +7,7 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/kassoulet/matplotvite/badge)](https://securityscorecards.dev/viewer/?uri=github.com/kassoulet/matplotvite)
 [![lintlint star rating](https://img.shields.io/static/v1?label=lintlint&message=%E2%98%85%E2%98%86%E2%98%86%E2%98%86%E2%98%86&color=orange)](https://github.com/kassoulet/lintlint)
 
-**Matplotlib's plotting API, rendered in Rust.**
+**Matplotlib's plotting API, Rust speed.**
 
 Matplotvite aims to be a drop-in replacement for matplotlib when you only need
 to save figures to files. Change one import:
