@@ -1,7 +1,7 @@
 Matplotvite
 ===========
 
-**Matplotlib's plotting API, rendered in Rust.**
+**Matplotlib's plotting API, Rust speed.**
 
 Matplotvite aims to be a drop-in replacement for matplotlib when you only need
 to save figures to files. Change one import:

@@ -79,7 +79,7 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Matplotvite — Matplotlib's plotting API, rendered in Rust</title>
+  <title>Matplotvite — Matplotlib's plotting API, Rust speed</title>
   <meta name="description" content="Matplotvite aims to be a drop-in replacement for matplotlib when saving figures to files: change one import and the same code runs typically 10–35× faster, with NumPy as the only Python dependency.">
   {prism_stylesheet()}
   <style>
@@ -93,7 +93,7 @@ def generate_gallery_html(samples_info: list[dict[str, object]],
 
   <header class="hero">
     <p class="hero-kicker">A drop-in replacement for matplotlib, for saving figures to files</p>
-    <h1 class="hero-title">Matplotlib's plotting API, rendered in Rust</h1>
+    <h1 class="hero-title">Matplotlib's plotting API, Rust speed</h1>
     <p class="hero-subtitle">
       Replace <code>import matplotlib.pyplot as plt</code> with
       <code>import matplotvite as plt</code>. Your existing plotting code then
