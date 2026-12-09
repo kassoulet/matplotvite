@@ -42,6 +42,9 @@ def shared_css() -> str:
       --accent-soft: #e7eef5;
       --code-bg: #111827;
       --code-text: #e5e7eb;
+      --inline-code-bg: #e9edf3;
+      --inline-code-border: #cfd7e3;
+      --inline-code-text: #9a3412;
       --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       --serif: "Geist Serif", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
       --mono: "Geist Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
@@ -61,6 +64,9 @@ def shared_css() -> str:
         --accent-soft: #1b2a38;
         --code-bg: #0b0e13;
         --code-text: #e5e7eb;
+        --inline-code-bg: #29303c;
+        --inline-code-border: #46505f;
+        --inline-code-text: #f5c38b;
       }
     }
 
@@ -82,10 +88,10 @@ def shared_css() -> str:
     code, pre { font-family: var(--mono); }
     :where(p, li, td, dd) > code {
       padding: 0.1em 0.4em;
-      background: var(--surface-muted);
-      border: 1px solid var(--border);
+      background: var(--inline-code-bg);
+      border: 1px solid var(--inline-code-border);
       border-radius: 4px;
-      color: var(--text);
+      color: var(--inline-code-text);
       font-size: 0.88em;
       white-space: nowrap;
     }
