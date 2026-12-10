@@ -236,6 +236,71 @@ def test_add_axes_rectangle_is_the_plotting_area(tmp_path):
             assert abs(actual - wanted) <= 2
 
 
+def test_add_axes_reserves_a_band_for_its_axis_labels():
+    """A labelled `add_axes` panel keeps the descriptions clear of the ticks."""
+    fig = plt.figure((4, 3), dpi=100)
+    ax = fig.add_axes((0.2, 0.3, 0.5, 0.5))
+    ax.plot([0, 1], [0, 1])
+    plain = ax._render_bounds(100)
+    ax.set_ylabel("y label")
+    ax.set_xlabel("x label")
+    labelled = ax._render_bounds(100)
+    # The band is one text height plus spacing, added outside the rectangle on
+    # the labelled sides and nowhere else.
+    size = plt.rcParams.get("axes.labelsize", 10.0)
+    band = round(size * 100 / 72 * 1.24) + 6
+    assert labelled[0] == pytest.approx(plain[0] - band / 400)
+    assert labelled[1] == pytest.approx(plain[1] - band / 300)
+    assert labelled[2] == pytest.approx(plain[2] + band / 400)
+    assert labelled[3] == pytest.approx(plain[3] + band / 300)
+
+
+def test_add_axes_axis_labels_do_not_overlap_the_tick_labels():
+    """The x and y descriptions sit outside the tick labels, not on them."""
+    fig = plt.figure((4, 3), dpi=100)
+    ax = fig.add_axes((0.2, 0.3, 0.5, 0.5))
+    ax.plot([0, 1], [0, 1])
+    # The axes rectangle in pixels: 0.2-0.7 across and 0.3-0.8 up.
+    left, right, top, bottom = 80, 280, 60, 210
+
+    def ink_bands():
+        """Ink groups below and beside the axes box, as (first, last) pairs."""
+        width, height, rows = decode_png_rgba(fig.savefig(format="png"))
+
+        def ink(row, col):
+            i = col * 4
+            return min(rows[row][i], rows[row][i + 1], rows[row][i + 2]) < 160
+
+        def bands(positions):
+            groups = []
+            for value in positions:
+                if groups and value - groups[-1][-1] <= 2:
+                    groups[-1].append(value)
+                else:
+                    groups.append([value])
+            return [(group[0], group[-1]) for group in groups]
+
+        below = bands([y for y in range(bottom + 1, height)
+                       if any(ink(y, col) for col in range(left, right))])
+        aside = bands([col for col in range(left)
+                       if any(ink(y, col) for y in range(top, bottom))])
+        return below, aside
+
+    bare_below, bare_aside = ink_bands()
+    ax.set_xlabel("x label")
+    ax.set_ylabel("y label")
+    below, aside = ink_bands()
+    # Each description adds a band of its own, split from the tick labels by a
+    # blank gap. A drawn-on-the-tick-labels regression merges them again.
+    assert len(below) >= len(bare_below) + 1, (
+        "the x label is drawn on the tick labels")
+    assert len(aside) >= len(bare_aside) + 1, (
+        "the y label is drawn on the tick labels")
+    # And each one starts at least one text height past the tick labels.
+    assert below[-1][1] >= bare_below[-1][1] + 8
+    assert aside[0][0] <= bare_aside[0][0] - 12
+
+
 def test_svg_gid_after_creation_and_pie_wedges():
     import xml.etree.ElementTree as ET
 

@@ -211,15 +211,21 @@ where
         .max(40.0)
         .min(max_label_w)
         .round() as u32;
+    // Exact boxes still need room for their axis descriptions beside the tick
+    // labels; `_render_bounds` reserves the same extra band outside the rect.
     let x_label_area = if exact_axes {
-        30
+        30 + x_desc_pad.round() as u32
     } else {
         (tick_px * 1.15 + x_desc_pad + 6.0)
             .max(30.0)
             .min(max_label_h)
             .round() as u32
     };
-    let y_label_area = if exact_axes { 40 } else { y_label_area };
+    let y_label_area = if exact_axes {
+        40 + y_desc_pad.round() as u32
+    } else {
+        y_label_area
+    };
     let shrunk_area;
     let mut builder = ChartBuilder::on(area);
     if exact_axes {

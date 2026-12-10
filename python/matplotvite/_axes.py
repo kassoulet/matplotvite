@@ -288,7 +288,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         the outer panel; the tick, label and title margins live outside it.
         The renderer takes a panel rectangle, so add those margins back before
         drawing. Plain axes boxes use the same 40/30/25/25 px margins as the
-        renderer's exact path ; styled panels keep the roomier legacy margins.
+        renderer's exact path, plus a band for the axis descriptions; styled
+        panels keep the roomier legacy margins.
         """
         if self._pos_override is None:
             return None
@@ -303,6 +304,16 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         left = (40.0 if exact else 70.0) / width
         right = 25.0 / width
         bottom = (30.0 if exact else 60.0) / height
+        if exact:
+            # An axis description sits in a band beside its tick labels, sized
+            # from the larger of the two label fonts.
+            size = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
+                       _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0))
+            band = round(size * dpi / 72.0 * 1.24) + 6.0
+            if self.xlabel:
+                bottom += band / height
+            if self.ylabel:
+                left += band / width
         title_pad = 0.0
         # The exact path draws `add_axes` titles manually inside its 25 px top
         # margin, so it must not reserve a caption band as well.
