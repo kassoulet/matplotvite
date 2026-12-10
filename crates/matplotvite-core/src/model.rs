@@ -8,6 +8,7 @@ use pyo3::FromPyObject;
 /// Array data copied out of NumPy while the GIL is held. Owning the buffer
 /// makes every panel `Send + Sync`, so rendering can run on Rayon threads (or
 /// under `allow_threads`) without borrowing Python memory.
+#[derive(Clone)]
 pub struct OwnedArray1(Array1<f64>);
 
 impl OwnedArray1 {
@@ -42,6 +43,7 @@ impl From<Vec<f64>> for OwnedArray1 {
     }
 }
 
+#[derive(Clone)]
 pub struct OwnedArray2(Array2<f64>);
 
 impl OwnedArray2 {
@@ -64,6 +66,7 @@ impl std::ops::Deref for OwnedArray2 {
     }
 }
 
+#[derive(Clone)]
 pub struct OwnedArrayD(ArrayD<f64>);
 
 impl OwnedArrayD {
@@ -88,7 +91,7 @@ impl std::ops::Deref for OwnedArrayD {
 
 /// How the figure should be rendered. Passed as one object so the PyO3
 /// boundary keeps a short signature.
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct RenderOptions {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -300,7 +303,7 @@ impl Marker {
 }
 
 /// One `plot` call, including its styling keywords.
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Series {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -334,6 +337,7 @@ pub struct Series {
     pub gid: String,
 }
 
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct TextBBox {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -424,6 +428,7 @@ pub type ColorbarItem = (
 
 /// One `scatter` call: per-point sizes and either per-point colours or values
 /// mapped through `cmap`.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Scatter {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -477,6 +482,7 @@ impl QuiverUnits {
 }
 
 /// One `quiver` call: arrow tails, vector components and styling.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Arrow {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -522,7 +528,7 @@ pub type ContourItem = (
     f64,
 );
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct TickStyle {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -539,7 +545,7 @@ pub struct TickStyle {
     pub rotation: f64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Ticks {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -576,12 +582,13 @@ pub enum LegendSwatch {
     Collection(RGBAColor),
 }
 
+#[derive(Clone)]
 pub struct LegendEntry {
     pub label: String,
     pub swatch: LegendSwatch,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Legend {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -623,7 +630,7 @@ impl Legend {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Grid {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -648,8 +655,20 @@ pub struct Grid {
     pub minor_alpha: Option<f64>,
 }
 
+/// A panel's plotting area, as fractions of its grid cell.
+///
+/// The window maps a pointer position to data through this rectangle, so it
+/// uses the same margin layout the renderer draws.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlotArea {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 /// One axis of a panel: limits, scale flags and label presentation.
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct AxisSpec {
     /// Explicit `(low, high)` limits; `None` autoscales the axis.
@@ -683,7 +702,7 @@ pub struct AxisSpec {
     pub label_family: Option<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Panel {
     /// Fingerprint from the Python layer; empty disables the fragment cache.
@@ -781,6 +800,7 @@ pub struct Panel {
 // rendering can safely leave the GIL.
 
 /// A patch added through `add_patch`, reduced to simple data-space geometry.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct ArtistPatch {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -811,6 +831,7 @@ pub struct ArtistPatch {
 }
 
 /// A collection added through `add_collection`: point offsets and/or polylines.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct ArtistCollection {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -832,6 +853,7 @@ pub struct ArtistCollection {
 }
 
 /// One `bar`/`barh` call: axis-aligned rectangles in data coordinates.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Bar {
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -854,6 +876,7 @@ pub struct Bar {
 }
 
 /// One closed filled area (`fill_between`/`fill`) in data coordinates.
+#[derive(Clone)]
 #[cfg_attr(feature = "python", derive(FromPyObject))]
 pub struct Band {
     #[cfg_attr(feature = "python", pyo3(item))]

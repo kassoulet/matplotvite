@@ -330,6 +330,7 @@ fn panel_fragment(
                     false,
                     p.dpi,
                     1.0 / 1.24,
+                    &mut None,
                 )
                 .map_err(|e| e.to_string())?;
             }
@@ -342,6 +343,7 @@ fn panel_fragment(
                 false,
                 p.dpi,
                 1.0 / 1.24,
+                &mut None,
             )
             .map_err(|e| e.to_string())?,
         }

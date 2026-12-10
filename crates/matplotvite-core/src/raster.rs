@@ -18,12 +18,12 @@ const OVERSAMPLE: u32 = 2;
 /// Match the figure-canvas budget in `lib.rs`.
 const MAX_CANVAS_AREA: u64 = 67_108_864;
 
-#[derive(Clone, Copy)]
-struct PanelRect {
-    x: i32,
-    y: i32,
-    w: u32,
-    h: u32,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PanelRect {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) w: u32,
+    pub(crate) h: u32,
 }
 
 fn split_evenly(from: i32, to: i32, n: usize, idx: usize) -> i32 {
@@ -32,7 +32,7 @@ fn split_evenly(from: i32, to: i32, n: usize, idx: usize) -> i32 {
 }
 
 /// The logical canvas rectangle that `draw_panel` would occupy in the SVG path.
-fn panel_rect(size: (u32, u32), grid: (usize, usize), p: &Panel) -> Option<PanelRect> {
+pub(crate) fn panel_rect(size: (u32, u32), grid: (usize, usize), p: &Panel) -> Option<PanelRect> {
     let (w, h) = (size.0 as i32, size.1 as i32);
     let (rows, cols) = grid;
     if rows == 0 || cols == 0 {
@@ -175,8 +175,18 @@ fn render_panel(
         let mut overlays = Vec::new();
         // `text_px` compensates for the SVG backend's 1.24 font divisor; the
         // bitmap backend applies the font size directly.
-        draw_panel(&area, p, &mut overlays, 0, false, true, p.dpi / 1.24, 1.0)
-            .map_err(|e| e.to_string())?;
+        draw_panel(
+            &area,
+            p,
+            &mut overlays,
+            0,
+            false,
+            true,
+            p.dpi / 1.24,
+            1.0,
+            &mut None,
+        )
+        .map_err(|e| e.to_string())?;
         area.present().map_err(|e| e.to_string())?;
     }
     downsample(&rgb, pw, ph, scale)

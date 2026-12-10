@@ -8,6 +8,9 @@ use std::fmt;
 
 #[cfg(feature = "gpui")]
 mod gpui;
+mod session;
+
+pub use session::Session;
 
 // The platform crates are picked per target in `Cargo.toml`, so there is no
 // window backend for any other target.
@@ -56,5 +59,18 @@ pub fn show_png(width: u32, height: u32, png: &[u8]) -> Result<(), ShowError> {
 /// Report that this build has no window backend.
 #[cfg(not(feature = "gpui"))]
 pub fn show_png(_width: u32, _height: u32, _png: &[u8]) -> Result<(), ShowError> {
+    Err(ShowError::NoBackend)
+}
+
+/// Show an interactive session: the window re-renders the figure when the view
+/// changes. Without the `gpui` feature the session is dropped and nothing opens.
+#[cfg(feature = "gpui")]
+pub fn show_figure(session: Session) -> Result<(), ShowError> {
+    gpui::show_session(session)
+}
+
+/// Report that this build has no window backend.
+#[cfg(not(feature = "gpui"))]
+pub fn show_figure(_session: Session) -> Result<(), ShowError> {
     Err(ShowError::NoBackend)
 }

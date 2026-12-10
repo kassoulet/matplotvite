@@ -7,7 +7,7 @@ use crate::color::color;
 use crate::image::{base64, image_png_for_size, image_rgb};
 use crate::layout::{aspect_datalim, auto_ticks, axis_bounds, panel_ranges, range, tick_target};
 use crate::model::{
-    DrawStyle, LegendEntry, LegendSwatch, Marker, OwnedArray1, Panel, PngCompression,
+    DrawStyle, LegendEntry, LegendSwatch, Marker, OwnedArray1, Panel, PlotArea, PngCompression,
 };
 
 use crate::scale::{asinh_scale, logit, symlog};
@@ -73,6 +73,8 @@ pub fn draw_panel<DB: DrawingBackend>(
     draw_images: bool,
     dpi: f64,
     line_scale: f64,
+    // Where the axes ended up inside the panel, for interactive pointer mapping.
+    plot: &mut Option<PlotArea>,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     DB::ErrorType: 'static,
@@ -344,6 +346,21 @@ where
             .x_label_area_size(x_label_area)
             .y_label_area_size(y_label_area)
             .build_cartesian_2d(x0..x1, y0..y1)?;
+    }
+    {
+        let (aw, ah) = area.dim_in_pixel();
+        let base = area.get_base_pixel();
+        let pa = chart.plotting_area();
+        let (pw, ph) = pa.dim_in_pixel();
+        let (bx, by) = pa.get_base_pixel();
+        if aw > 0 && ah > 0 && pw > 0 && ph > 0 {
+            *plot = Some(PlotArea {
+                x: (bx - base.0) as f64 / aw as f64,
+                y: (by - base.1) as f64 / ah as f64,
+                w: pw as f64 / aw as f64,
+                h: ph as f64 / ah as f64,
+            });
+        }
     }
     if let Some(fc) = p.facecolor {
         chart.plotting_area().fill(&fc.rgba())?;
