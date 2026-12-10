@@ -254,6 +254,11 @@ process and never links a system graphics library.
   `barh(...)` — one colour or one per bar, optional edges and error bars. Returns a
   `BarContainer` whose handles support `set_facecolor`/`set_alpha`, with a legend swatch
   when labelled
+- `hue=` and `style=` — split one `plot`, `scatter` or `bar` call into groups, from a
+  column name with `data=` or one value per point. `hue` gives each group the next
+  cycle colour, `style` the next dash pattern, marker shape or alpha level; the
+  legend gets one entry per group, titled by a named column, and the two keywords
+  share that one legend
 - `bar_label(container, labels=, fmt=, label_type=, padding=)` — value labels on bars;
   `padding` is in points, as in matplotlib
 - `grouped_bar(data, tick_labels=, labels=, bottom=)` — side-by-side bars for a
