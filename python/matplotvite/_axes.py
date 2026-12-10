@@ -279,7 +279,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         return (self._pos_override is not None
                 and getattr(self, "_bounds_are_axes", False)
                 and self._colorbar is None
-                and not self._twin and self.aspect is None)
+                and not self._twin)
 
     def _render_bounds(self, dpi: Any = None) -> Any:
         """Expand an axes rectangle by the renderer's label margins.

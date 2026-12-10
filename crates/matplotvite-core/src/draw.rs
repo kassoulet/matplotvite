@@ -289,6 +289,10 @@ where
                         dh = (ph as f64 - pw as f64 / ratio).round() as i32;
                     }
                     if dw > 0 || dh > 0 {
+                        // Shrinking the panel and rebuilding with the same
+                        // margins centres the box. A plain `add_axes` panel is
+                        // tight around its rectangle, so the box stays centred
+                        // on the requested rectangle.
                         shrunk_area = area.margin(dh / 2, dh - dh / 2, dw / 2, dw - dw / 2);
                         target = Some(shrunk_area);
                     }
@@ -299,19 +303,33 @@ where
             Some(a) => ChartBuilder::on(a),
             None => ChartBuilder::on(area),
         };
-        rb.margin(margin);
-        if colorbar.is_some() {
+        // `add_axes`/insets already include their label margins in `bounds`, so
+        // the aspect rebuild repeats their exact margins instead of adding the
+        // normal panel margin a second time.
+        if exact_axes {
+            rb.margin(0);
+            rb.margin_right(25);
+            rb.margin_top(25);
             if colorbar_horizontal {
                 rb.margin_bottom(110);
-            } else {
-                rb.margin_right(125);
             }
-        } else if twin_reserve == "y" {
-            rb.margin_right(10 + twin_gap_px);
-        } else if twin_reserve == "x" {
-            rb.margin_top(10 + twin_gap_px);
+        } else {
+            rb.margin(margin);
+            if colorbar.is_some() {
+                if colorbar_horizontal {
+                    rb.margin_bottom(110);
+                } else {
+                    rb.margin_right(125);
+                }
+            } else if twin_reserve == "y" {
+                rb.margin_right(10 + twin_gap_px);
+            } else if twin_reserve == "x" {
+                rb.margin_top(10 + twin_gap_px);
+            }
         }
-        if !p.title.is_empty() {
+        // `add_axes` titles sit above the axes box and are drawn after the
+        // chart, so they must not take a caption band here.
+        if !p.title.is_empty() && !exact_axes {
             rb.caption(
                 &p.title,
                 (
