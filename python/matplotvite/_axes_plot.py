@@ -29,6 +29,24 @@ from ._helpers import (
     _validate_bins,
     _validate_linestyle,
 )
+from ._plot_helpers import (
+    _STYLE_ALPHAS,
+    _STYLE_LINESTYLES,
+    _STYLE_MARKERS,
+    _group_column,
+    _group_name,
+    _hue_groups,
+    _style_value,
+)
+
+
+def _group_title(hue: Any, style: Any) -> Any:
+    """Legend title for `hue=`/`style=`: the first one given as a column name."""
+    for argument in (hue, style):
+        if isinstance(argument, str):
+            return argument
+    return None
+
 
 _AXES_ARTIST_PROPS = frozenset(
     ["agg_filter", "alpha", "animated", "clip_box", "clip_on", "clip_path", "gid", "in_layout", "label", "path_effects", "picker", "rasterized", "sketch_params", "snap", "url", "visible", "zorder"]
@@ -144,25 +162,41 @@ class _AxesMixinBase:
 class _PlotAxes(_AxesMixinBase):
     """Plot families: lines, points, bars, fills and categorical plots."""
 
-    def _split_hue(self, hue: Any, data: Any, count: int,
-                   patch: bool = False) -> Any:
-        """`(name, colour, mask)` triples for a `hue=` argument, or None.
+    def _split_groups(self, hue: Any, style: Any, data: Any, count: int,
+                      patch: bool = False) -> Any:
+        """`(name, colour, level, mask)` entries for `hue=` and `style=`, or None.
 
-        Groups keep the order in which their value first appears, and each one
-        takes the next colour of the axes cycle.
+        `hue=` gives each entry its colour, in the order its value appears.
+        `style=` gives it a level, which the caller maps to a linestyle, a
+        marker or an alpha. With both, one entry is one pair of values and its
+        name reads `"hue value, style value"`. A missing value gets no entry.
         """
-        if hue is None:
+        if hue is None and style is None:
             return None
-        from ._plot_helpers import _group_name, _hue_column, _hue_groups
-        values = _hue_column(hue, data)
-        if values.size != count:
-            raise ValueError("hue must have one value per data point")
-        groups = _hue_groups(values)
-        if not groups:
-            raise ValueError("hue has no value to group by")
-        colours = [self._next_color(patch=patch) for _ in groups]
-        return [(_group_name(key), colour, mask)
-                for (key, mask), colour in zip(groups, colours)]
+        columns = {}
+        for name, argument in (("hue", hue), ("style", style)):
+            if argument is None:
+                continue
+            values = _group_column(argument, data, name)
+            if values.size != count:
+                raise ValueError(f"{name} must have one value per data point")
+            groups = _hue_groups(values)
+            if not groups:
+                raise ValueError(f"{name} has no value to group by")
+            columns[name] = groups
+        full = np.ones(count, dtype=bool)
+        entries = []
+        for hue_key, hue_mask in columns.get("hue") or [(None, full)]:
+            colour = self._next_color(patch=patch)
+            for level, (style_key, style_mask) in enumerate(
+                    columns.get("style") or [(None, full)]):
+                mask = hue_mask & style_mask
+                if not mask.any():
+                    continue
+                name = ", ".join(_group_name(key) for key in (hue_key, style_key)
+                                 if key is not None)
+                entries.append((name, colour, level, mask))
+        return entries
 
     def plot(self, *args: Any, label: Any = "", color: Any = None, c: Any = None,
              linestyle: Any = None, ls: Any = None, linewidth: Any = None,
@@ -172,13 +206,15 @@ class _PlotAxes(_AxesMixinBase):
              markeredgewidth: Any = None, mew: Any = None, alpha: Any = None,
              drawstyle: Any = "default", fmt: Any = None, data: Any = None,
              x: Any = None, y: Any = None, hue: Any = None,
-             **kwargs: Any) -> list[Any]:
+             style: Any = None, **kwargs: Any) -> list[Any]:
         """Line plot with matplotlib's styling keywords (`lw`, `ls`, `marker`, `ms`,
         `mfc`/`mec`, `alpha`, `drawstyle`) and fmt-string shorthand (`"r--o"`).
         `data=` accepts a DataFrame/Series and `x=`/`y=` may name its columns.
         `hue=` draws one line per group, each in the next colour of the axes
         cycle and labelled for the legend; a column name titles the legend and
-        `color`/`c` are not used."""
+        `color`/`c` are not used. `style=` draws one line per style group, each
+        with the next dash pattern in turn. With both, each line is one pair of
+        values, the hue group gives its colour, and the two share one legend."""
         args = _resolve_data_args(args, data, x, y)
         gid = str(kwargs.pop("gid", "") or "")
         xunits = kwargs.pop("xunits", None)
@@ -191,9 +227,9 @@ class _PlotAxes(_AxesMixinBase):
         if drawstyle not in ("default", "steps-pre", "steps-mid", "steps-post"):
             raise ValueError(f"unsupported drawstyle: {drawstyle!r}")
         pairs = list(_plot_args(args, fmt))
-        if hue is not None:
+        if hue is not None or style is not None:
             if len(pairs) != 1:
-                raise ValueError("hue works with one x, y pair")
+                raise ValueError("hue and style work with one x, y pair")
             hx, hy, hfmt = pairs[0]
             xv, yv = (np.asarray(v) for v in _xy_defaults(hx, hy))
             common = dict(
@@ -204,10 +240,16 @@ class _PlotAxes(_AxesMixinBase):
                 markeredgewidth=markeredgewidth, mew=mew, alpha=alpha,
                 drawstyle=drawstyle, fmt=hfmt, **kwargs)
             handles = []
-            for name, colour, mask in self._split_hue(hue, data, yv.size):
+            for name, colour, level, mask in self._split_groups(
+                    hue, style, data, yv.size):
+                group_common = common
+                if style is not None:
+                    group_common = dict(
+                        common, ls=None,
+                        linestyle=_style_value(_STYLE_LINESTYLES, level))
                 handles.extend(self.plot(xv[mask], yv[mask], label=name,
-                                         color=colour, **common))
-            self.legend(title=str(hue) if isinstance(hue, str) else None)
+                                         color=colour, **group_common))
+            self.legend(title=_group_title(hue, style))
             return handles
         handles = []
         for index, (gx, gy, gfmt) in enumerate(pairs):
@@ -503,30 +545,37 @@ class _PlotAxes(_AxesMixinBase):
 
     def bar(self, x: Any, height: Any, width: Any = 0.8, bottom: Any = 0.0, color: Any = None, edgecolor: Any = None, label: Any = "",
             align: Any = "center", alpha: Any = None, linewidth: Any = None, yerr: Any = None,
-            hue: Any = None, **kwargs: Any) -> Any:
+            hue: Any = None, style: Any = None, **kwargs: Any) -> Any:
         """Vertical bars; `color` may be a single colour or one per bar.
 
         `hue=` colours each bar by its group and returns one container per
         group, so the legend has one entry per group. The bars keep their
         positions: they are not moved side by side, and `color` is not used.
+        `style=` gives each style group the next level of `alpha`, since a bar
+        has no dash or marker to change; with both, each entry is one pair of
+        values and they share one legend.
         """
         hist = kwargs.pop("_hist", False)
         _check_kwargs(kwargs, "bar", _BAR_KWARGS)
         x = _as_f64(self._xdate(x))
         n = x.size
         h, w, b = _fill(height, n), _fill(width, n), _fill(bottom, n)
-        splits = self._split_hue(hue, None, n, patch=True)
+        splits = self._split_groups(hue, style, None, n, patch=True)
         if splits:
             yerrs = None if yerr is None else np.asarray(yerr)
             per_bar = yerrs is not None and yerrs.ndim and yerrs.shape[-1] == n
             containers = []
-            for name, colour, mask in splits:
+            for name, colour, level, mask in splits:
+                group_alpha = alpha
+                if style is not None:
+                    fade = _style_value(_STYLE_ALPHAS, level)
+                    group_alpha = fade * (1.0 if alpha is None else float(alpha))
                 containers.append(self.bar(
                     x[mask], h[mask], width=w[mask], bottom=b[mask],
                     color=colour, edgecolor=edgecolor, label=name, align=align,
-                    alpha=alpha, linewidth=linewidth,
+                    alpha=group_alpha, linewidth=linewidth,
                     yerr=yerrs[..., mask] if per_bar else yerr, **kwargs))
-            self.legend()
+            self.legend(title=_group_title(hue, style))
             return containers
         if align not in ("center", "edge"):
             raise ValueError(f"unsupported align: {align!r}")
@@ -718,11 +767,13 @@ class _PlotAxes(_AxesMixinBase):
 
     def scatter(self, x: Any, y: Any, s: Any = None, c: Any = None, alpha: Any = None, cmap: Any = None, label: Any = "", marker: Any = "o",
                 vmin: Any = None, vmax: Any = None, data: Any = None, norm: Any = None,
-                hue: Any = None, **kwargs: Any) -> Any:
+                hue: Any = None, style: Any = None, **kwargs: Any) -> Any:
         """Scatter markers; `s` is an area in points^2 and `c` a colour, a list of
         colours, or numeric values mapped through `cmap`. `data=` may supply columns.
         `hue=` draws one marker group per value, in the axes cycle colours, and
-        returns their handles; `c` is then not used."""
+        returns their handles; `c` is then not used. `style=` draws one marker
+        group per style value, each with the next marker shape in turn. With
+        both, each group is one pair of values and they share one legend."""
         _check_kwargs(kwargs, "scatter", _SCATTER_KWARGS)
         if data is not None:
             def column(value: Any) -> Any:
@@ -732,16 +783,17 @@ class _PlotAxes(_AxesMixinBase):
         y = _as_f64(self._ydate(y))
         _check_same_length(x, y)
         n = y.size
-        splits = self._split_hue(hue, data, n, patch=True)
+        splits = self._split_groups(hue, style, data, n, patch=True)
         if splits:
             sizes = _sizes(s, n)
             groups = []
-            for name, colour, mask in splits:
+            for name, colour, level, mask in splits:
+                group_marker = marker if style is None else _style_value(_STYLE_MARKERS, level)
                 groups.append(self.scatter(
                     x[mask], y[mask], s=sizes[mask], c=colour, alpha=alpha,
-                    cmap=cmap, label=name, marker=marker, vmin=vmin, vmax=vmax,
-                    norm=norm, **kwargs))
-            self.legend(title=hue if isinstance(hue, str) else None)
+                    cmap=cmap, label=name, marker=group_marker, vmin=vmin,
+                    vmax=vmax, norm=norm, **kwargs))
+            self.legend(title=_group_title(hue, style))
             return groups
         values, colors = _scatter_colors(c if c is not None else self._next_color(patch=True), n)
         if norm is not None and values is not None:

@@ -262,7 +262,7 @@
 
 ### Grouping and uncertainty (~18 examples)
 - [x] `hue` grouping that maps groups to the colour cycle — `plot`, `scatter` and `bar` draw one group each in the next cycle colour, with one legend entry per group and a legend title for a named column; `jointplot` does the same and also takes a named colormap via `palette=`
-- [ ] `style` grouping that maps groups to markers and linestyles, so hue and style can share one legend
+- [x] `style` grouping that maps groups to markers and linestyles, so hue and style can share one legend — `plot` cycles the dash patterns, `scatter` the marker shapes and `bar` the alpha levels; with `hue=` each entry is one pair of values labelled `"hue, style"`, in one legend
 - [ ] Confidence bands around a line (bootstrap mean ± CI) drawn as a filled band with the same alpha/legend semantics as Seaborn
 - [ ] Violin bodies (KDE silhouette plus inner quartiles) and jittered/swarmed categorical positions
 - [ ] Point estimates with error bars (`pointplot`, `barplot`)

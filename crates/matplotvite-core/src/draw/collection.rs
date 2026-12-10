@@ -148,7 +148,7 @@ where
                     .unwrap_or(RGBAColor(31, 119, 180, 1.0));
                 entries.push(LegendEntry {
                     label: coll.label.clone(),
-                    swatch: LegendSwatch::Circle(icon.mix(alpha)),
+                    swatch: LegendSwatch::Marker(icon.mix(alpha), marker),
                 });
             }
             for i in 0..coll.points.len() / 2 {

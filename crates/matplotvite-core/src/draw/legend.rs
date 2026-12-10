@@ -383,6 +383,28 @@ fn legend_box(
     }
 }
 
+/// A 20px legend line swatch, dashed when the artist keeps a dash pattern.
+fn draw_line_swatch<DB: DrawingBackend>(
+    area: &DrawingArea<DB, plotters::coord::Shift>,
+    x: f64,
+    y: f64,
+    c: RGBAColor,
+    width: u32,
+    dash: Option<(f64, f64)>,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    DB::ErrorType: 'static,
+{
+    let end = [(x as i32, y as i32), ((x + 20.0) as i32, y as i32)];
+    match dash {
+        Some((dash, gap)) => super::polyline::draw_dashed(area, &end, c, width, dash, gap),
+        None => {
+            area.draw(&PathElement::new(end.to_vec(), c.stroke_width(width)))?;
+            Ok(())
+        }
+    }
+}
+
 /// Draw the legend myself so placement, columns, title and frame options all
 /// work; plotters' built-in legend only supports a single column.
 fn draw_legend<DB: DrawingBackend>(
@@ -481,15 +503,9 @@ where
         let top = y + title_h + 4.0 + row_heights[..row].iter().sum::<f64>();
         let cy = top + row_h / 2.0;
         match &entry.swatch {
-            LegendSwatch::Line(c, w) => area.draw(&PathElement::new(
-                vec![(cx as i32, cy as i32), ((cx + 20.0) as i32, cy as i32)],
-                c.stroke_width(*w),
-            ))?,
-            LegendSwatch::LineMarker(c, w, marker) => {
-                area.draw(&PathElement::new(
-                    vec![(cx as i32, cy as i32), ((cx + 20.0) as i32, cy as i32)],
-                    c.stroke_width(*w),
-                ))?;
+            LegendSwatch::Line(c, w, dash) => draw_line_swatch(area, cx, cy, *c, *w, *dash)?,
+            LegendSwatch::LineMarker(c, w, dash, marker) => {
+                draw_line_swatch(area, cx, cy, *c, *w, *dash)?;
                 draw_marker(
                     area,
                     (0, 0),
@@ -518,9 +534,6 @@ where
                 ],
                 c.filled(),
             ))?,
-            LegendSwatch::Circle(c) => {
-                area.draw(&Circle::new(((cx + 10.0) as i32, cy as i32), 5, c.filled()))?
-            }
         }
         let style = (opts.family.as_str(), fs.round() as u32)
             .into_font()
@@ -567,7 +580,7 @@ where
         let kind = match &entry.swatch {
             LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
             LegendSwatch::Rect(_) => 1,
-            LegendSwatch::Collection(_) | LegendSwatch::Circle(_) => 2,
+            LegendSwatch::Collection(_) => 2,
         };
         let seen = p.legend.order.iter().position(|l| *l == entry.label);
         (seen.unwrap_or(usize::MAX), kind)
@@ -740,7 +753,9 @@ where
             };
             let label = entry.label.as_str();
             match entry.swatch.clone() {
-                LegendSwatch::Line(c, w) | LegendSwatch::LineMarker(c, w, _) => {
+                // The plotters legend cannot dash a swatch, so this fallback
+                // draws every line entry solid.
+                LegendSwatch::Line(c, w, _) | LegendSwatch::LineMarker(c, w, _, _) => {
                     chart
                         .draw_series(blank())?
                         .label(label)
@@ -748,7 +763,7 @@ where
                             PathElement::new(vec![(x, y), (x + 20, y)], c.stroke_width(w))
                         });
                 }
-                LegendSwatch::Marker(c, _) | LegendSwatch::Circle(c) => {
+                LegendSwatch::Marker(c, _) => {
                     chart
                         .draw_series(blank())?
                         .label(label)

@@ -451,13 +451,25 @@ def _hue_groups(hue: Any) -> Any:
     return [(key, masks[key]) for key in order]
 
 
-def _hue_column(hue: Any, data: Any) -> Any:
-    """Values of a `hue=` argument: a column name reads from `data`."""
-    if isinstance(hue, str):
+def _group_column(value: Any, data: Any, name: str) -> Any:
+    """Values of a `hue=` or `style=` argument: a column name reads from `data`."""
+    if isinstance(value, str):
         if data is None:
-            raise ValueError("hue is a column name, but no data= was given")
-        return np.asarray(data[hue]).ravel()
-    return np.asarray(hue).ravel()
+            raise ValueError(f"{name} is a column name, but no data= was given")
+        return np.asarray(data[value]).ravel()
+    return np.asarray(value).ravel()
+
+
+# Cycles that tell style groups apart: dash patterns on lines, markers on
+# points, and fading alpha on bars, which have no dash or marker to change.
+_STYLE_LINESTYLES = ("-", "--", ":", "-.")
+_STYLE_MARKERS = ("o", "s", "^", "D", "v", "P", "X", "*", "p", "h", "8", "d")
+_STYLE_ALPHAS = (1.0, 0.75, 0.55, 0.4, 0.9, 0.65)
+
+
+def _style_value(cycle: Any, level: int) -> Any:
+    """The value one style level takes from a cycle."""
+    return cycle[level % len(cycle)]
 
 
 def _as_f64(v: Any) -> np.ndarray:

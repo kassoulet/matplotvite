@@ -473,6 +473,69 @@ def test_hue_rejects_a_short_column():
         ax.scatter([0, 1], [0, 1], hue=["a"])
 
 
+def test_style_splits_lines_by_linestyle_in_one_colour():
+    values = np.array(["a", "b", "a", "b"])
+    fig, ax = plt.subplots()
+    lines = ax.plot([0, 1, 2, 3], [1, 2, 3, 4], style=values)
+    assert [line["label"] for line in ax.lines] == ["a", "b"]
+    assert [line["linestyle"] for line in ax.lines] == ["-", "--"]
+    # Style alone keeps one colour: the dash pattern tells the groups apart.
+    assert ax.lines[0]["color"] == ax.lines[1]["color"]
+    assert len(lines) == 2
+
+
+def test_style_splits_points_by_marker():
+    values = np.array(["a", "b", "a", "b"])
+    fig, ax = plt.subplots()
+    groups = ax.scatter([0, 1, 2, 3], [1, 2, 3, 4], style=values)
+    assert [group["marker"] for group in ax.scatter_pts] == ["o", "s"]
+    assert [group["label"] for group in ax.scatter_pts] == ["a", "b"]
+    assert len(groups) == 2
+
+
+def test_style_splits_bars_by_alpha():
+    values = np.array(["a", "b", "a", "b"])
+    fig, ax = plt.subplots()
+    ax.bar([0, 1, 2, 3], [1, 2, 3, 4], style=values)
+    assert [bar["label"] for bar in ax.bars] == ["a", "b"]
+    assert [bar["alpha"] for bar in ax.bars] == [1.0, 0.75]
+    assert [len(bar["height"]) for bar in ax.bars] == [2, 2]
+
+
+def test_hue_and_style_share_one_legend(tmp_path):
+    hue = np.array(["red", "blue", "red", "blue"])
+    style = np.array(["solid", "solid", "dashed", "dashed"])
+    fig, ax = plt.subplots()
+    ax.plot([0, 1, 2, 3], [1, 2, 3, 4], hue=hue, style=style)
+    assert [line["label"] for line in ax.lines] == [
+        "red, solid", "red, dashed", "blue, solid", "blue, dashed"]
+    assert [line["linestyle"] for line in ax.lines] == ["-", "--", "-", "--"]
+    # The two red lines share the red colour, and the two blue lines the blue.
+    assert ax.lines[0]["color"] == ax.lines[1]["color"]
+    assert ax.lines[2]["color"] == ax.lines[3]["color"]
+    assert ax.lines[0]["color"] != ax.lines[2]["color"]
+    out = tmp_path / "hue_style.svg"
+    fig.savefig(out)
+    svg = out.read_text(encoding="utf-8")
+    assert _text_count(svg, "red, solid") == 1
+    assert _text_count(svg, "blue, dashed") == 1
+
+
+def test_style_reads_a_column_and_titles_the_legend():
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({"x": [0, 1, 2, 3], "y": [1, 2, 3, 4],
+                          "g": ["a", "b", "a", "b"]})
+    fig, ax = plt.subplots()
+    ax.plot("x", "y", data=frame, style="g")
+    assert ax.legend_title == "g"
+
+
+def test_style_rejects_a_short_column():
+    fig, ax = plt.subplots()
+    with pytest.raises(ValueError, match="one value per"):
+        ax.plot([0, 1], [0, 1], style=["a"])
+
+
 def test_plot_multiple_data_sets_and_line_handles():
     plt.figure()
     lines = plt.plot([0, 1], [1, 0], [0, 1], [0, 1], "r--")

@@ -567,12 +567,13 @@ pub struct Ticks {
 /// One collected legend row; icons match the artist that registered it.
 #[derive(Clone)]
 pub enum LegendSwatch {
-    Line(RGBAColor, u32),
-    LineMarker(RGBAColor, u32, Marker),
+    /// `Some((dash, gap))`, in pixels, keeps the artist's dash pattern so
+    /// style groups stay apart in the legend; `None` draws a solid line.
+    Line(RGBAColor, u32, Option<(f64, f64)>),
+    LineMarker(RGBAColor, u32, Option<(f64, f64)>, Marker),
     Marker(RGBAColor, Marker),
     Rect(RGBAColor),
     Collection(RGBAColor),
-    Circle(RGBAColor),
 }
 
 pub struct LegendEntry {
