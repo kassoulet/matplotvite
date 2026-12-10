@@ -21,9 +21,40 @@ Before 1.0, a minor release may contain a breaking change; see
   colour of the axes cycle and gets one legend entry in that room, or the
   colours of a `palette=` colormap spread evenly over the groups. The `kde`,
   `reg` and `hex` joint kinds are not supported yet and raise `ValueError`.
+- `tests/test_matplotlib_conformance.py` checks every function and method
+  matplotvite shares with Matplotlib against a committed snapshot of
+  Matplotlib 3.11.2's signatures (`tests/matplotlib_signatures.json`, written
+  by `tools/mpl_signatures.py`). A new difference fails the suite, and so does
+  a known one, listed in `tests/matplotlib_conformance_baseline.json`, that
+  has been fixed.
+- `WeekdayLocator` and `MicrosecondLocator`; `subplots` and `subfigures` take
+  `width_ratios` and `height_ratios`; `Figure` takes `layout`,
+  `tight_layout`, `constrained_layout` and `linewidth`.
 
 ### Changed
 
+- **Breaking:** date numbers count days from Matplotlib's epoch,
+  1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
+  same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps
+  microseconds.
+- Parameter names, order and defaults follow Matplotlib's, so keyword and
+  positional calls written for Matplotlib bind the same way. For example
+  `set_visible(b)`, `set_linewidth(w)`, `set_size_inches(w, h)`,
+  `set_title(label, fontdict, loc, pad)`, `annotate(text, xy, xytext,
+  xycoords, textcoords, ...)`, `fill_between(x, y1, y2, where, interpolate,
+  step)` and `imshow(X, cmap, norm, *, ...)`. `color`, `alpha` and `fontsize`
+  moved to keyword arguments where Matplotlib has them there.
+- `None` means the default wherever Matplotlib reads it that way: the spectral
+  methods' `NFFT`, `Fs`, `Fc` and `sides`, `hist(bins=None)` and
+  `imshow(origin=None)`.
+- `xcorr` and `acorr` normalise by default (`normed=True`), `eventplot` places
+  a single row at `lineoffsets` (default 1), `grouped_bar` lays out its bars as
+  Matplotlib does, and the date locators take Matplotlib's arguments
+  (`YearLocator(base, month, day)`, `MonthLocator(bymonth, bymonthday,
+  interval)`, ...) and place the same ticks.
+- `plt.xlabel`, `plt.ylabel` and `plt.errorbar` forward their keyword
+  arguments, `ax.get_title(loc)` returns the title at that location, and
+  `Normalize.autoscale` accepts integer data.
 - `plot`, `scatter` and `bar` take `hue=`, a column name with `data=` or one
   value per point. Each group becomes its own line, marker set or bar group in
   the next colour of the axes cycle, with one legend entry per group; a column

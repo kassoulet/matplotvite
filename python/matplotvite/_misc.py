@@ -47,8 +47,10 @@ class GridSpecFromSubplotSpec(GridSpec):
     """A GridSpec rooted at an existing SubplotSpec."""
 
     def __init__(self, nrows: int, ncols: int, subplot_spec: object = None,
-                 **kwargs: Any) -> None:
-        super().__init__(nrows, ncols, **kwargs)
+                 wspace: Any = None, hspace: Any = None, height_ratios: Any = None,
+                 width_ratios: Any = None) -> None:
+        super().__init__(nrows, ncols, wspace=wspace, hspace=hspace,
+                         height_ratios=height_ratios, width_ratios=width_ratios)
         self.subplot_spec = subplot_spec
 
 

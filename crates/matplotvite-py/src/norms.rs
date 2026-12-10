@@ -71,13 +71,16 @@ mod py {
         asinh_norm, boundary_norm, linear_norm, log_norm, power_norm, symlog_norm, two_slope,
     };
 
-    /// Convert any array-like input through `numpy.asarray`.
+    /// Convert any array-like input to float64 through `numpy.asarray`, so
+    /// integer and boolean data normalise like Matplotlib's.
     fn as_array<'py>(
         py: Python<'py>,
         value: &Bound<'py, PyAny>,
     ) -> PyResult<PyReadonlyArrayDyn<'py, f64>> {
         let numpy = py.import("numpy")?;
-        let array = numpy.getattr("asarray")?.call1((value,))?;
+        let array = numpy
+            .getattr("asarray")?
+            .call1((value, numpy.getattr("float64")?))?;
         array.extract()
     }
 
@@ -104,6 +107,21 @@ mod py {
         let array = as_array(py, value)?;
         let out: ArrayD<i64> = array.as_array().mapv(f);
         Ok(PyArrayDyn::from_owned_array(py, out).into_any().unbind())
+    }
+
+    /// The minimum and maximum of an array-like, NaN-propagating like `numpy.min`;
+    /// `None` when it is empty.
+    fn extremes(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Option<(f64, f64)>> {
+        let array = as_array(py, value)?;
+        let mut range: Option<(f64, f64)> = None;
+        for &v in array.as_array().iter() {
+            range = Some(match range {
+                _ if v.is_nan() => return Ok(Some((f64::NAN, f64::NAN))),
+                None => (v, v),
+                Some((lo, hi)) => (lo.min(v), hi.max(v)),
+            });
+        }
+        Ok(range)
     }
 
     fn bounds(vmin: Option<f64>, vmax: Option<f64>, defaults: (f64, f64)) -> (f64, f64) {
@@ -150,10 +168,25 @@ mod py {
             map_f64(py, value, move |v| clipped(linear_norm(v, lo, hi), clip))
         }
 
-        fn autoscale(&self, _values: &Bound<'_, PyAny>) {}
+        /// Set `vmin` and `vmax` to the extremes of `A`, as Matplotlib does.
+        #[pyo3(signature = (A))]
+        #[allow(non_snake_case)] // Matplotlib's parameter name.
+        fn autoscale(&mut self, py: Python<'_>, A: &Bound<'_, PyAny>) -> PyResult<()> {
+            self.vmin = None;
+            self.vmax = None;
+            self.autoscale_none(py, A)
+        }
 
-        #[pyo3(name = "autoscale_None")]
-        fn autoscale_none(&self, _values: &Bound<'_, PyAny>) {}
+        /// Fill whichever of `vmin` and `vmax` is unset from the extremes of `A`.
+        #[pyo3(name = "autoscale_None", signature = (A))]
+        #[allow(non_snake_case)] // Matplotlib's parameter name.
+        fn autoscale_none(&mut self, py: Python<'_>, A: &Bound<'_, PyAny>) -> PyResult<()> {
+            if let Some((lo, hi)) = extremes(py, A)? {
+                self.vmin = self.vmin.or(Some(lo));
+                self.vmax = self.vmax.or(Some(hi));
+            }
+            Ok(())
+        }
 
         #[pyo3(signature = (value))]
         fn inverse<'py>(&self, py: Python<'py>, value: &Bound<'py, PyAny>) -> PyResult<Py<PyAny>> {

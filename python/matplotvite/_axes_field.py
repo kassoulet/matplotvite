@@ -31,10 +31,16 @@ class _FieldAxes(_AxesMixinBase):
             return args[0].clabel(*args[1:], **kwargs)
         return []
 
-    def table(self, cellText: Any = None, cellColours: Any = None,
-              **kwargs: Any) -> Any:
+    def table(self, cellText: Any = None, cellColours: Any = None, cellLoc: Any = "right",
+              colWidths: Any = None, rowLabels: Any = None, rowColours: Any = None,
+              rowLoc: Any = "left", colLabels: Any = None, colColours: Any = None,
+              colLoc: Any = "center", loc: Any = "bottom", bbox: Any = None,
+              edges: Any = "closed", **kwargs: Any) -> Any:
         """Add a table to the Axes, as `Axes.table`."""
-        return Table(self, cellText=cellText, cellColours=cellColours, **kwargs)
+        return Table(self, cellText=cellText, cellColours=cellColours, cellLoc=cellLoc,
+                     colWidths=colWidths, rowLabels=rowLabels, rowColours=rowColours,
+                     rowLoc=rowLoc, colLabels=colLabels, colColours=colColours,
+                     colLoc=colLoc, loc=loc, bbox=bbox, edges=edges, **kwargs)
 
     def spy(self, Z: Any, precision: Any = 0, marker: Any = None,
             markersize: Any = None, aspect: Any = "equal",
@@ -54,17 +60,18 @@ class _FieldAxes(_AxesMixinBase):
         self.set_yticks([])
         return image
 
-    def imshow(self, X: Any, cmap: Any = None, vmin: Any = None, vmax: Any = None,
-               extent: Any = None, origin: Any = "upper",
-               interpolation: Any = None, aspect: Any = None, alpha: Any = None,
-               clim: Any = None, norm: Any = None, colorizer: Any = None,
-               **kwargs: Any) -> Any:
+    def imshow(self, X: Any, cmap: Any = None, norm: Any = None, *, aspect: Any = None,
+               interpolation: Any = None, alpha: Any = None, vmin: Any = None,
+               vmax: Any = None, colorizer: Any = None, origin: Any = None,
+               extent: Any = None, clim: Any = None, **kwargs: Any) -> Any:
         """Draw an array as an image. `X` is 2-D (mapped through `cmap`) or
         (H, W, 3|4) RGB(A) floats in 0-1. `interpolation` accepts `none`,
         `nearest`, `antialiased`, `bilinear` or `bicubic`; `alpha` scales the
         image's opacity. When omitted, `rcParams["image.interpolation"]`
         supplies the default. `clim` and Matplotlib's extra artist kwargs are
         accepted."""
+        if origin is None:
+            origin = rcParams.get("image.origin", "upper")
         _check_kwargs(kwargs, "imshow", _IMAGE_KWARGS)
         if clim is not None:
             vmin, vmax = clim
@@ -155,7 +162,7 @@ class _FieldAxes(_AxesMixinBase):
         return image
 
     def pcolormesh(self, *args: Any, cmap: Any = None, vmin: Any = None,
-                   vmax: Any = None, shading: Any = "auto", alpha: Any = None,
+                   vmax: Any = None, shading: Any = None, alpha: Any = None,
                    norm: Any = None, **kwargs: Any) -> Any:
         """Quad mesh: each Z cell is filled through `cmap` via the image path.
 
@@ -554,7 +561,7 @@ class _FieldAxes(_AxesMixinBase):
 
     def tripcolor(self, *args: Any, shading: Any = "flat", facecolors: Any = None,
                   edgecolors: Any = None, cmap: Any = None, vmin: Any = None,
-                  vmax: Any = None, alpha: Any = None, **kwargs: Any) -> Any:
+                  vmax: Any = None, alpha: Any = 1.0, **kwargs: Any) -> Any:
         """Pseudocolour of an unstructured triangular grid."""
         triangulation, z, _ = _tri_args(args)
         if z is None and facecolors is not None:

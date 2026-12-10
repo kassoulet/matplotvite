@@ -82,7 +82,7 @@ class Patch:
             return Path([(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)])
         return Path(np.empty((0, 2)))
     def add_callback(self, func: Any, *args: Any, **kwargs: Any) -> Any: return 1
-    remove_callback = _noop_method("remove_callback", 'self, func')
+    remove_callback = _noop_method("remove_callback", 'self, oid')
     def get_patch_transform(self) -> Any: return self.get_transform()
 
     def set_facecolor(self, color: Any) -> Any:
@@ -92,10 +92,10 @@ class Patch:
 
     def set_fc(self, color: Any) -> Any: return self.set_facecolor(color)
 
-    def set_color(self, color: Any) -> Any:
-        self._facecolor = color
-        self._edgecolor = color
-        self._fill = str(color).lower() != "none"
+    def set_color(self, c: Any) -> Any:
+        self._facecolor = c
+        self._edgecolor = c
+        self._fill = str(c).lower() != "none"
         return self
 
     def set_edgecolor(self, color: Any) -> Any:
@@ -104,30 +104,30 @@ class Patch:
 
     def set_ec(self, color: Any) -> Any: return self.set_edgecolor(color)
 
-    def set_linewidth(self, width: Any) -> Any:
-        self._linewidth = float(width)
+    def set_linewidth(self, w: Any) -> Any:
+        self._linewidth = float(w)
         return self
 
-    def set_lw(self, width: Any) -> Any: return self.set_linewidth(width)
+    def set_lw(self, w: Any) -> Any: return self.set_linewidth(w)
 
-    def set_linestyle(self, style: Any) -> Any:
-        self._linestyle = str(style)
+    def set_linestyle(self, ls: Any) -> Any:
+        self._linestyle = str(ls)
         return self
 
     def set_alpha(self, alpha: Any) -> Any:
         self._alpha = None if alpha is None else float(alpha)
         return self
 
-    def set_label(self, label: Any) -> Any:
-        self._label = str(label)
+    def set_label(self, s: Any) -> Any:
+        self._label = str(s)
         return self
 
-    def set_visible(self, visible: Any) -> Any:
-        self._visible = bool(visible)
+    def set_visible(self, b: Any) -> Any:
+        self._visible = bool(b)
         return self
 
-    def set_zorder(self, zorder: Any) -> Any:
-        self._zorder = int(zorder)
+    def set_zorder(self, level: Any) -> Any:
+        self._zorder = int(level)
         return self
 
     def set(self, **kwargs: Any) -> Any:
@@ -157,8 +157,8 @@ class Patch:
                 setter(value)
         return self
 
-    def set_fill(self, fill: Any) -> Any:
-        self._fill = bool(fill)
+    def set_fill(self, b: Any) -> Any:
+        self._fill = bool(b)
         return self
 
     def set_hatch(self, hatch: Any) -> Any:
@@ -166,31 +166,31 @@ class Patch:
         return self
 
     set_transform = _state_setter(
-        "_transform", 'transform', 'transform')
+        "_transform", 't', 't')
     set_clip_on = _noop_method(
-        "set_clip_on", 'self, clip', warn='Patch.set_clip_on')
+        "set_clip_on", 'self, b', warn='Patch.set_clip_on')
     set_clip_path = _noop_method(
         "set_clip_path", 'self, path, transform=None', warn='Patch.set_clip_path')
     set_clip_box = _noop_method(
-        "set_clip_box", 'self, box', warn='Patch.set_clip_box')
+        "set_clip_box", 'self, clipbox', warn='Patch.set_clip_box')
     set_path_effects = _noop_method(
-        "set_path_effects", 'self, effects', warn='Patch.set_path_effects')
-    def set_animated(self, value: Any) -> Any: self._animated = bool(value); return self
+        "set_path_effects", 'self, path_effects', warn='Patch.set_path_effects')
+    def set_animated(self, b: Any) -> Any: self._animated = bool(b); return self
     def get_animated(self) -> Any: return getattr(self, "_animated", False)
-    def set_picker(self, value: Any) -> Any: self._picker = value; return self
-    set_antialiased = _noop_method("set_antialiased", 'self, value')
+    def set_picker(self, picker: Any) -> Any: self._picker = picker; return self
+    set_antialiased = _noop_method("set_antialiased", 'self, aa')
     set_antialiaseds = _noop_method("set_antialiaseds", 'self, value')
-    set_joinstyle = _noop_method("set_joinstyle", 'self, value')
-    set_capstyle = _noop_method("set_capstyle", 'self, value')
-    set_rasterized = _noop_method("set_rasterized", 'self, value')
-    set_agg_filter = _noop_method("set_agg_filter", 'self, value')
-    set_url = _noop_method("set_url", 'self, value')
+    set_joinstyle = _noop_method("set_joinstyle", 'self, s')
+    set_capstyle = _noop_method("set_capstyle", 'self, s')
+    set_rasterized = _noop_method("set_rasterized", 'self, rasterized')
+    set_agg_filter = _noop_method("set_agg_filter", 'self, filter_func')
+    set_url = _noop_method("set_url", 'self, url')
     set_sketch_params = _noop_method("set_sketch_params", 'self, *args, **kwargs')
-    set_snap = _noop_method("set_snap", 'self, value')
-    set_in_layout = _noop_method("set_in_layout", 'self, value')
+    set_snap = _noop_method("set_snap", 'self, snap')
+    set_in_layout = _noop_method("set_in_layout", 'self, in_layout')
     def remove(self) -> Any: self._visible = False
     def get_window_extent(self, renderer: Any = None) -> Any: return _Bbox(0, 0, 1, 1)
-    def contains(self, mouseevent: Any = None) -> Any: return False, {}
+    def contains(self, mouseevent: Any = None, radius: Any = None) -> Any: return False, {}
     draw = _noop_method("draw", 'self, renderer=None')
 
     def __repr__(self) -> Any:
@@ -214,8 +214,8 @@ class Rectangle(Patch):
     def get_xy(self) -> Any: return (self._x, self._y)
     def set_x(self, x: Any) -> Any: self._x = float(x)
     def set_y(self, y: Any) -> Any: self._y = float(y)
-    def set_width(self, width: Any) -> Any: self._width = float(width)
-    def set_height(self, height: Any) -> Any: self._height = float(height)
+    def set_width(self, w: Any) -> Any: self._width = float(w)
+    def set_height(self, h: Any) -> Any: self._height = float(h)
     def set_angle(self, angle: Any) -> Any: self.angle = float(angle)
     def set_xy(self, xy: Any) -> Any: self._x, self._y = float(xy[0]), float(xy[1])
     def set_bounds(self, *args: Any) -> Any:
@@ -500,12 +500,12 @@ class Annulus(Patch):
     @width.setter
     def width(self, value: Any) -> Any: self._width = float(value)
 
-    def set_semimajor(self, value: Any) -> Any:
-        self._r = float(value)
+    def set_semimajor(self, a: Any) -> Any:
+        self._r = float(a)
         return self
 
-    def set_semiminor(self, value: Any) -> Any:
-        self._semiminor = float(value)
+    def set_semiminor(self, b: Any) -> Any:
+        self._semiminor = float(b)
         return self
 
     def get_xy(self) -> Any:
@@ -706,20 +706,20 @@ class Collection:
     def get_label(self) -> Any: return self._label
     def get_zorder(self) -> Any: return self._zorder
     def get_visible(self) -> Any: return self._visible
-    def set_color(self, color: Any) -> Any:
-        self._colors = color
-        self._facecolor = color
+    def set_color(self, c: Any) -> Any:
+        self._colors = c
+        self._facecolor = c
         return self
-    def set_facecolor(self, color: Any) -> Any: self._facecolor = color; return self
-    def set_edgecolor(self, color: Any) -> Any: self._edgecolor = color; return self
+    def set_facecolor(self, c: Any) -> Any: self._facecolor = c; return self
+    def set_edgecolor(self, c: Any) -> Any: self._edgecolor = c; return self
     def set_alpha(self, alpha: Any) -> Any: self._alpha = alpha; return self
-    def set_linewidth(self, width: Any) -> Any: self._linewidth = width; return self
-    def set_linewidths(self, width: Any) -> Any: self._linewidth = width; return self
-    def set_label(self, label: Any) -> Any: self._label = str(label); return self
-    def set_zorder(self, zorder: Any) -> Any: self._zorder = zorder; return self
-    def set_visible(self, visible: Any) -> Any: self._visible = bool(visible); return self
+    def set_linewidth(self, lw: Any) -> Any: self._linewidth = lw; return self
+    def set_linewidths(self, lw: Any) -> Any: self._linewidth = lw; return self
+    def set_label(self, s: Any) -> Any: self._label = str(s); return self
+    def set_zorder(self, level: Any) -> Any: self._zorder = level; return self
+    def set_visible(self, b: Any) -> Any: self._visible = bool(b); return self
     def get_array(self) -> Any: return self._array
-    def set_array(self, values: Any) -> Any: self._array = values; return self
+    def set_array(self, A: Any) -> Any: self._array = A; return self
     def set_clim(self, vmin: Any = None, vmax: Any = None) -> Any:
         if vmin is not None or vmax is not None:
             self._clim = (vmin, vmax)
@@ -742,19 +742,19 @@ class Collection:
                     vmin=lo, vmax=hi)
     def set_norm(self, norm: Any) -> Any: return self
     def set_cmap(self, cmap: Any) -> Any: return self
-    def set_sizes(self, sizes: Any) -> Any: return self
+    def set_sizes(self, sizes: Any, dpi: Any = 72.0) -> Any: return self
     set_capstyle = _noop_method(
-        "set_capstyle", 'self, value', warn='Collection.set_capstyle', returns_self=True)
+        "set_capstyle", 'self, cs', warn='Collection.set_capstyle', returns_self=True)
     set_joinstyle = _noop_method(
-        "set_joinstyle", 'self, value', warn='Collection.set_joinstyle', returns_self=True)
+        "set_joinstyle", 'self, js', warn='Collection.set_joinstyle', returns_self=True)
     set_path_effects = _noop_method(
-        "set_path_effects", 'self, effects', warn='Collection.set_path_effects')
+        "set_path_effects", 'self, path_effects', warn='Collection.set_path_effects')
     set_clip_on = _noop_method(
-        "set_clip_on", 'self, value', warn='Collection.set_clip_on')
+        "set_clip_on", 'self, b', warn='Collection.set_clip_on')
     set_clip_path = _noop_method(
         "set_clip_path", 'self, *args, **kwargs', warn='Collection.set_clip_path')
-    def set_offset_transform(self, value: Any) -> Any: return self
-    def set_transform(self, value: Any) -> Any: return self
+    def set_offset_transform(self, offset_transform: Any) -> Any: return self
+    def set_transform(self, t: Any) -> Any: return self
 
 
 class LineCollection(Collection):
@@ -914,11 +914,11 @@ class PatchCollection(LineCollection):
         self._offsets = np.asarray(offsets, dtype=float).reshape(-1, 2)
         return self
 
-    def set_edgecolors(self, colors: Any) -> Any:
-        self._edgecolors = colors
+    def set_edgecolors(self, c: Any) -> Any:
+        self._edgecolors = c
         return self
-    def set_edgecolor(self, color: Any) -> Any:
-        return self.set_edgecolors(color)
+    def set_edgecolor(self, c: Any) -> Any:
+        return self.set_edgecolors(c)
 
 
 class EventCollection(LineCollection):
@@ -962,8 +962,8 @@ class EventCollection(LineCollection):
     def get_color(self) -> Any:
         colors = self.get_colors()
         return colors[0] if colors else None
-    def set_linestyle(self, linestyle: Any) -> Any:
-        self._linestyle = linestyle
+    def set_linestyle(self, ls: Any) -> Any:
+        self._linestyle = ls
         return self
     def get_linestyle(self) -> Any:
         return getattr(self, "_linestyle", "solid")
@@ -977,14 +977,14 @@ class EventCollection(LineCollection):
             if setter is not None:
                 setter(value)
         return self
-    def add_positions(self, positions: Any) -> Any: return self.append_positions(positions)
+    def add_positions(self, position: Any) -> Any: return self.append_positions(position)
     def set_positions(self, positions: Any) -> Any:
         self._positions = _as_f64(positions).copy()
         return self._refresh()
-    def append_positions(self, positions: Any) -> Any:
-        self._positions = np.append(self._positions, _as_f64(positions))
+    def append_positions(self, position: Any) -> Any:
+        self._positions = np.append(self._positions, _as_f64(position))
         return self._refresh()
-    def extend_positions(self, positions: Any) -> Any: return self.append_positions(positions)
+    def extend_positions(self, position: Any) -> Any: return self.append_positions(position)
     def set_orientation(self, orientation: Any) -> Any:
         self._orientation = orientation
         return self._refresh()
@@ -1096,30 +1096,30 @@ class Line2D:
         return Path(np.column_stack([
             _as_f64(self._series["x"]),
             _as_f64(self._series["y"])]))
-    def set_transform(self, transform: Any) -> Any: self._transform = transform; return self
-    def set_agg_filter(self, value: Any) -> Any: return self
-    def set_rasterized(self, value: Any) -> Any: return self
-    def set_clip_on(self, value: Any) -> Any: return self
+    def set_transform(self, t: Any) -> Any: self._transform = t; return self
+    def set_agg_filter(self, filter_func: Any) -> Any: return self
+    def set_rasterized(self, rasterized: Any) -> Any: return self
+    def set_clip_on(self, b: Any) -> Any: return self
 
-    def set_dashes(self, dashes: Any) -> Any:
-        self._series["linestyle"] = "--" if dashes else "-"
-        self._dashes = list(dashes)
+    def set_dashes(self, seq: Any) -> Any:
+        self._series["linestyle"] = "--" if seq else "-"
+        self._dashes = list(seq)
         return self
 
-    def set_dash_capstyle(self, style: Any) -> Any: return self
-    def set_solid_capstyle(self, style: Any) -> Any: return self
-    def set_dash_joinstyle(self, style: Any) -> Any: return self
-    def set_solid_joinstyle(self, style: Any) -> Any: return self
+    def set_dash_capstyle(self, s: Any) -> Any: return self
+    def set_solid_capstyle(self, s: Any) -> Any: return self
+    def set_dash_joinstyle(self, s: Any) -> Any: return self
+    def set_solid_joinstyle(self, s: Any) -> Any: return self
 
-    def get_xdata(self) -> Any: return self._series["x"]
-    def get_ydata(self) -> Any: return self._series["y"]
+    def get_xdata(self, orig: Any = True) -> Any: return self._series["x"]
+    def get_ydata(self, orig: Any = True) -> Any: return self._series["y"]
     def get_data(self, *args: Any, **kwargs: Any) -> Any: return (self.get_xdata(), self.get_ydata())
     def set_gid(self, gid: Any) -> Any:
         self._gid = gid
         self._series["gid"] = "" if gid is None else str(gid)
         return self
     def get_gid(self) -> Any: return self._gid
-    def set_figure(self, figure: Any) -> Any: return self
+    def set_figure(self, fig: Any) -> Any: return self
     draw = _noop_method("draw", 'self, renderer')
     def set_xdata(self, x: Any) -> Any: self._series["x"] = _as_f64(x)
     def set_ydata(self, y: Any) -> Any: self._series["y"] = _as_f64(y)
@@ -1134,24 +1134,24 @@ class Line2D:
     def set_alpha(self, alpha: Any) -> Any:
         self._series["alpha"] = None if alpha is None else float(alpha)
     def get_linewidth(self) -> Any: return self._series["linewidth"]
-    def set_linewidth(self, linewidth: Any) -> Any: self._series["linewidth"] = float(linewidth)
+    def set_linewidth(self, w: Any) -> Any: self._series["linewidth"] = float(w)
     def get_linestyle(self) -> Any: return self._series["linestyle"]
-    def set_linestyle(self, linestyle: Any) -> Any: self._series["linestyle"] = str(linestyle)
+    def set_linestyle(self, ls: Any) -> Any: self._series["linestyle"] = str(ls)
     def get_marker(self) -> Any: return self._series["marker"]
     def set_marker(self, marker: Any) -> Any: self._series["marker"] = str(marker)
-    def set_markersize(self, size: Any) -> Any: self._series["markersize"] = float(size)
-    def set_markerfacecolor(self, color: Any) -> Any: self._series["mfc"] = _norm_color(color)
-    def set_markeredgecolor(self, color: Any) -> Any: self._series["mec"] = _norm_color(color)
+    def set_markersize(self, sz: Any) -> Any: self._series["markersize"] = float(sz)
+    def set_markerfacecolor(self, fc: Any) -> Any: self._series["mfc"] = _norm_color(fc)
+    def set_markeredgecolor(self, ec: Any) -> Any: self._series["mec"] = _norm_color(ec)
     def get_label(self) -> Any: return self._series["label"]
-    def set_label(self, label: Any) -> Any: self._series["label"] = str(label)
+    def set_label(self, s: Any) -> Any: self._series["label"] = str(s)
     def get_drawstyle(self) -> Any: return self._series["drawstyle"]
     def set_drawstyle(self, drawstyle: Any) -> Any: self._series["drawstyle"] = str(drawstyle)
     set_path_effects = _noop_method(
-        "set_path_effects", 'self, effects', warn='Line2D.set_path_effects', returns_self=True)
-    def set_zorder(self, zorder: Any) -> Any: self._series["zorder"] = int(zorder)
+        "set_path_effects", 'self, path_effects', warn='Line2D.set_path_effects', returns_self=True)
+    def set_zorder(self, level: Any) -> Any: self._series["zorder"] = int(level)
     def get_zorder(self) -> Any: return self._series.get("zorder", 2)
     set_visible = _noop_method(
-        "set_visible", 'self, visible', warn='Line2D.set_visible')
+        "set_visible", 'self, b', warn='Line2D.set_visible')
 
 
 class Artist:
@@ -1163,18 +1163,18 @@ class Artist:
         self._agg_filter = None
         self._rasterized = False
 
-    def set_zorder(self, zorder: Any) -> Any: self._zorder = int(zorder); return self
+    def set_zorder(self, level: Any) -> Any: self._zorder = int(level); return self
     def get_zorder(self) -> Any: return self._zorder
-    def set_visible(self, visible: Any) -> Any: self._visible = bool(visible); return self
+    def set_visible(self, b: Any) -> Any: self._visible = bool(b); return self
     def get_visible(self) -> Any: return self._visible
-    def set_agg_filter(self, value: Any) -> Any: self._agg_filter = value; return self
-    def set_rasterized(self, value: Any) -> Any: self._rasterized = bool(value); return self
-    def set_in_layout(self, value: Any) -> Any: return self
-    def set_clip_on(self, value: Any) -> Any: return self
+    def set_agg_filter(self, filter_func: Any) -> Any: self._agg_filter = filter_func; return self
+    def set_rasterized(self, rasterized: Any) -> Any: self._rasterized = bool(rasterized); return self
+    def set_in_layout(self, in_layout: Any) -> Any: return self
+    def set_clip_on(self, b: Any) -> Any: return self
     def set_clip_path(self, *args: Any, **kwargs: Any) -> Any: return self
-    def set_animated(self, value: Any) -> Any: self._animated = bool(value); return self
+    def set_animated(self, b: Any) -> Any: self._animated = bool(b); return self
     def get_animated(self) -> Any: return getattr(self, "_animated", False)
-    def set_picker(self, value: Any) -> Any: self._picker = value; return self
+    def set_picker(self, picker: Any) -> Any: self._picker = picker; return self
     draw = _noop_method("draw", 'self, renderer=None')
 
 

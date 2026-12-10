@@ -14,6 +14,7 @@ from ._core import (
 )
 from ._helpers import (
     _COMPRESSIONS,
+    _FIGURE_KWARGS,
     _MAX_CANVAS_AREA,
     _MAX_CANVAS_DIM,
     _MAX_FIGIMAGE_BYTES,
@@ -22,6 +23,7 @@ from ._helpers import (
     DPI,
     _apply_axes_options,
     _Bbox,
+    _check_kwargs,
     _cmap_name,
     _CoordTransform,
     _deprecated,
@@ -56,10 +58,27 @@ from ._plot_helpers import (
 )
 
 
+def _with_ratios(gridspec_kw: Any, width_ratios: Any, height_ratios: Any) -> dict[str, Any]:
+    """Fold `subplots(width_ratios=, height_ratios=)` into `gridspec_kw`, as Matplotlib does."""
+    gridspec_kw = dict(gridspec_kw or {})
+    for name, value in (("width_ratios", width_ratios), ("height_ratios", height_ratios)):
+        if value is not None:
+            if name in gridspec_kw:
+                raise ValueError(f"'{name}' must not be defined both as parameter "
+                                 f"and as key in 'gridspec_kw'")
+            gridspec_kw[name] = value
+    return gridspec_kw
+
 class Figure:
     """A figure holding one or more axes plus figure-level artists."""
     def __init__(self, figsize: Any = None, dpi: Any = None,
-                 facecolor: Any = None, edgecolor: Any = None) -> None:
+                 facecolor: Any = None, edgecolor: Any = None, *, linewidth: Any = 0.0,
+                 frameon: Any = None, subplotpars: Any = None, tight_layout: Any = None,
+                 constrained_layout: Any = None, layout: Any = None, **kwargs: Any) -> None:
+        _check_kwargs(kwargs, "Figure", _FIGURE_KWARGS)
+        for name, value in (("frameon", frameon), ("subplotpars", subplotpars)):
+            if value is not None:
+                _ignored(f"Figure({name}=...)")
         if figsize is None:
             figsize = rcParams.get("figure.figsize", (6.4, 4.8))
         self.figsize = _validate_figsize(figsize)
@@ -87,6 +106,13 @@ class Figure:
         self.transSubfigure = self.transFigure
         self.canvas = _Canvas(self)
         self.layout_engine = _LayoutEngine()
+        if layout is None and tight_layout:
+            layout = "tight"
+        elif layout is None and constrained_layout:
+            layout = "constrained"
+        if layout is not None:
+            self.layout_engine = _LayoutEngine(layout)
+        self.set_linewidth(linewidth)
         self.subplotpars = _SubplotPars()
         self.patch = Rectangle((0, 0), 1, 1, transform=self.transFigure,
                                facecolor=self.get_facecolor())
@@ -244,15 +270,22 @@ class Figure:
         return out
 
     def subplots(self, nrows: Any = 1, ncols: Any = 1, *, sharex: Any = False,
-                 sharey: Any = False, squeeze: Any = True, subplot_kw: Any = None,
+                 sharey: Any = False, squeeze: Any = True, width_ratios: Any = None,
+                 height_ratios: Any = None, subplot_kw: Any = None,
                  gridspec_kw: Any = None) -> Any:
         nrows, ncols = _validate_grid_shape(nrows, ncols)
+        gridspec_kw = _with_ratios(gridspec_kw, width_ratios, height_ratios)
         # `plt.subplots` builds its grid from a GridSpec in Matplotlib, so
         # `ax.get_gridspec()` must return one here too.
         self._gridspec = GridSpec(nrows, ncols, figure=self, **(gridspec_kw or {}))
         subplot_kw = dict(subplot_kw or {})
-        axs = [self.add_subplot(nrows, ncols, i + 1, **subplot_kw)
-               for i in range(nrows * ncols)]
+        if gridspec_kw and ("width_ratios" in gridspec_kw or "height_ratios" in gridspec_kw):
+            # Unequal cells: place each axes in its GridSpec cell.
+            axs = [self.add_subplot(self._gridspec[i], **subplot_kw)
+                   for i in range(nrows * ncols)]
+        else:
+            axs = [self.add_subplot(nrows, ncols, i + 1, **subplot_kw)
+                   for i in range(nrows * ncols)]
         _share_axes(axs, (nrows, ncols), sharex, sharey)
         if len(axs) == 1 and squeeze:
             return axs[0]
@@ -295,7 +328,7 @@ class Figure:
             ax.set_axes_locator(locator)
         return ax
 
-    def add_artist(self, artist: Any, **kwargs: Any) -> Any:
+    def add_artist(self, artist: Any, clip: Any = False) -> Any:
         self.artists.append(artist)
         if isinstance(artist, Patch):
             self.patches.append(artist)
@@ -308,9 +341,9 @@ class Figure:
     # cells, so there are no margins to negotiate.
     tight_layout = _noop_method("tight_layout", 'self, **kwargs')
     subplots_adjust = _noop_method("subplots_adjust", 'self, *args, **kwargs')
-    def set_layout_engine(self, engine: Any = None, **kwargs: Any) -> Any:
-        self.layout_engine = (engine if isinstance(engine, _LayoutEngine)
-                              else _LayoutEngine(engine))
+    def set_layout_engine(self, layout: Any = None, **kwargs: Any) -> Any:
+        self.layout_engine = (layout if isinstance(layout, _LayoutEngine)
+                              else _LayoutEngine(layout))
 
     def get_layout_engine(self) -> Any: return getattr(self, "layout_engine", None)
     def get_axes(self) -> list[Any]: return list(self.axes)
@@ -322,29 +355,29 @@ class Figure:
     def get_supxlabel(self) -> str: return self._supxlabel
     def get_supylabel(self) -> str: return self._supylabel
 
-    def set_figwidth(self, width: Any, forward: Any = True) -> None:
-        self.figsize = (_validate_dimension(width, "figwidth"), self.figsize[1])
+    def set_figwidth(self, val: Any, forward: Any = True) -> None:
+        self.figsize = (_validate_dimension(val, "figwidth"), self.figsize[1])
 
-    def set_figheight(self, height: Any, forward: Any = True) -> None:
-        self.figsize = (self.figsize[0], _validate_dimension(height, "figheight"))
+    def set_figheight(self, val: Any, forward: Any = True) -> None:
+        self.figsize = (self.figsize[0], _validate_dimension(val, "figheight"))
 
-    def set_linewidth(self, width: Any) -> None:
-        value = float(width)
+    def set_linewidth(self, linewidth: Any) -> None:
+        value = float(linewidth)
         if not _math.isfinite(value) or value < 0.0:
-            raise ValueError(f"linewidth must be finite and non-negative, got {width!r}")
+            raise ValueError(f"linewidth must be finite and non-negative, got {linewidth!r}")
         self._linewidth = value
 
-    def set_dpi(self, value: Any) -> None:
-        self.dpi = _validate_dimension(value, "dpi")
+    def set_dpi(self, val: Any) -> None:
+        self.dpi = _validate_dimension(val, "dpi")
 
-    def get_constrained_layout_pads(self, which: Any = None, **kwargs: Any) -> Any:
+    def get_constrained_layout_pads(self, relative: Any = False) -> Any:
         return (None, None, None, None)
 
-    def sca(self, ax: Any) -> Any:
-        if ax not in self.axes:
+    def sca(self, a: Any) -> Any:
+        if a not in self.axes:
             raise ValueError("Axes has not been added yet")
-        self._cur = ax
-        return ax
+        self._cur = a
+        return a
 
     def clf(self, keep_observers: Any = False) -> None:
         """Clear every axes and figure-level artist, keeping the figure itself."""
@@ -374,7 +407,7 @@ class Figure:
     def get_edgecolor(self) -> Optional[str]: return self.edgecolor
     def get_size_inches(self) -> tuple[float, float]: return (float(self.figsize[0]), float(self.figsize[1]))
     def get_label(self) -> str: return self._label
-    def set_label(self, label: Any) -> "Figure": self._label = str(label); return self
+    def set_label(self, s: Any) -> "Figure": self._label = str(s); return self
 
     def set_facecolor(self, color: Any) -> "Figure":
         self.facecolor = _norm_color(color)
@@ -446,14 +479,18 @@ class Figure:
                      xo=int(xo), yo=int(yo))
         self._figure_images.append(entry)
         return _FigureImage(entry)
-    def add_subfigure(self, spec: Any = None, **kwargs: Any) -> Any:
-        if isinstance(spec, SubplotSpec):
-            return _SubFigure(self, spec.get_position().bounds)
+    def add_subfigure(self, subplotspec: Any = None, **kwargs: Any) -> Any:
+        if isinstance(subplotspec, SubplotSpec):
+            return _SubFigure(self, subplotspec.get_position().bounds)
         return _SubFigure(self, (0.0, 0.0, 1.0, 1.0))
 
-    def subfigures(self, nrows: Any = 1, ncols: Any = 1, squeeze: Any = True, **kwargs: Any) -> Any:
+    def subfigures(self, nrows: Any = 1, ncols: Any = 1, squeeze: Any = True, wspace: Any = None,
+                   hspace: Any = None, width_ratios: Any = None, height_ratios: Any = None,
+                   **kwargs: Any) -> Any:
         """Create independent subfigure views that place their own axes."""
-        return _subfigure_array(self, nrows, ncols, squeeze=squeeze, **kwargs)
+        return _subfigure_array(self, nrows, ncols, squeeze=squeeze, wspace=wspace,
+                                hspace=hspace, width_ratios=width_ratios,
+                                height_ratios=height_ratios, **kwargs)
     def get_children(self) -> Any: return list(self.axes)
 
     def findobj(self, match: Any = None, include_self: Any = True) -> Any:
@@ -466,37 +503,37 @@ class Figure:
         return [item for item in candidates if match(item)]
 
     get_tightbbox = _noop_method("get_tightbbox", 'self, renderer=None, *args, **kwargs')
-    set_tight_layout = _noop_method("set_tight_layout", 'self, value')
+    set_tight_layout = _noop_method("set_tight_layout", 'self, tight')
     def get_tight_layout(self) -> bool: return False
-    set_constrained_layout = _noop_method("set_constrained_layout", 'self, value')
+    set_constrained_layout = _noop_method("set_constrained_layout", 'self, constrained')
     def get_constrained_layout(self) -> bool: return False
     set_constrained_layout_pads = _noop_method("set_constrained_layout_pads", 'self, **kwargs')
 
-    def set_size_inches(self, width: Any, height: Any = None) -> Any:
-        if height is None:
-            width, height = width
-        self.figsize = _validate_figsize((width, height))
+    def set_size_inches(self, w: Any, h: Any = None, forward: Any = True) -> Any:
+        if h is None:
+            w, h = w
+        self.figsize = _validate_figsize((w, h))
 
-    def autofmt_xdate(self, bottom: Any = 0.2, rotation: Any = 30, ha: Any = "right", **kwargs: Any) -> Any:
+    def autofmt_xdate(self, bottom: Any = 0.2, rotation: Any = 30, ha: Any = "right",
+                      which: Any = "major") -> Any:
         for axes in self.axes:
             for label in axes.get_xticklabels():
                 label.set_rotation(rotation)
                 if hasattr(label, "set_ha"):
                     label.set_ha(ha)
 
-    def colorbar(self, mappable: Any = None, ax: Any = None, label: Any = "", **kwargs: Any) -> Any:
+    def colorbar(self, mappable: Any = None, cax: Any = None, ax: Any = None,
+                 use_gridspec: Any = True, **kwargs: Any) -> Any:
         """Reserve a strip beside `mappable`'s axes showing its scale."""
         if not self.axes:
             raise ValueError("colorbar needs at least one axes")
-        cax = kwargs.get("cax")
+        label = kwargs.pop("label", "")
         if cax is not None:
             ax = cax
         if isinstance(ax, (list, tuple, np.ndarray)):
             candidates = np.asarray(ax, dtype=object).ravel()
             ax = next((item for item in candidates
                        if isinstance(item, Axes) and item.visible), None)
-        if ax is None:
-            ax = kwargs.get("cax")
         if ax is None:
             axes = self._cur or self.axes[0]
             if mappable is not None:
@@ -724,8 +761,10 @@ class _SubFigure:
     def canvas(self) -> Any: return self.figure.canvas
 
     def subplots(self, nrows: Any = 1, ncols: Any = 1, *, sharex: Any = False, sharey: Any = False,
-                 squeeze: Any = True, subplot_kw: Any = None, gridspec_kw: Any = None) -> Any:
+                 squeeze: Any = True, width_ratios: Any = None, height_ratios: Any = None,
+                 subplot_kw: Any = None, gridspec_kw: Any = None) -> Any:
         nrows, ncols = _validate_grid_shape(nrows, ncols)
+        gridspec_kw = _with_ratios(gridspec_kw, width_ratios, height_ratios)
         x, y, width, height = self._bounds
         gs = GridSpec(nrows, ncols, figure=self.figure,
                       left=x, right=x + width, bottom=y, top=y + height,
@@ -747,9 +786,13 @@ class _SubFigure:
                       bottom=y, top=y + height)
         return self.figure.add_subplot(gs[0])
 
-    def subfigures(self, nrows: Any = 1, ncols: Any = 1, squeeze: Any = True, **kwargs: Any) -> Any:
+    def subfigures(self, nrows: Any = 1, ncols: Any = 1, squeeze: Any = True, wspace: Any = None,
+                   hspace: Any = None, width_ratios: Any = None, height_ratios: Any = None,
+                   **kwargs: Any) -> Any:
         return _subfigure_array(self.figure, nrows, ncols, squeeze=squeeze,
-                                bounds=self._bounds, **kwargs)
+                                bounds=self._bounds, wspace=wspace, hspace=hspace,
+                                width_ratios=width_ratios, height_ratios=height_ratios,
+                                **kwargs)
 
     def add_subfigure(self, spec: Any = None, **kwargs: Any) -> Any:
         if isinstance(spec, SubplotSpec):

@@ -35,6 +35,13 @@ _AXES_ARTIST_PROPS = frozenset(
 )
 
 
+
+def _fill_style(kwargs: dict[str, Any]) -> tuple[Any, Any, str]:
+    """The colour, alpha and label a fill takes from Matplotlib's `**kwargs`."""
+    color = kwargs.get("color", kwargs.get("facecolor", kwargs.get("fc")))
+    label = kwargs.get("label")
+    return color, kwargs.get("alpha"), "" if label is None else str(label)
+
 class _AxesMixinBase:
     """The `Axes` surface the plotting mixins share.
 
@@ -255,11 +262,14 @@ class _PlotAxes(_AxesMixinBase):
             handles.append(Line2D(handle))
         return handles
 
-    def specgram(self, x: Any, NFFT: Any = 256, Fs: Any = 2, Fc: Any = 0, detrend: Any = None, window: Any = None,
+    def specgram(self, x: Any, NFFT: Any = None, Fs: Any = None, Fc: Any = None, detrend: Any = None, window: Any = None,
                  noverlap: Any = None, cmap: Any = None, xextent: Any = None, pad_to: Any = None, sides: Any = None,
                  scale_by_freq: Any = None, mode: Any = None, scale: Any = None, vmin: Any = None, vmax: Any = None,
                  **kwargs: Any) -> Any:
         """Windowed FFT magnitude, drawn as an image; returns (Pxx, freqs, bins, image)."""
+        NFFT = 256 if NFFT is None else NFFT
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
         data = _as_f64(x)
         fs = 2.0 if Fs is None else float(Fs)
         nfft = max(int(NFFT), 2)
@@ -282,20 +292,30 @@ class _PlotAxes(_AxesMixinBase):
                                     float(freqs[0]), float(freqs[-1])), **kwargs)
         return pxx, freqs, bins, image
 
-    def psd(self, x: Any, NFFT: Any = 256, Fs: Any = 2, Fc: Any = 0, detrend: Any = None, window: Any = None,
-            noverlap: Any = None, pad_to: Any = None, sides: Any = "default", scale_by_freq: Any = None,
-            return_line: Any = False, **kwargs: Any) -> Any:
+    def psd(self, x: Any, NFFT: Any = None, Fs: Any = None, Fc: Any = None, detrend: Any = None, window: Any = None,
+            noverlap: Any = None, pad_to: Any = None, sides: Any = None, scale_by_freq: Any = None,
+            return_line: Any = None, **kwargs: Any) -> Any:
         """Plot a one-sided power spectral density estimate."""
+        NFFT = 256 if NFFT is None else NFFT
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
+        sides = "default" if sides is None else sides
+        return_line = False if return_line is None else return_line
         pxx, freqs = _spectral_estimates(
             x, NFFT=NFFT, Fs=Fs, Fc=Fc, window=window, noverlap=noverlap,
             pad_to=pad_to)
         line = self.plot(freqs, 10.0 * np.log10(np.maximum(pxx, 1e-20)), **kwargs)
         return (line if return_line else (pxx, freqs))
 
-    def csd(self, x: Any, y: Any, NFFT: Any = 256, Fs: Any = 2, Fc: Any = 0, detrend: Any = None, window: Any = None,
-            noverlap: Any = None, pad_to: Any = None, sides: Any = "default", scale_by_freq: Any = None,
-            return_line: Any = False, **kwargs: Any) -> Any:
+    def csd(self, x: Any, y: Any, NFFT: Any = None, Fs: Any = None, Fc: Any = None, detrend: Any = None, window: Any = None,
+            noverlap: Any = None, pad_to: Any = None, sides: Any = None, scale_by_freq: Any = None,
+            return_line: Any = None, **kwargs: Any) -> Any:
         """Plot the cross spectral density of two signals."""
+        NFFT = 256 if NFFT is None else NFFT
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
+        sides = "default" if sides is None else sides
+        return_line = False if return_line is None else return_line
         _, _, pxy, freqs = _spectral_estimates(
             x, y, NFFT=NFFT, Fs=Fs, Fc=Fc, window=window, noverlap=noverlap,
             pad_to=pad_to)
@@ -304,7 +324,7 @@ class _PlotAxes(_AxesMixinBase):
         return (line if return_line else (pxy, freqs))
 
     def cohere(self, x: Any, y: Any, NFFT: Any = 256, Fs: Any = 2, Fc: Any = 0, detrend: Any = None, window: Any = None,
-               noverlap: Any = None, pad_to: Any = None, sides: Any = "default", scale_by_freq: Any = None,
+               noverlap: Any = 0, pad_to: Any = None, sides: Any = "default", scale_by_freq: Any = None,
                **kwargs: Any) -> Any:
         """Plot the magnitude-squared coherence of two signals."""
         pxx, pyy, pxy, freqs = _spectral_estimates(
@@ -314,9 +334,13 @@ class _PlotAxes(_AxesMixinBase):
         self.plot(freqs, coh, **kwargs)
         return coh, freqs
 
-    def magnitude_spectrum(self, x: Any, Fs: Any = 2, Fc: Any = 0, window: Any = None, pad_to: Any = None,
-                           sides: Any = "default", scale: Any = "linear", **kwargs: Any) -> Any:
+    def magnitude_spectrum(self, x: Any, Fs: Any = None, Fc: Any = None, window: Any = None, pad_to: Any = None,
+                           sides: Any = None, scale: Any = None, **kwargs: Any) -> Any:
         """Plot the single-sided magnitude spectrum of a signal."""
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
+        sides = "default" if sides is None else sides
+        scale = "linear" if scale is None else scale
         pxx, freqs = _spectral_estimates(
             x, NFFT=min(max(len(np.asarray(x).ravel()), 2), 256), Fs=Fs, Fc=Fc,
             window=window, pad_to=pad_to)
@@ -326,9 +350,12 @@ class _PlotAxes(_AxesMixinBase):
         line = self.plot(freqs, magnitude, **kwargs)
         return magnitude, freqs, line[0]
 
-    def angle_spectrum(self, x: Any, Fs: Any = 2, Fc: Any = 0, window: Any = None, pad_to: Any = None,
-                       sides: Any = "default", **kwargs: Any) -> Any:
+    def angle_spectrum(self, x: Any, Fs: Any = None, Fc: Any = None, window: Any = None, pad_to: Any = None,
+                       sides: Any = None, **kwargs: Any) -> Any:
         """Plot the wrapped phase spectrum of a signal."""
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
+        sides = "default" if sides is None else sides
         x = _as_f64(x)
         taper = np.ones(x.size) if window is None else np.asarray(window(np.ones(x.size)))
         spectrum = np.fft.rfft(x * taper, n=max(int(pad_to or x.size), x.size))
@@ -337,9 +364,12 @@ class _PlotAxes(_AxesMixinBase):
         line = self.plot(freqs[:angle.size], angle, **kwargs)
         return angle, freqs[:angle.size], line[0]
 
-    def phase_spectrum(self, x: Any, Fs: Any = 2, Fc: Any = 0, window: Any = None, pad_to: Any = None,
-                       sides: Any = "default", **kwargs: Any) -> Any:
+    def phase_spectrum(self, x: Any, Fs: Any = None, Fc: Any = None, window: Any = None, pad_to: Any = None,
+                       sides: Any = None, **kwargs: Any) -> Any:
         """Plot the unwrapped phase spectrum of a signal."""
+        Fs = 2 if Fs is None else Fs
+        Fc = 0 if Fc is None else Fc
+        sides = "default" if sides is None else sides
         x = _as_f64(x)
         taper = np.ones(x.size) if window is None else np.asarray(window(np.ones(x.size)))
         spectrum = np.fft.rfft(x * taper, n=max(int(pad_to or x.size), x.size))
@@ -348,7 +378,7 @@ class _PlotAxes(_AxesMixinBase):
         line = self.plot(freqs[:phase.size], phase, **kwargs)
         return phase, freqs[:phase.size], line[0]
 
-    def xcorr(self, x: Any, y: Any, normed: Any = False, maxlags: Any = 10, usevlines: Any = True, **kwargs: Any) -> Any:
+    def xcorr(self, x: Any, y: Any, normed: Any = True, maxlags: Any = 10, usevlines: Any = True, **kwargs: Any) -> Any:
         """Plot the cross-correlation of two signals."""
         x = _as_f64(x)
         y = _as_f64(y)
@@ -365,7 +395,7 @@ class _PlotAxes(_AxesMixinBase):
             self.axhline(0, color="black", linewidth=0.8)
         return lags, corr, line, None
 
-    def acorr(self, x: Any, normed: Any = False, maxlags: Any = 10, usevlines: Any = True, **kwargs: Any) -> Any:
+    def acorr(self, x: Any, normed: Any = True, maxlags: Any = 10, usevlines: Any = True, **kwargs: Any) -> Any:
         """Plot the autocorrelation of a signal."""
         return self.xcorr(x, x, normed=normed, maxlags=maxlags,
                           usevlines=usevlines, **kwargs)
@@ -395,10 +425,12 @@ class _PlotAxes(_AxesMixinBase):
             kwargs["pivot"] = "middle"
         return self.quiver(*args, **kwargs)
 
-    def hist(self, x: Any, bins: Any = 10, range: Any = None, density: Any = False, weights: Any = None, cumulative: Any = False,
+    def hist(self, x: Any, bins: Any = None, range: Any = None, density: Any = False, weights: Any = None, cumulative: Any = False,
              bottom: Any = None, histtype: Any = "bar", align: Any = "mid", orientation: Any = "vertical", color: Any = None,
              label: Any = None, alpha: Any = None, edgecolor: Any = None, stacked: Any = False, data: Any = None, **kwargs: Any) -> Any:
         """Histogram of `x`, drawn as bars; returns `(counts, edges, handles)`."""
+        if bins is None:
+            bins = rcParams.get("hist.bins", 10)
         _check_kwargs(kwargs, "hist", _HIST_KWARGS)
         if histtype == "barstacked":
             histtype, stacked = "bar", True
@@ -501,7 +533,7 @@ class _PlotAxes(_AxesMixinBase):
         handles = self.plot(sx, sy, color=color, label=lab)
         return np.asarray(counts, dtype=np.float64), edges, handles
 
-    def bar(self, x: Any, height: Any, width: Any = 0.8, bottom: Any = 0.0, color: Any = None, edgecolor: Any = None, label: Any = "",
+    def bar(self, x: Any, height: Any, width: Any = 0.8, bottom: Any = None, color: Any = None, edgecolor: Any = None, label: Any = "",
             align: Any = "center", alpha: Any = None, linewidth: Any = None, yerr: Any = None,
             hue: Any = None, **kwargs: Any) -> Any:
         """Vertical bars; `color` may be a single colour or one per bar.
@@ -514,7 +546,7 @@ class _PlotAxes(_AxesMixinBase):
         _check_kwargs(kwargs, "bar", _BAR_KWARGS)
         x = _as_f64(self._xdate(x))
         n = x.size
-        h, w, b = _fill(height, n), _fill(width, n), _fill(bottom, n)
+        h, w, b = _fill(height, n), _fill(width, n), _fill(0.0 if bottom is None else bottom, n)
         splits = self._split_hue(hue, None, n, patch=True)
         if splits:
             yerrs = None if yerr is None else np.asarray(yerr)
@@ -594,7 +626,7 @@ class _PlotAxes(_AxesMixinBase):
             out.append(text)
         return out
 
-    def barh(self, y: Any, width: Any, height: Any = 0.8, left: Any = 0.0, color: Any = None, edgecolor: Any = None, label: Any = "",
+    def barh(self, y: Any, width: Any, height: Any = 0.8, left: Any = None, color: Any = None, edgecolor: Any = None, label: Any = "",
              align: Any = "center", alpha: Any = None, linewidth: Any = None, **kwargs: Any) -> Any:
         """Horizontal bars, stored as the same rectangles as `bar`."""
         hist = kwargs.pop("_hist", False)
@@ -602,7 +634,7 @@ class _PlotAxes(_AxesMixinBase):
         y = (self._category_positions(y) if _looks_like_categories(y)
              else _as_f64(y))
         n = y.size
-        w, h, l = _fill(width, n), _fill(height, n), _fill(left, n)
+        w, h, l = _fill(width, n), _fill(height, n), _fill(0.0 if left is None else left, n)
         if align not in ("center", "edge"):
             raise ValueError(f"unsupported align: {align!r}")
         bottom = y - h / 2.0 if align == "center" else y
@@ -616,38 +648,80 @@ class _PlotAxes(_AxesMixinBase):
         return _BarContainer([_BarHandle(self, len(self.bars) - 1, i) for i in range(n)],
                              str(label))
 
-    def grouped_bar(self, data: Any, tick_labels: Any = None, labels: Any = None, bottom: Any = None,
-                    group_spacing: Any = None, colors: Any = None, edgecolor: Any = None, **kwargs: Any) -> Any:
-        """Side-by-side bars for several series, one `BarContainer` per series."""
-        if isinstance(data, dict):
-            series = [str(v) for v in (labels if labels is not None else data.keys())]
-            values = np.asarray(list(data.values()), dtype=np.float64).T
+    def grouped_bar(self, heights: Any, *, positions: Any = None, group_spacing: Any = 1.5,
+                    bar_spacing: Any = 0, tick_labels: Any = None, labels: Any = None,
+                    orientation: Any = "vertical", colors: Any = None, **kwargs: Any) -> Any:
+        """Side-by-side bars for several datasets, one `BarContainer` per dataset.
+
+        Lays the bars out as Matplotlib does: each list entry, mapping value
+        or 2-D array column is one dataset, and `group_spacing`/`bar_spacing`
+        are in units of the bar width.
+        """
+        if hasattr(heights, "columns") and hasattr(heights, "to_numpy"):  # DataFrame
+            if labels is None:
+                labels = list(heights.columns)
+            if tick_labels is None:
+                tick_labels = list(heights.index)
+            heights = heights.to_numpy().T
+        elif hasattr(heights, "keys"):
+            if labels is not None:
+                raise ValueError("'labels' cannot be used if 'heights' is a mapping")
+            labels = list(heights.keys())
+            heights = list(heights.values())
+        elif hasattr(heights, "shape"):
+            heights = np.asarray(heights).T
+        datasets = [_as_f64(h) for h in heights]
+        num_datasets = len(datasets)
+        num_groups = len(datasets[0])
+        for i, dataset in enumerate(datasets):
+            if len(dataset) != num_groups:
+                raise ValueError(
+                    "'heights' contains datasets with different number of elements. "
+                    f"dataset 0 has {num_groups} elements but dataset {i} has "
+                    f"{len(dataset)} elements.")
+        if positions is None:
+            centers = np.arange(num_groups, dtype=np.float64)
+            distance = 1.0
         else:
-            values = np.asarray(data, dtype=np.float64)
-            series = [str(v) for v in (labels or [])]
-        if values.ndim != 2:
-            raise ValueError("grouped_bar expects a mapping or a 2-D array")
-        n, m = values.shape
-        if len(series) != m:
-            series = [f"series {i + 1}" for i in range(m)]
-        bar_width = 0.8 / m
-        gap = 0.0 if group_spacing is None else float(group_spacing) * bar_width
-        centers = np.arange(n, dtype=np.float64) * (m * bar_width + gap)
-        palette = _colors(colors) if colors is not None else []
+            centers = _as_f64(positions)
+            distance = 1.0
+            if centers.size > 1:
+                steps = np.diff(centers)
+                if not np.allclose(steps, steps.mean()):
+                    raise ValueError("'positions' must be equidistant")
+                distance = float(steps[0])
+        if orientation not in ("vertical", "horizontal"):
+            raise ValueError(f"orientation must be 'vertical' or 'horizontal', got {orientation!r}")
+        if labels is None:
+            labels = [None] * num_datasets
+        elif len(labels) != num_datasets:
+            raise ValueError("'labels' must have one entry per dataset")
+        palette = list(colors) if colors is not None else []
+        bar_width = distance / (num_datasets + (num_datasets - 1) * bar_spacing + group_spacing)
+        spacing = bar_spacing * bar_width
+        margin = 0.5 * group_spacing * bar_width
         containers = []
-        for i in range(m):
-            colour = palette[i % len(palette)] if palette else self._next_color()
-            containers.append(self.bar(
-                centers + (i - (m - 1) / 2.0) * bar_width, values[:, i],
-                width=bar_width, bottom=0.0 if bottom is None else bottom,
-                color=colour, edgecolor=edgecolor, label=series[i], **kwargs))
+        for i, values in enumerate(datasets):
+            lefts = centers - 0.5 * distance + margin + i * (bar_width + spacing)
+            colour = palette[i % len(palette)] if palette else None
+            label = "" if labels[i] is None else str(labels[i])
+            if orientation == "vertical":
+                containers.append(self.bar(lefts, values, width=bar_width, align="edge",
+                                           label=label, color=colour, **kwargs))
+            else:
+                containers.append(self.barh(lefts, values, height=bar_width, align="edge",
+                                            label=label, color=colour, **kwargs))
         if tick_labels is not None:
-            self.set_xticks(centers, labels=list(tick_labels))
+            if orientation == "vertical":
+                self.set_xticks(centers, labels=list(tick_labels))
+            else:
+                self.set_yticks(centers, labels=list(tick_labels))
         return _GroupedBarResult(containers)
 
-    def fill_between(self, x: Any, y1: Any, y2: Any = 0.0, where: Any = None, interpolate: Any = False, color: Any = None,
-                     alpha: Any = None, label: Any = "", step: Any = None, **kwargs: Any) -> Any:
+    def fill_between(self, x: Any, y1: Any, y2: Any = 0, where: Any = None, interpolate: Any = False,
+                     step: Any = None, *, data: Any = None, **kwargs: Any) -> Any:
         """Fill between two curves; `where` masks split the area into runs."""
+        color, alpha, label = _fill_style(kwargs)
         x = _as_f64(self._xdate(x))
         a, b = _fill(y1, x.size), _fill(y2, x.size)
         c = color if color is not None else self._next_color(patch=True)
@@ -655,8 +729,10 @@ class _PlotAxes(_AxesMixinBase):
             self._append_band(_band(np.concatenate([xs, xs[::-1]]),
                                     np.concatenate([ya, yb[::-1]]), c, alpha, label))
 
-    def fill_betweenx(self, y: Any, x1: Any, x2: Any = 0.0, where: Any = None, color: Any = None, alpha: Any = None, label: Any = "",
-                      **kwargs: Any) -> Any:
+    def fill_betweenx(self, y: Any, x1: Any, x2: Any = 0, where: Any = None, step: Any = None,
+                      interpolate: Any = False, *, data: Any = None, **kwargs: Any) -> Any:
+        """Fill between two vertical curves; `where` masks split the area into runs."""
+        color, alpha, label = _fill_style(kwargs)
         y = _as_f64(y)
         a, b = _fill(self._xdate(x1), y.size), _fill(self._xdate(x2), y.size)
         c = color if color is not None else self._next_color(patch=True)
@@ -716,7 +792,7 @@ class _PlotAxes(_AxesMixinBase):
         self.vspans.append(dict(xmin=float(values[0]), xmax=float(values[1]), ymin=float(ymin),
                                 ymax=float(ymax), color=color, alpha=alpha, label=str(label)))
 
-    def scatter(self, x: Any, y: Any, s: Any = None, c: Any = None, alpha: Any = None, cmap: Any = None, label: Any = "", marker: Any = "o",
+    def scatter(self, x: Any, y: Any, s: Any = None, c: Any = None, alpha: Any = None, cmap: Any = None, label: Any = "", marker: Any = None,
                 vmin: Any = None, vmax: Any = None, data: Any = None, norm: Any = None,
                 hue: Any = None, **kwargs: Any) -> Any:
         """Scatter markers; `s` is an area in points^2 and `c` a colour, a list of
@@ -778,8 +854,8 @@ class _PlotAxes(_AxesMixinBase):
         if marker:
             self.scatter(x, y, s=36, c=c, marker=marker)
 
-    def eventplot(self, positions: Any, orientation: Any = "horizontal", lineoffsets: Any = 0.0, linelengths: Any = 1.0,
-                  colors: Any = None, linestyles: Any = None, linewidths: Any = None, **kwargs: Any) -> Any:
+    def eventplot(self, positions: Any, orientation: Any = "horizontal", lineoffsets: Any = 1, linelengths: Any = 1,
+                  colors: Any = None, linestyles: Any = "solid", linewidths: Any = None, **kwargs: Any) -> Any:
         """One short line per event position, one row per positions array."""
         data = kwargs.pop("data", None)
         if data is not None:
@@ -798,7 +874,10 @@ class _PlotAxes(_AxesMixinBase):
             return None
         n = len(rows)
         if np.isscalar(lineoffsets):
-            offsets = np.full(n, float(lineoffsets)) + np.arange(n)
+            # Matplotlib stacks rows from 0 in steps of a scalar offset, but a
+            # single row sits at the offset itself.
+            offsets = (np.array([float(lineoffsets)]) if n == 1
+                       else float(lineoffsets) * np.arange(n))
         else:
             offsets = _fill(lineoffsets, n)
         lengths = _fill(linelengths, n)
@@ -819,20 +898,25 @@ class _PlotAxes(_AxesMixinBase):
                 raise ValueError(f"unsupported orientation: {orientation!r}")
         return collections
 
-    def broken_barh(self, xranges: Any, yrange: Any, colors: Any = None, edgecolor: Any = None, alpha: Any = None,
-                    linewidth: Any = None, **kwargs: Any) -> Any:
+    def broken_barh(self, xranges: Any, yrange: Any, align: Any = "bottom", *,
+                    data: Any = None, **kwargs: Any) -> Any:
         """Horizontal bars from `(xstart, width)` pairs over a shared y range."""
-        colors = kwargs.get("facecolors", colors)
+        if align not in ("bottom", "center", "top"):
+            raise ValueError(f"align must be 'bottom', 'center' or 'top', got {align!r}")
+        colors = kwargs.get("facecolors", kwargs.get("facecolor",
+                            kwargs.get("colors", kwargs.get("color"))))
+        edgecolor = kwargs.get("edgecolors", kwargs.get("edgecolor"))
+        alpha = kwargs.get("alpha")
         pairs = [(float(a), float(b)) for a, b in xranges]
         if not pairs:
             return None
         n = len(pairs)
         position, height = yrange
         if isinstance(position, str):
-            # A categorical y position labels the axis and sits at index 0.
-            offset = self._category_positions([position])[0]
-            step = float(height) / 2.0 if kwargs.get("align", "center") == "center" else 0.0
-            position = offset - step
+            # A categorical y position labels the axis and sits at its index.
+            position = self._category_positions([position])[0]
+        # `align` says which edge of the band `position` names.
+        position = float(position) - {"bottom": 0.0, "center": 0.5, "top": 1.0}[align] * float(height)
         self._append_bar(dict(left=np.array([a for a, _ in pairs]),
                               bottom=np.full(n, float(position)),
                               width=np.array([b for _, b in pairs]),
@@ -859,7 +943,7 @@ class _PlotAxes(_AxesMixinBase):
             alpha=kwargs.get("alpha"), label=str(kwargs.get("label", ""))))
         return None
 
-    def hlines(self, y: Any, xmin: Any, xmax: Any, colors: Any = None, linestyles: Any = None, linewidths: Any = None,
+    def hlines(self, y: Any, xmin: Any, xmax: Any, colors: Any = None, linestyles: Any = "solid", linewidths: Any = None,
                label: Any = "", **kwargs: Any) -> Any:
         """Horizontal segments from `xmin` to `xmax` at every `y`."""
         ys = _as_f64(y)
@@ -874,7 +958,7 @@ class _PlotAxes(_AxesMixinBase):
             handles.append(_LineHandle(self.lines[-1]))
         return handles
 
-    def vlines(self, x: Any, ymin: Any, ymax: Any, colors: Any = None, linestyles: Any = None, linewidths: Any = None,
+    def vlines(self, x: Any, ymin: Any, ymax: Any, colors: Any = None, linestyles: Any = "solid", linewidths: Any = None,
                label: Any = "", **kwargs: Any) -> Any:
         """Vertical segments from `ymin` to `ymax` at every `x`."""
         xs = _as_f64(self._xdate(x))
@@ -889,7 +973,7 @@ class _PlotAxes(_AxesMixinBase):
             handles.append(_LineHandle(self.lines[-1]))
         return handles
 
-    def stem(self, *args: Any, linefmt: Any = None, markerfmt: Any = None, basefmt: Any = None, bottom: Any = 0.0, label: Any = "",
+    def stem(self, *args: Any, linefmt: Any = None, markerfmt: Any = None, basefmt: Any = None, bottom: Any = 0, label: Any = None,
              orientation: Any = "vertical", **kwargs: Any) -> Any:
         """Stem plot: one segment per point plus a marker at the tip."""
         if len(args) == 1:
