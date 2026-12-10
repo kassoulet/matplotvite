@@ -596,6 +596,7 @@ class _PlotAxes(_AxesMixinBase):
         if splits:
             yerrs = None if yerr is None else np.asarray(yerr)
             per_bar = yerrs is not None and yerrs.ndim and yerrs.shape[-1] == n
+            first = len(self.bars)
             containers = []
             for name, colour, level, mask in splits:
                 group_alpha = alpha
@@ -607,6 +608,13 @@ class _PlotAxes(_AxesMixinBase):
                     color=colour, edgecolor=edgecolor, label=name, align=align,
                     alpha=group_alpha, linewidth=linewidth,
                     yerr=yerrs[..., mask] if per_bar else yerr, **kwargs))
+            # Bars draw in list order and keep their positions, so draw the faint
+            # groups first and leave the opaque one on top. The legend reads its
+            # order from each entry's `_seq`, so it stays in group order.
+            if style is not None:
+                self.bars[first:] = sorted(
+                    self.bars[first:],
+                    key=lambda bar: 1.0 if bar["alpha"] is None else bar["alpha"])
             self.legend(title=_group_title(hue, style))
             return containers
         if align not in ("center", "edge"):

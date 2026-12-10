@@ -496,9 +496,10 @@ def test_style_splits_points_by_marker():
 def test_style_splits_bars_by_alpha():
     values = np.array(["a", "b", "a", "b"])
     fig, ax = plt.subplots()
-    ax.bar([0, 1, 2, 3], [1, 2, 3, 4], style=values)
-    assert [bar["label"] for bar in ax.bars] == ["a", "b"]
-    assert [bar["alpha"] for bar in ax.bars] == [1.0, 0.75]
+    containers = ax.bar([0, 1, 2, 3], [1, 2, 3, 4], style=values)
+    assert [container.get_label() for container in containers] == ["a", "b"]
+    # The faint group is drawn first, so the opaque group is never covered.
+    assert [bar["alpha"] for bar in ax.bars] == [0.75, 1.0]
     assert [len(bar["height"]) for bar in ax.bars] == [2, 2]
 
 
