@@ -1,7 +1,7 @@
 """Locators, formatters, transforms and font properties."""
 import datetime as _datetime
 import math as _math
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Optional, cast
 
 import numpy as np
 
@@ -175,8 +175,13 @@ class _MaxNLocator(_Locator):
 class _FixedLocator(_Locator):
     """Ticks exactly at `locs`."""
 
-    def __init__(self, locs: Any, **kwargs: Any) -> None:
+    def __init__(self, locs: Any, nbins: Any = None) -> None:
         self.locs = _as_f64(locs)
+        self.nbins = nbins
+
+    def set_params(self, nbins: Any = None) -> None:
+        if nbins is not None:
+            self.nbins = nbins
 
     def tick_values(self, vmin: Any, vmax: Any) -> Any: return self.locs
     def __call__(self, vmin: Any = None, vmax: Any = None) -> Any: return self.locs
@@ -185,12 +190,15 @@ class _FixedLocator(_Locator):
 class _LinearLocator(_Locator):
     """`numticks` ticks evenly spaced over the axis limits."""
 
-    def __init__(self, numticks: Any = None, **kwargs: Any) -> None:
+    def __init__(self, numticks: Any = None, presets: Any = None) -> None:
         self.numticks = numticks
+        self.presets = {} if presets is None else presets
 
-    def set_params(self, numticks: Any = None, **kwargs: Any) -> None:
+    def set_params(self, numticks: Any = None, presets: Any = None) -> None:
         if numticks is not None:
             self.numticks = numticks
+        if presets is not None:
+            self.presets = presets
 
     def tick_values(self, vmin: Any, vmax: Any) -> Any:
         num = 6 if self.numticks is None else max(2, int(self.numticks))
@@ -282,13 +290,13 @@ class FontProperties:
     get_size = lambda self: self._size
     get_size_in_points = lambda self: self._size
     get_file = lambda self: self._fname
-    set_family = lambda self, value: setattr(self, "_family", value)
-    set_style = lambda self, value: setattr(self, "_style", value)
-    set_variant = lambda self, value: setattr(self, "_variant", value)
-    set_weight = lambda self, value: setattr(self, "_weight", value)
-    set_stretch = lambda self, value: setattr(self, "_stretch", value)
-    set_size = lambda self, value: setattr(self, "_size", value)
-    set_file = lambda self, value: setattr(self, "_fname", value)
+    def set_family(self, family: Any) -> None: self._family = family
+    def set_style(self, style: Any) -> None: self._style = style
+    def set_variant(self, variant: Any) -> None: self._variant = variant
+    def set_weight(self, weight: Any) -> None: self._weight = weight
+    def set_stretch(self, stretch: Any) -> None: self._stretch = stretch
+    def set_size(self, size: Any) -> None: self._size = size
+    def set_file(self, file: Any) -> None: self._fname = file
 
 
 class _StyleValue(str):
@@ -353,7 +361,7 @@ def _num_to_date(value: Any, tz: Any = None) -> _datetime.datetime:
 class _DateFormatter:
     """Format a date number with `strftime`; `fmt` is Matplotlib's format."""
 
-    def __init__(self, fmt: Any = "%Y-%m-%d", tz: Any = None) -> None:
+    def __init__(self, fmt: Any = "%Y-%m-%d", tz: Any = None, *, usetex: Any = None) -> None:
         self.fmt, self.tz = str(fmt), tz
 
     def __call__(self, x: Any, pos: Any = None) -> str:
@@ -399,7 +407,7 @@ class _ConciseDateFormatter:
 
     def __init__(self, locator: Any = None, tz: Any = None, formats: Any = None,
                  offset_formats: Any = None, zero_formats: Any = None,
-                 show_offset: Any = True) -> None:
+                 show_offset: Any = True, *, usetex: Any = None) -> None:
         self.locator = locator
         self.tz = tz
         self.formats = list(formats or self._DEFAULT_FORMATS)
@@ -499,25 +507,36 @@ def _drange(dstart: Any, dend: Any, delta: Any) -> list[Any]:
     return out
 
 
-class _CalendarLocator:
-    """Ticks aligned to a calendar unit: years, months, days or smaller.
+def _values(value: Any) -> Optional[list[int]]:
+    """A `by*` argument as a list of ints, or None for "any"."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple, range, set, np.ndarray)):
+        return [int(v) for v in value]
+    return [int(value)]
 
-    `interval` steps by that many units; `bymonth`/`bymonthday` accept
-    Matplotlib's arguments but only the first value is honoured.
+
+class _CalendarLocator:
+    """Ticks aligned to a calendar unit, as Matplotlib's rrule locators place them.
+
+    Every `interval`-th unit from the start of the view gets a tick, restricted
+    to the `by*` values given (months, days of the month, weekdays, hours...).
     """
 
     unit = "day"
+    _MAXTICKS = 1000
+    _STEP: ClassVar[dict[str, float]] = {"day": 1.0, "hour": 1.0 / 24.0, "minute": 1.0 / 1440.0,
+             "second": 1.0 / 86400.0, "microsecond": 1.0 / 86400e6}
 
-    def __init__(self, interval: Any = 1, bymonth: Any = None,
-                 bymonthday: Any = None, **kwargs: Any) -> None:
-        if isinstance(interval, (list, tuple, range, np.ndarray)):
-            self.byhour = list(interval)
-            interval = 1
+    def __init__(self, interval: Any = 1, tz: Any = None, *, bymonth: Any = None,
+                 bymonthday: Any = None, byweekday: Any = None,
+                 byvalues: Any = None) -> None:
         self.interval = max(int(interval), 1)
-        self.bymonth = (list(bymonth) if isinstance(bymonth, (list, tuple))
-                        else ([bymonth] if bymonth is not None else None))
-        self.bymonthday = (list(bymonthday) if isinstance(bymonthday, (list, tuple))
-                           else ([bymonthday] if bymonthday is not None else None))
+        self.tz = tz
+        self.bymonth = _values(bymonth)
+        self.bymonthday = _values(bymonthday)
+        self.byweekday = _values(byweekday)
+        self.byvalues = _values(byvalues)
 
     set_axis = _state_setter(
         "axis", 'axis', 'axis')
@@ -526,73 +545,164 @@ class _CalendarLocator:
         vmin, vmax = float(vmin), float(vmax)
         if not (np.isfinite(vmin) and np.isfinite(vmax)) or vmax <= vmin:
             return np.asarray([vmin], dtype=float)
-        if self.unit in ("year", "month"):
-            ticks = self._calendar_ticks(vmin, vmax)
+        if self.unit == "year":
+            ticks = self._year_ticks(vmin, vmax)
+        elif self.unit == "month":
+            ticks = self._month_ticks(vmin, vmax)
         else:
-            step = {"day": 1.0, "hour": 1.0 / 24.0, "minute": 1.0 / 1440.0,
-                    "second": 1.0 / 86400.0}[self.unit] * self.interval
-            first = _math.ceil(vmin / step - 1e-9) * step
-            ticks = [first + i * step for i in range(50) if first + i * step <= vmax + 1e-9]
-        return np.asarray(ticks, dtype=float)
+            ticks = self._step_ticks(vmin, vmax)
+        return np.asarray(ticks[:self._MAXTICKS], dtype=float)
 
     def __call__(self, vmin: Any, vmax: Any) -> Any:
         return self.tick_values(vmin, vmax)
 
-    def _calendar_ticks(self, vmin: Any, vmax: Any) -> list[Any]:
-        start = _date_from_num(vmin)
-        if self.unit == "year":
-            month = (self.bymonth or [1])[0]
-            day = (self.bymonthday or [1])[0]
-            year = start.year if (start.month, start.day) <= (month, day) else start.year + 1
-            step, ticks = self.interval, []
-            for i in range(60):
-                year += step if i else 0
-                try:
-                    current = _datetime.datetime(year, month, day)
-                except ValueError:
-                    break
-                value = _datetime_to_num(current)
-                if value > vmax + 1e-9:
-                    break
-                ticks.append(value)
-            return ticks
-        month = (self.bymonth or [start.month])[0]
-        current = start.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if self.bymonth is None and current.month != month:
-            current = current.replace(month=month)
+    def _year_ticks(self, vmin: float, vmax: float) -> list[float]:
+        # Matplotlib's YearLocator ticks on multiples of `base`.
+        month = (self.bymonth or [1])[0]
+        day = (self.bymonthday or [1])[0]
+        start, stop = _date_from_num(vmin).year, _date_from_num(vmax).year
+        year = (start // self.interval) * self.interval
         ticks = []
-        for _ in range(60):
-            value = _datetime_to_num(current)
-            if value > vmax + 1e-9:
-                break
-            if value >= vmin - 1e-9:
+        while year <= stop + self.interval:
+            try:
+                value = _datetime_to_num(_datetime.datetime(year, month, day))
+            except ValueError:
+                value = None
+            if value is not None and vmin - 1e-9 <= value <= vmax + 1e-9:
                 ticks.append(value)
-            current = _add_months(current, self.interval)
+            year += self.interval
         return ticks
+
+    @staticmethod
+    def _rule_start(first: _datetime.datetime, last: _datetime.datetime) -> _datetime.datetime:
+        """Matplotlib starts its rrule one view-width before the view: `vmin - (vmax - vmin)`."""
+        months = (last.year - first.year) * 12 + (last.month - first.month)
+        if _add_months(first, months) > last:
+            months -= 1
+        rest = last - _add_months(first, months)
+        return _add_months(first, -months) - rest
+
+    def _month_ticks(self, vmin: float, vmax: float) -> list[float]:
+        first, last = _date_from_num(vmin), _date_from_num(vmax)
+        start = self._rule_start(first, last)
+        days = self.bymonthday or [1]
+        ticks: list[float] = []
+        index = 0
+        current = start.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        while current <= last and len(ticks) < self._MAXTICKS:
+            if index % self.interval == 0 and (self.bymonth is None or current.month in self.bymonth):
+                for day in days:
+                    try:
+                        moment = current.replace(day=day)
+                    except ValueError:
+                        continue
+                    if first <= moment <= last:
+                        ticks.append(_datetime_to_num(moment))
+            current = _add_months(current, 1)
+            index += 1
+        return ticks
+
+    _SECONDS: ClassVar[dict[str, int]] = {"day": 86400, "hour": 3600, "minute": 60, "second": 1}
+
+    def _step_ticks(self, vmin: float, vmax: float) -> list[float]:
+        if self.unit == "microsecond":
+            # Matplotlib places these on multiples of `interval` microseconds.
+            step = self._STEP["microsecond"] * self.interval
+            k0 = _math.ceil(round(vmin / step, 6))
+            k1 = _math.floor(round(vmax / step, 6))
+            return [k * step for k in range(k0, min(k1, k0 + self._MAXTICKS - 1) + 1)]
+        first, last = _date_from_num(vmin), _date_from_num(vmax)
+        start = self._rule_start(first, last)
+        seconds = self._SECONDS[self.unit]
+        # Periods count from the start truncated to the unit, as rrule does.
+        start = start.replace(microsecond=0)
+        if seconds >= 60:
+            start = start.replace(second=0)
+        if seconds >= 3600:
+            start = start.replace(minute=0)
+        if seconds >= 86400:
+            start = start.replace(hour=0)
+        unit = _datetime.timedelta(seconds=seconds)
+        offset = (first - start) / unit
+        k = _math.ceil(offset / self.interval - 1e-9) * self.interval
+        ticks: list[float] = []
+        for _ in range(200000):
+            moment = start + k * unit
+            if moment > last or len(ticks) >= self._MAXTICKS:
+                break
+            if moment >= first and self._matches(moment):
+                ticks.append(_datetime_to_num(moment))
+            k += self.interval
+        return ticks
+
+    def _matches(self, moment: _datetime.datetime) -> bool:
+        if self.bymonthday is not None and moment.day not in self.bymonthday:
+            return False
+        if self.byweekday is not None and moment.weekday() not in self.byweekday:
+            return False
+        if self.byvalues is not None:
+            field = {"hour": moment.hour, "minute": moment.minute,
+                     "second": moment.second}.get(self.unit)
+            if field is not None and field not in self.byvalues:
+                return False
+        return True
 
 
 class _YearLocator(_CalendarLocator):
     unit = "year"
 
+    def __init__(self, base: Any = 1, month: Any = 1, day: Any = 1, tz: Any = None) -> None:
+        super().__init__(base, tz, bymonth=month, bymonthday=day)
+
 
 class _MonthLocator(_CalendarLocator):
     unit = "month"
+
+    def __init__(self, bymonth: Any = None, bymonthday: Any = 1, interval: Any = 1,
+                 tz: Any = None) -> None:
+        super().__init__(interval, tz, bymonth=bymonth, bymonthday=bymonthday)
+
+
+class _WeekdayLocator(_CalendarLocator):
+    unit = "day"
+
+    def __init__(self, byweekday: Any = 1, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz, byweekday=byweekday)
 
 
 class _DayLocator(_CalendarLocator):
     unit = "day"
 
+    def __init__(self, bymonthday: Any = None, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz, bymonthday=bymonthday)
+
 
 class _HourLocator(_CalendarLocator):
     unit = "hour"
+
+    def __init__(self, byhour: Any = None, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz, byvalues=byhour)
 
 
 class _MinuteLocator(_CalendarLocator):
     unit = "minute"
 
+    def __init__(self, byminute: Any = None, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz, byvalues=byminute)
+
 
 class _SecondLocator(_CalendarLocator):
     unit = "second"
+
+    def __init__(self, bysecond: Any = None, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz, byvalues=bysecond)
+
+
+class _MicrosecondLocator(_CalendarLocator):
+    unit = "microsecond"
+
+    def __init__(self, interval: Any = 1, tz: Any = None) -> None:
+        super().__init__(interval, tz)
 
 
 class _PercentFormatter:

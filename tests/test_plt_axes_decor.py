@@ -249,8 +249,8 @@ def test_date_formatter_and_locator(tmp_path):
                  major_formatter=plt.dates.DateFormatter("%Y-%m"))
     labels = ax._panel()["ticks"]["xticklabels"]
     assert labels and all(len(label) == 7 and label[4] == "-" for label in labels)
-    assert plt.dates.date2num(datetime.date(2021, 1, 1)) == pytest.approx(737791.0)
-    assert plt.dates.num2date(737791.0).date() == datetime.date(2021, 1, 1)
+    assert plt.dates.date2num(datetime.date(2021, 1, 1)) == pytest.approx(18628.0)  # days since 1970-01-01, as Matplotlib
+    assert plt.dates.num2date(18628.0).date() == datetime.date(2021, 1, 1)
 
 
 def test_linear_locator_spreads_ticks_over_the_limits():
@@ -971,7 +971,7 @@ def test_datetime_x_axis_plot(tmp_path):
     plt.plot(dates, np.arange(10))
     ax = plt.gca()
     assert ax._x_date
-    assert ax.get_xlim() == (737411.5, 737708.5)
+    assert ax.get_xlim() == (18248.5, 18545.5)
     panel = ax._panel()
     labels = panel["ticks"]["xticklabels"]
     assert labels and labels[0].startswith("2020-")
@@ -994,7 +994,7 @@ def test_datetime_limits_ticks_and_time_labels():
     ax = plt.gca()
     ax.set_xticks([datetime(2020, 1, 1), datetime(2020, 7, 1)])
     panel = ax._panel()["ticks"]
-    assert panel["xticks"] == [737425.0, 737607.0]
+    assert panel["xticks"] == [18262.0, 18444.0]
     assert panel["xticklabels"] == ["2020-01-01", "2020-07-01"]
 
     plt.figure((4, 3))

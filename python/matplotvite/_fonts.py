@@ -8,7 +8,7 @@ import numpy as np
 from ._artists import Line2D
 from ._cm import _Mlab, _rgba_tuple
 from ._config import _RC_DEFAULTS, _Namespace, rcParams
-from ._helpers import _CYCLE, _CycleList, _date_to_num, get_cmap
+from ._helpers import _CYCLE, _CycleList, _date_to_num, _set_date_epoch, get_cmap
 from ._images import GridSpec, SubplotSpec
 from ._misc import GridSpecFromSubplotSpec
 from ._plot_helpers import _boxplot_stats
@@ -41,6 +41,7 @@ from ._ticker import (
     _DayLocator,
     _drange,
     _HourLocator,
+    _MicrosecondLocator,
     _MinuteLocator,
     _MonthLocator,
     _num_to_date,
@@ -48,11 +49,12 @@ from ._ticker import (
     _RRuleLocator,
     _rrulewrapper,
     _SecondLocator,
+    _WeekdayLocator,
     _YearLocator,
 )
 
 
-def _set_epoch(epoch: Any) -> None: _epoch["value"] = str(epoch)
+def _set_epoch(epoch: Any) -> None: _set_date_epoch(epoch)
 def _get_epoch() -> Any: return _epoch["value"]
 
 dates = _Namespace(
@@ -60,8 +62,8 @@ dates = _Namespace(
     AutoDateLocator=_AutoDateLocator, AutoDateFormatter=_AutoDateFormatter,
     YearLocator=_YearLocator, MonthLocator=_MonthLocator, DayLocator=_DayLocator,
     HourLocator=_HourLocator, MinuteLocator=_MinuteLocator,
-    SecondLocator=_SecondLocator, WeekdayLocator=_DayLocator,
-    MicrosecondLocator=_SecondLocator, RRuleLocator=_RRuleLocator,
+    SecondLocator=_SecondLocator, WeekdayLocator=_WeekdayLocator,
+    MicrosecondLocator=_MicrosecondLocator, RRuleLocator=_RRuleLocator,
     rrulewrapper=_rrulewrapper, drange=_drange,
     ConciseDateFormatter=_ConciseDateFormatter,
     ConciseDateConverter=_ConciseDateConverter,

@@ -16,9 +16,9 @@ class _StatsAxes(_AxesMixinBase):
     def boxplot(self, x: Any, notch: Any = None, sym: Any = None, vert: Any = None,
                 whis: Any = None, positions: Any = None, widths: Any = None,
                 patch_artist: Any = None, labels: Any = None,
-                orientation: Any = None, showmeans: Any = False,
+                orientation: Any = "vertical", showmeans: Any = None,
                 showcaps: Any = None, showbox: Any = None,
-                showfliers: Any = None, meanline: Any = False,
+                showfliers: Any = None, meanline: Any = None,
                 capwidths: Any = None, boxprops: Any = None,
                 medianprops: Any = None, whiskerprops: Any = None,
                 capprops: Any = None, flierprops: Any = None,
@@ -32,8 +32,8 @@ class _StatsAxes(_AxesMixinBase):
         groups = _box_datasets(x)
         if not groups:
             raise ValueError("boxplot needs at least one dataset")
-        if orientation is None:
-            orientation = "vertical" if (vert is None or vert) else "horizontal"
+        if vert is not None:
+            orientation = "vertical" if vert else "horizontal"
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"unsupported orientation: {orientation!r}")
         n = len(groups)
@@ -138,20 +138,20 @@ class _StatsAxes(_AxesMixinBase):
         return out
 
     def bxp(self, bxpstats: Any, positions: Any = None, widths: Any = None,
-            vert: Any = None, orientation: Any = None,
+            vert: Any = None, orientation: Any = "vertical",
             patch_artist: Any = False, shownotches: Any = False,
             showmeans: Any = False, showcaps: Any = True, showbox: Any = True,
             showfliers: Any = True, boxprops: Any = None,
             whiskerprops: Any = None, flierprops: Any = None,
             medianprops: Any = None, meanprops: Any = None,
-            meanline: Any = False, manage_ticks: Any = True, zorder: Any = 2,
+            meanline: Any = False, manage_ticks: Any = True, zorder: Any = None,
             **kwargs: Any) -> Any:
         """Draw precomputed boxplot statistics, as returned by `cbook.boxplot_stats`."""
         stats = list(bxpstats)
         if not stats:
             raise ValueError("bxp needs at least one statistics entry")
-        if orientation is None:
-            orientation = "vertical" if (vert is None or vert) else "horizontal"
+        if vert is not None:
+            orientation = "vertical" if vert else "horizontal"
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"unsupported orientation: {orientation!r}")
         n = len(stats)
@@ -248,7 +248,7 @@ class _StatsAxes(_AxesMixinBase):
                    widths: Any = 0.5, showmeans: Any = False,
                    showextrema: Any = True, showmedians: Any = False,
                    quantiles: Any = None, points: Any = 100,
-                   bw_method: Any = None, orientation: Any = None,
+                   bw_method: Any = None, orientation: Any = "vertical",
                    side: Any = "both", **kwargs: Any) -> Any:
         """Violin plot: a Gaussian KDE per dataset drawn as a filled violin.
 
@@ -257,8 +257,8 @@ class _StatsAxes(_AxesMixinBase):
         groups = _box_datasets(dataset)
         if not groups:
             raise ValueError("violinplot needs at least one dataset")
-        if orientation is None:
-            orientation = "vertical" if (vert is None or vert) else "horizontal"
+        if vert is not None:
+            orientation = "vertical" if vert else "horizontal"
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"unsupported orientation: {orientation!r}")
         if side not in ("both", "left", "right", "low", "high"):

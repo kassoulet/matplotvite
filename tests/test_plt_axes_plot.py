@@ -1063,7 +1063,11 @@ def test_grouped_bar_returns_one_container_per_series():
         "Bill Depth", "Bill Length"]
     for container in result.bar_containers:
         ax.bar_label(container, padding=3)
-    assert list(ax.get_xticks()) == pytest.approx([0.0, 1.2, 2.4])
+    # Matplotlib centres the groups on 0, 1, 2 and sizes the bars so that the
+    # two bars and one bar width of `group_spacing` fill each unit.
+    assert list(ax.get_xticks()) == pytest.approx([0.0, 1.0, 2.0])
+    lefts = [patch.get_x() for c in result.bar_containers for patch in c]
+    assert lefts == pytest.approx([-1 / 3, 2 / 3, 5 / 3, 0.0, 1.0, 2.0])
 
 
 def test_registered_unit_converter_is_used_by_plot(tmp_path):

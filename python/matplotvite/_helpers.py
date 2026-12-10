@@ -666,8 +666,10 @@ class Path:
     def get_codes(self) -> Any: return self.codes
     transformed = _noop_method(
         "transformed", 'self, transform', warn='Path.transformed', returns_self=True)
-    def deepcopy(self) -> Any: return copy.deepcopy(self)
-    def cleaned(self, transform: Any = None, simplify: Any = False, **kwargs: Any) -> Any: return self
+    def deepcopy(self, memo: Any = None) -> Any: return copy.deepcopy(self, memo)
+    def cleaned(self, transform: Any = None, remove_nans: Any = False, clip: Any = None, *,
+                simplify: Any = False, curves: Any = False, stroke_width: Any = 1.0,
+                snap: Any = False, sketch: Any = None) -> Any: return self
     def clip_to_bbox(self, bbox: Any, inside: Any = True) -> Any: return self
     def __iter__(self) -> Any: return iter((self.vertices, self.codes))
 
@@ -677,7 +679,8 @@ class Path:
         return _Bbox(self.vertices[:, 0].min(), self.vertices[:, 1].min(),
                      self.vertices[:, 0].max(), self.vertices[:, 1].max())
 
-    def to_polygons(self, transform: Any = None, **kwargs: Any) -> Any:
+    def to_polygons(self, transform: Any = None, width: Any = 0, height: Any = 0,
+                    closed_only: Any = True) -> Any:
         if len(self.vertices) == 0:
             return []
         return [np.asarray(self.vertices, dtype=float)]
@@ -848,15 +851,15 @@ class _Bbox:
         return cls(x0, y0, x0 + width, y0 + height)
 
     @classmethod
-    def from_extents(cls: Any, *args: Any) -> Any:
+    def from_extents(cls: Any, *args: Any, minpos: Any = None) -> Any:
         vals = [float(v) for v in args]
         return cls(min(vals[0::2]), min(vals[1::2]), max(vals[0::2]), max(vals[1::2]))
 
     @classmethod
-    def union(cls: Any, boxes: Any) -> Any:
-        boxes = list(boxes)
-        return cls(min(b.x0 for b in boxes), min(b.y0 for b in boxes),
-                   max(b.x1 for b in boxes), max(b.y1 for b in boxes))
+    def union(cls: Any, bboxes: Any) -> Any:
+        bboxes = list(bboxes)
+        return cls(min(b.x0 for b in bboxes), min(b.y0 for b in bboxes),
+                   max(b.x1 for b in bboxes), max(b.y1 for b in bboxes))
 
     @property
     def width(self) -> Any: return self.x1 - self.x0
@@ -1001,32 +1004,32 @@ class _TextArt:
     def set_text(self, text: Any) -> Any: self._text = str(text); return self
 
     set_path_effects = _noop_method(
-        "set_path_effects", 'self, effects', warn='Text.set_path_effects', returns_self=True)
+        "set_path_effects", 'self, path_effects', warn='Text.set_path_effects', returns_self=True)
 
-    def set_bbox(self, bbox: Any) -> Any:
-        self._bbox = bbox
+    def set_bbox(self, rectprops: Any) -> Any:
+        self._bbox = rectprops
         return self
 
     def set_color(self, color: Any) -> Any: self._color = color; return self
     def get_color(self) -> Any: return getattr(self, "_color", "black")
-    def set_fontsize(self, size: Any) -> Any: self._fontsize = size; return self
+    def set_fontsize(self, fontsize: Any) -> Any: self._fontsize = fontsize; return self
     def get_fontsize(self) -> Any: return getattr(self, "_fontsize", 10)
     def set_fontweight(self, weight: Any) -> Any: self._fontweight = weight; return self
-    def set_fontstyle(self, style: Any) -> Any: self._fontstyle = style; return self
-    def set_fontfamily(self, family: Any) -> Any: self._fontfamily = family; return self
+    def set_fontstyle(self, fontstyle: Any) -> Any: self._fontstyle = fontstyle; return self
+    def set_fontfamily(self, fontname: Any) -> Any: self._fontfamily = fontname; return self
     def set_fontfeatures(self, features: Any) -> Any: self._fontfeatures = features; return self
     def set_language(self, language: Any) -> Any: self._language = language; return self
-    def set_ha(self, value: Any) -> Any: self._ha = value; return self
+    def set_ha(self, align: Any) -> Any: self._ha = align; return self
     set_horizontalalignment = set_ha
-    def set_va(self, value: Any) -> Any: self._va = value; return self
+    def set_va(self, align: Any) -> Any: self._va = align; return self
     set_verticalalignment = set_va
-    def set_zorder(self, zorder: Any) -> Any: self._zorder = int(zorder); return self
+    def set_zorder(self, level: Any) -> Any: self._zorder = int(level); return self
     def get_zorder(self) -> Any: return getattr(self, "_zorder", 3)
 
     def get_bbox_patch(self) -> Any: return self._bbox_patch
-    def contains(self, mouseevent: Any = None) -> Any: return False, {}
+    def contains(self, mouseevent: Any = None, radius: Any = None) -> Any: return False, {}
     draggable = _noop_method("draggable", 'self, *args, **kwargs')
-    def get_window_extent(self, renderer: Any = None) -> Any:
+    def get_window_extent(self, renderer: Any = None, dpi: Any = None) -> Any:
         return _Bbox(0.0, 0.0, 1.0, 1.0)
 
 
@@ -1142,11 +1145,11 @@ class Text(_TextArt):
         self._axes = kwargs.get("axes")
 
     def get_text(self) -> Any: return self._text
-    def set_text(self, text: Any) -> Any: self._text = str(text); return self
+    def set_text(self, s: Any) -> Any: self._text = str(s); return self
     def get_position(self) -> Any: return (self._x, self._y)
     def set_position(self, xy: Any) -> Any: self._x, self._y = xy; return self
-    def set_figure(self, figure: Any) -> Any: return self
-    def set_transform(self, transform: Any) -> Any: return self
+    def set_figure(self, fig: Any) -> Any: return self
+    def set_transform(self, t: Any) -> Any: return self
     draw = _noop_method("draw", 'self, renderer')
 
 
@@ -1298,20 +1301,34 @@ def _looks_like_dates(values: Any) -> bool:
     return False
 
 
+# Matplotlib's date numbers count days since `dates.get_epoch()`, 1970-01-01 by
+# default. The proleptic Gregorian ordinal of the epoch converts both ways.
+_DATE_EPOCH: dict[str, Any] = {"value": "1970-01-01T00:00:00", "ordinal": 719163.0}
+
+
+def _set_date_epoch(epoch: Any) -> None:
+    """Move the date-number origin, as `matplotlib.dates.set_epoch` does."""
+    stamp = np.datetime64(str(epoch), "us")
+    days = (stamp - np.datetime64("0001-01-01T00:00:00", "us")) / np.timedelta64(1, "D")
+    _DATE_EPOCH["value"] = str(epoch)
+    _DATE_EPOCH["ordinal"] = 1.0 + float(days)
+
+
 def _datetime_to_num(value: Any) -> float:
-    """Matplotlib date number: proleptic Gregorian ordinal plus day fraction."""
+    """Matplotlib date number: days since the date epoch, with the day fraction."""
+    origin = _DATE_EPOCH["ordinal"]
     if isinstance(value, np.datetime64):
         if np.isnat(value):
             return float(np.nan)
         delta = value - np.datetime64("1970-01-01T00:00:00")
-        return 719163.0 + float(delta / np.timedelta64(1, "D"))
+        return 719163.0 - origin + float(delta / np.timedelta64(1, "D"))
     if isinstance(value, _datetime.datetime):
         if value.tzinfo is not None:
             value = value.astimezone(_datetime.timezone.utc).replace(tzinfo=None)
         seconds = (value.hour * 3600.0 + value.minute * 60.0 + value.second
                    + value.microsecond / 1e6)
-        return float(value.toordinal() + seconds / 86400.0)
-    return float(value.toordinal())
+        return float(value.toordinal() - origin + seconds / 86400.0)
+    return float(value.toordinal() - origin)
 
 
 def _date_to_num(values: Any) -> Any:
@@ -1328,10 +1345,13 @@ def _date_to_num(values: Any) -> Any:
 
 
 def _date_from_num(value: Any) -> _datetime.datetime:
-    ordinal = int(_math.floor(value))
-    seconds = int(round(float(value - ordinal) * 86400.0))
+    # Rounded to the microsecond, as Matplotlib's num2date is.
+    value = float(value)
+    whole = _math.floor(value)
+    microseconds = int(round((value - whole) * 86400e6))
+    ordinal = int(whole + _DATE_EPOCH["ordinal"])
     return (_datetime.datetime.fromordinal(ordinal)
-            + _datetime.timedelta(seconds=seconds))
+            + _datetime.timedelta(microseconds=microseconds))
 
 
 def _date_label(value: Any) -> Any:

@@ -124,13 +124,13 @@ class ContourSet:
     @property
     def levels(self) -> Any: return list(self._e["levels"])
 
-    def set_edgecolors(self, colors: Any) -> Any:
-        if colors is None:
+    def set_edgecolors(self, c: Any) -> Any:
+        if c is None:
             self._e["colors"] = None
-        elif isinstance(colors, str):
-            self._e["colors"] = [_norm_color(colors)]
+        elif isinstance(c, str):
+            self._e["colors"] = [_norm_color(c)]
         else:
-            self._e["colors"] = [_norm_color(c) for c in colors]
+            self._e["colors"] = [_norm_color(colour) for colour in c]
         return self
     set_edgecolor = set_edgecolors
 
@@ -159,8 +159,8 @@ class ContourSet:
         return widths[0] if len(widths) == 1 and widths else widths
 
     def get_linewidth(self) -> Any: return self.linewidths
-    def set_linewidth(self, width: Any) -> Any:
-        values = np.atleast_1d(np.asarray(width, dtype=np.float64)).ravel()
+    def set_linewidth(self, lw: Any) -> Any:
+        values = np.atleast_1d(np.asarray(lw, dtype=np.float64)).ravel()
         self._e["linewidths"] = [float(v) for v in values]
         return self
     def get_linewidths(self) -> Any:
@@ -169,8 +169,8 @@ class ContourSet:
     @property
     def linestyles(self) -> Any:
         return self._e.get("linestyles") or "solid"
-    def set_linestyle(self, linestyle: Any) -> Any:
-        self._e["linestyles"] = linestyle
+    def set_linestyle(self, ls: Any) -> Any:
+        self._e["linestyles"] = ls
         return self
     def get_linestyle(self) -> Any: return self.linestyles
     def get_cmap(self) -> Any: return get_cmap(self._e["cmap"])
@@ -286,8 +286,8 @@ class BboxImage:
         self._data = None
         self._clip_path: Any = None
 
-    def set_data(self, data: Any) -> Any:
-        self._data = data
+    def set_data(self, A: Any) -> Any:
+        self._data = A
         return self
 
     def get_array(self) -> Any: return self._data
@@ -295,7 +295,7 @@ class BboxImage:
     def set_clip_path(self, path: Any, transform: Any = None) -> Any:
         self._clip_path = (path, transform)
         return self
-    def set_clip_on(self, value: Any) -> Any: return self
+    def set_clip_on(self, b: Any) -> Any: return self
 
     def get_window_extent(self, renderer: Any = None) -> Any:
         return self._bbox(renderer) if callable(self._bbox) else self._bbox
@@ -314,10 +314,10 @@ class NonUniformImage:
         self._interpolation = str(interpolation)
         self._data: Any = None
 
-    def set_data(self, x: Any, y: Any, z: Any) -> Any:
+    def set_data(self, x: Any, y: Any, A: Any) -> Any:
         self._x = _as_f64(x)
         self._y = _as_f64(y)
-        self._data = np.asarray(z, dtype=float)
+        self._data = np.asarray(A, dtype=float)
         if self._data.shape != (self._y.size, self._x.size):
             raise ValueError("z must have shape (len(y), len(x))")
         return self
@@ -327,7 +327,7 @@ class NonUniformImage:
     def set_extent(self, extent: Any) -> Any: self._extent = tuple(float(v) for v in extent)
     def get_cmap(self) -> Any: return get_cmap(self._cmap)
     def set_cmap(self, cmap: Any) -> Any: self._cmap = _cmap_name(cmap)
-    def set_interpolation(self, value: Any) -> Any: self._interpolation = str(value)
+    def set_interpolation(self, s: Any) -> Any: self._interpolation = str(s)
 
     def _render_spec(self) -> Any:
         data = np.asarray(self._data, dtype=float)
@@ -369,7 +369,7 @@ class AxesImage:
         self._transform = None
 
     def get_array(self) -> Any: return self._e.get("data")
-    def set_data(self, X: Any) -> Any: self._e["data"] = _as_image(X)
+    def set_data(self, A: Any) -> Any: self._e["data"] = _as_image(A)
     set_array = set_data
     def get_transform(self) -> Any: return self._transform
     draw = _noop_method("draw", 'self, renderer=None')
@@ -386,35 +386,35 @@ class AxesImage:
     def set_cmap(self, cmap: Any) -> Any: self._e["cmap"] = _cmap_name(cmap)
     def set_extent(self, extent: Any) -> Any: self._e["extent"] = tuple(float(v) for v in extent)
     def get_extent(self) -> Any: return self._e["extent"]
-    def set_interpolation(self, value: Any) -> Any: self._e["interpolation"] = str(value)
+    def set_interpolation(self, s: Any) -> Any: self._e["interpolation"] = str(s)
     def get_interpolation(self) -> Any: return self._e["interpolation"]
-    def set_alpha(self, value: Any) -> Any: self._e["alpha"] = float(value)
+    def set_alpha(self, alpha: Any) -> Any: self._e["alpha"] = float(alpha)
     def get_alpha(self) -> Any: return self._e["alpha"]
     set_rasterized = _noop_method(
-        "set_rasterized", 'self, value', warn='AxesImage.set_rasterized')
+        "set_rasterized", 'self, rasterized', warn='AxesImage.set_rasterized')
     set_agg_filter = _noop_method(
-        "set_agg_filter", 'self, value', warn='AxesImage.set_agg_filter')
+        "set_agg_filter", 'self, filter_func', warn='AxesImage.set_agg_filter')
     def remove(self) -> Any:
         if self.axes is not None:
             self.axes.images[:] = [image for image in self.axes.images
                                    if image is not self]
         return None
     set_path_effects = _noop_method(
-        "set_path_effects", 'self, value', warn='AxesImage.set_path_effects')
+        "set_path_effects", 'self, path_effects', warn='AxesImage.set_path_effects')
     set_url = _noop_method(
-        "set_url", 'self, value', warn='AxesImage.set_url')
+        "set_url", 'self, url', warn='AxesImage.set_url')
     set_gid = _noop_method(
-        "set_gid", 'self, value', warn='AxesImage.set_gid')
+        "set_gid", 'self, gid', warn='AxesImage.set_gid')
     set_zorder = _noop_method(
-        "set_zorder", 'self, value', warn='AxesImage.set_zorder')
+        "set_zorder", 'self, level', warn='AxesImage.set_zorder')
     set_clip_on = _noop_method(
-        "set_clip_on", 'self, value', warn='AxesImage.set_clip_on')
+        "set_clip_on", 'self, b', warn='AxesImage.set_clip_on')
     set_clip_path = _noop_method(
         "set_clip_path", 'self, *args, **kwargs', warn='AxesImage.set_clip_path')
     set_transform = _noop_method(
-        "set_transform", 'self, value', warn='AxesImage.set_transform')
+        "set_transform", 'self, t', warn='AxesImage.set_transform')
     set_visible = _noop_method(
-        "set_visible", 'self, value', warn='AxesImage.set_visible')
+        "set_visible", 'self, b', warn='AxesImage.set_visible')
     def get_window_extent(self, renderer: Any = None) -> Any: return _Bbox(0, 0, 1, 1)
 
     def set_clim(self, vmin: Any = None, vmax: Any = None) -> Any:
@@ -502,13 +502,16 @@ class GridSpec:
     """Irregular row/column layout; index it to get a `SubplotSpec`."""
 
     def __init__(self, nrows: int, ncols: int, figure: Any = None,
-                 left: float = 0.0, right: float = 1.0, bottom: float = 0.0,
-                 top: float = 1.0, wspace: Any = None, hspace: Any = None,
+                 left: Any = None, bottom: Any = None, right: Any = None,
+                 top: Any = None, wspace: Any = None, hspace: Any = None,
                  width_ratios: Any = None, height_ratios: Any = None) -> None:
         self.nrows, self.ncols = _validate_grid_shape(nrows, ncols)
         self.figure = figure
-        self.left, self.right = float(left), float(right)
-        self.bottom, self.top = float(bottom), float(top)
+        # Unset edges take the whole figure; the renderer adds its own margins.
+        self.left = 0.0 if left is None else float(left)
+        self.right = 1.0 if right is None else float(right)
+        self.bottom = 0.0 if bottom is None else float(bottom)
+        self.top = 1.0 if top is None else float(top)
         self.wspace = 0.2 if wspace is None else float(wspace)
         self.hspace = 0.2 if hspace is None else float(hspace)
         self.width_ratios = ([1.0] * self.ncols if width_ratios is None

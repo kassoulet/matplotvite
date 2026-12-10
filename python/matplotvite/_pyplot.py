@@ -165,12 +165,14 @@ def fignum_exists(num: Any) -> bool:
 
 
 def subplots(nrows: Any = 1, ncols: Any = 1, *, sharex: Any = False,
-             sharey: Any = False, squeeze: Any = True, subplot_kw: Any = None,
+             sharey: Any = False, squeeze: Any = True, width_ratios: Any = None,
+             height_ratios: Any = None, subplot_kw: Any = None,
              gridspec_kw: Any = None, **fig_kw: Any) -> tuple[Figure, Any]:
     """Create a figure and a grid of axes, returning both."""
     fig = figure(**fig_kw)
     return fig, fig.subplots(nrows, ncols, sharex=sharex, sharey=sharey,
-                             squeeze=squeeze, subplot_kw=subplot_kw,
+                             squeeze=squeeze, width_ratios=width_ratios,
+                             height_ratios=height_ratios, subplot_kw=subplot_kw,
                              gridspec_kw=gridspec_kw)
 
 
@@ -184,20 +186,21 @@ _PYPLOT_DELEGATES = {
                 'CS, levels=levels, **kwargs', '`plt.clabel()` shim for the current axes.'),
     "suptitle": ('figure', 'suptitle', 't, x=0.5, y=0.98, fontsize=None, **kwargs',
                 't, x=x, y=y, fontsize=fontsize, **kwargs', 'Add a centred title above the current figure.'),
-    "figtext": ('figure', 'text', 'x, y, s, **kwargs',
-                'x, y, s, **kwargs', 'Place text in figure coordinates on the current figure.'),
+    "figtext": ('figure', 'text', 'x, y, s, fontdict=None, **kwargs',
+                'x, y, s, fontdict=fontdict, **kwargs', 'Place text in figure coordinates on the current figure.'),
     "polar": ('axes', 'plot', '*args, **kwargs',
                 '*args, **kwargs', 'Call ``Axes.polar`` on the current axes and return its result.'),
-    "title": ('axes', 'set_title', 'text, fontsize=None, **kwargs',
-                'text, fontsize=fontsize, **kwargs', 'Set the title of the current axes.'),
+    "title": ('axes', 'set_title', 'label, fontdict=None, loc=None, pad=None, *, y=None, **kwargs',
+                'label, fontdict=fontdict, loc=loc, pad=pad, y=y, **kwargs',
+                'Set the title of the current axes.'),
     "text": ('axes', 'text', '*args, **kwargs',
                 '*args, **kwargs', None),
     "xticks": ('axes', 'xticks', 'ticks=None, labels=None, **kwargs',
                 'ticks, labels=labels, **kwargs', 'Set or query the x ticks and labels of the current axes.'),
     "yticks": ('axes', 'yticks', 'ticks=None, labels=None, **kwargs',
                 'ticks, labels=labels, **kwargs', 'Set or query the y ticks and labels of the current axes.'),
-    "imshow": ('axes', 'imshow', "X, cmap=None, vmin=None, vmax=None, extent=None, origin='upper', interpolation=None, aspect=None, alpha=None, **kwargs",
-                'X, cmap=cmap, vmin=vmin, vmax=vmax, extent=extent, origin=origin, interpolation=interpolation, aspect=aspect, alpha=alpha, **kwargs', None),
+    "imshow": ('axes', 'imshow', "X, cmap=None, norm=None, *, aspect=None, interpolation=None, alpha=None, vmin=None, vmax=None, colorizer=None, origin=None, extent=None, **kwargs",
+                'X, cmap=cmap, norm=norm, aspect=aspect, interpolation=interpolation, alpha=alpha, vmin=vmin, vmax=vmax, colorizer=colorizer, origin=origin, extent=extent, **kwargs', None),
     "xscale": ('axes', 'set_xscale', '*args, **kwargs',
                 '*args, **kwargs', 'Call ``Axes.xscale`` on the current axes and return its result.'),
     "yscale": ('axes', 'set_yscale', '*args, **kwargs',
@@ -230,8 +233,8 @@ _PYPLOT_DELEGATES = {
                 '*args, **kwargs', None),
     "matshow": ('axes', 'matshow', 'A, fignum=None, **kwargs',
                 'A, **kwargs', None),
-    "table": ('axes', 'table', 'cellText=None, cellColours=None, **kwargs',
-                'cellText=cellText, cellColours=cellColours, **kwargs', None),
+    "table": ('axes', 'table', "cellText=None, cellColours=None, cellLoc='right', colWidths=None, rowLabels=None, rowColours=None, rowLoc='left', colLabels=None, colColours=None, colLoc='center', loc='bottom', bbox=None, edges='closed', **kwargs",
+                "cellText=cellText, cellColours=cellColours, cellLoc=cellLoc, colWidths=colWidths, rowLabels=rowLabels, rowColours=rowColours, rowLoc=rowLoc, colLabels=colLabels, colColours=colColours, colLoc=colLoc, loc=loc, bbox=bbox, edges=edges, **kwargs", None),
     "spy": ('axes', 'spy', "Z, precision=0, marker=None, markersize=None, aspect='equal', origin='upper', **kwargs",
                 'Z, precision=precision, marker=marker, markersize=markersize, aspect=aspect, origin=origin, **kwargs', None),
     "axhline": ('axes', 'axhline', '*args, **kwargs',
@@ -272,8 +275,8 @@ _PYPLOT_DELEGATES = {
                 '*args, **kwargs', None),
     "annotate": ('axes', 'annotate', '*args, **kwargs',
                 '*args, **kwargs', None),
-    "scatter": ('axes', 'scatter', "x, y, s=None, c=None, alpha=None, cmap=None, label='', marker='o', vmin=None, vmax=None, data=None, norm=None, **kwargs",
-                'x, y, s=s, c=c, alpha=alpha, cmap=cmap, label=label, marker=marker, vmin=vmin, vmax=vmax, data=data, norm=norm, **kwargs', None),
+    "scatter": ('axes', 'scatter', "x, y, s=None, c=None, *, marker=None, cmap=None, norm=None, vmin=None, vmax=None, alpha=None, data=None, **kwargs",
+                'x, y, s=s, c=c, marker=marker, cmap=cmap, norm=norm, vmin=vmin, vmax=vmax, alpha=alpha, data=data, **kwargs', None),
     "autoscale": ('axes', 'autoscale', "enable=True, axis='both', tight=None",
                 'enable=enable, axis=axis, tight=tight', 'Call `Axes.autoscale` on the current axes.'),
     "specgram": ('axes', 'specgram', '*args, **kwargs',
@@ -291,9 +294,9 @@ _PYPLOT_DELEGATES = {
     "quiverkey": ('axes', 'quiverkey', '*args, **kwargs',
                 '*args, **kwargs', None),
     "errorbar": ('axes', 'errorbar', "x, y, yerr=None, xerr=None, fmt='', ecolor=None, elinewidth=None, capsize=None, label='', color=None, **kwargs",
-                'x, y, yerr=yerr, xerr=xerr, fmt=fmt, ecolor=ecolor, elinewidth=elinewidth, capsize=capsize, label=label, color=color', None),
-    "colorbar": ('figure', 'colorbar', "mappable=None, ax=None, label='', **kwargs",
-                'mappable, ax=ax, label=label, **kwargs', 'Add a colorbar for a mappable to the current figure.'),
+                'x, y, yerr=yerr, xerr=xerr, fmt=fmt, ecolor=ecolor, elinewidth=elinewidth, capsize=capsize, label=label, color=color, **kwargs', None),
+    "colorbar": ('figure', 'colorbar', "mappable=None, cax=None, ax=None, **kwargs",
+                'mappable, cax=cax, ax=ax, **kwargs', 'Add a colorbar for a mappable to the current figure.'),
     "contour": ('axes', 'contour', '*args, levels=None, colors=None, cmap=None, linewidths=None, alpha=None, **kwargs',
                 '*args, levels=levels, colors=colors, cmap=cmap, linewidths=linewidths, alpha=alpha, **kwargs', None),
     "contourf": ('axes', 'contourf', '*args, levels=None, colors=None, cmap=None, alpha=None, **kwargs',
@@ -526,13 +529,13 @@ testing = _TestingUnits()
 
 
 def twinx(ax: Any = None) -> Any:
-    """`plt.twinx()` shim."""
-    return (ax or gca()).twinx()
+    """Make and return a second axes sharing the x axis of `ax` (or the current axes)."""
+    return (gca() if ax is None else ax).twinx()
 
 
 def twiny(ax: Any = None) -> Any:
-    """`plt.twiny()` shim."""
-    return (ax or gca()).twiny()
+    """Make and return a second axes sharing the y axis of `ax` (or the current axes)."""
+    return (gca() if ax is None else ax).twiny()
 
 
 
@@ -555,12 +558,16 @@ def plot(*args: Any, **kwargs: Any) -> Any:
         from ._pandas import plot as pandas_plot
         return pandas_plot(*args, **kwargs)
     return gca().plot(*args, **kwargs)
-def xlabel(text: Any, fontsize: Any = None, **kwargs: Any) -> Any:
+def xlabel(xlabel: Any, fontdict: Any = None, labelpad: Any = None, *,
+           loc: Any = None, **kwargs: Any) -> Any:
     """Set the x-axis label of the current axes."""
-    gca().set_xlabel(text, fontsize=fontsize)
-def ylabel(text: Any, fontsize: Any = None, **kwargs: Any) -> Any:
+    return gca().set_xlabel(xlabel, fontdict=fontdict, labelpad=labelpad,
+                            loc=loc, **kwargs)
+def ylabel(ylabel: Any, fontdict: Any = None, labelpad: Any = None, *,
+           loc: Any = None, **kwargs: Any) -> Any:
     """Set the y-axis label of the current axes."""
-    gca().set_ylabel(text, fontsize=fontsize)
+    return gca().set_ylabel(ylabel, fontdict=fontdict, labelpad=labelpad,
+                            loc=loc, **kwargs)
 # `text` is a function, so the class hangs off it as Matplotlib does; mypy
 # cannot express attributes on a callable.
 text.Text = Text
@@ -599,7 +606,7 @@ def axes(*args: Any, **kwargs: Any) -> Any:
 
 
 
-def get_backend() -> str:
+def get_backend(*, auto_select: Any = True) -> str:
     """Return the active backend name; matplotvite always renders statically."""
     return _backend
 
@@ -641,12 +648,21 @@ def ioff(*args: Any, **kwargs: Any) -> Any:
     pass
 def use(*args: Any, **kwargs: Any) -> None: pass
 def connect(*args: Any, **kwargs: Any) -> int: return 1
-def figaspect(aspect: Any) -> tuple[float, float]:
-    """Return a figure size with the requested height/width ratio."""
-    aspect = float(aspect)
-    if aspect < 1.0:
-        return (4.0, 4.0 * aspect)
-    return (4.0 * aspect, 4.0)
+def figaspect(arg: Any) -> Any:
+    """Return a figure size with height/width ratio `arg` (a number or an array's shape)."""
+    isarray = hasattr(arg, "shape") and not np.isscalar(arg)
+    figsize_min = np.array((4.0, 4.0))
+    figsize_max = np.array((16.0, 16.0))
+    if isarray:
+        nr, nc = arg.shape[:2]
+        arr_ratio = nr / nc
+    else:
+        arr_ratio = arg
+    fig_height = rcParams["figure.figsize"][1]
+    newsize = np.array((fig_height / arr_ratio, fig_height))
+    newsize /= min(1.0, *(newsize / figsize_min))
+    newsize /= max(1.0, *(newsize / figsize_max))
+    return np.clip(newsize, figsize_min, figsize_max)
 
 
 def get_figlabels() -> list[str]:

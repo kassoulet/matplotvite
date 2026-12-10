@@ -8,7 +8,7 @@ from ._axes import Axes
 from ._cm import _AxisModule
 from ._config import _Namespace, rcParams
 from ._containers import _BarContainer, _font_family
-from ._helpers import Path, _noop_method
+from ._helpers import _DATE_EPOCH, Path, _noop_method
 from ._plot_helpers import _as_f64, _bar_colors, _fill, _series
 from ._ticker import (
     _AutoDateFormatter,
@@ -26,6 +26,7 @@ from ._ticker import (
     _LinearLocator,
     _LogLocator,
     _MaxNLocator,
+    _MicrosecondLocator,
     _MinuteLocator,
     _MonthLocator,
     _MultipleLocator,
@@ -35,6 +36,7 @@ from ._ticker import (
     _RRuleLocator,
     _rrulewrapper,
     _SecondLocator,
+    _WeekdayLocator,
     _YearLocator,
 )
 
@@ -642,12 +644,12 @@ DayLocator = _DayLocator
 HourLocator = _HourLocator
 MinuteLocator = _MinuteLocator
 SecondLocator = _SecondLocator
-MicrosecondLocator = _SecondLocator
-WeekdayLocator = _DayLocator
+MicrosecondLocator = _MicrosecondLocator
+WeekdayLocator = _WeekdayLocator
 RRuleLocator = _RRuleLocator
 rrulewrapper = _rrulewrapper
 drange = _drange
 ConciseDateFormatter = _ConciseDateFormatter
 ConciseDateConverter = _ConciseDateConverter
 
-_epoch = {"value": "1970-01-01T00:00:00"}
+_epoch = _DATE_EPOCH  # shared with the date converters

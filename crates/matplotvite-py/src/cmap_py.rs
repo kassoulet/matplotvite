@@ -260,9 +260,9 @@ mod py {
             Ok(copy)
         }
 
-        #[pyo3(signature = (lut))]
-        fn resampled(&self, lut: usize) -> Self {
-            let count = lut.max(1);
+        #[pyo3(signature = (lutsize))]
+        fn resampled(&self, lutsize: usize) -> Self {
+            let count = lutsize.max(1);
             let n = self.rgb.len();
             let mut rgb = Vec::with_capacity(count);
             for index in 0..count {

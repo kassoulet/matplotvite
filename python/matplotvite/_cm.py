@@ -465,8 +465,8 @@ class ScalarMappable:
         self.cmap = _cmap_name(cmap)
         self._array = None
 
-    def set_array(self, values: Any) -> "ScalarMappable":
-        self._array = None if values is None else np.asarray(values, dtype=float)
+    def set_array(self, A: Any) -> "ScalarMappable":
+        self._array = None if A is None else np.asarray(A, dtype=float)
         return self
 
     def get_array(self) -> Any: return self._array

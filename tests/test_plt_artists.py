@@ -284,8 +284,8 @@ def test_datetime64_and_date_inputs_across_artists(tmp_path):
     plt.savefig(p)
     assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     lo, hi = plt.gca().get_xlim()
-    assert lo <= date(2021, 3, 1).toordinal() <= hi
-    assert lo <= date(2021, 5, 1).toordinal() <= hi
+    assert lo <= plt.dates.date2num(date(2021, 3, 1)) <= hi
+    assert lo <= plt.dates.date2num(date(2021, 5, 1)) <= hi
 
 
 def test_add_patch_renders_and_expands_limits(tmp_path):

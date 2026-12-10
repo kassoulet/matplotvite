@@ -5,7 +5,13 @@ import numpy as np
 
 from ._artists import FancyArrow
 from ._axes_plot import _AxesMixinBase
-from ._containers import _family_override, _font_family, _font_size, _LegendHandle
+from ._containers import (
+    _family_override,
+    _font_family,
+    _font_size,
+    _LegendHandle,
+    _with_fontdict,
+)
 from ._helpers import (
     _LEGEND_KWARGS,
     _check_kwargs,
@@ -55,17 +61,18 @@ class _DecorAxes(_AxesMixinBase):
                                       (float(offset[0]), float(offset[1])))))
         return _TextArt(str(s))
 
-    def annotate(self, text: Any, xy: Any, xytext: Any = None,
-                 arrowprops: Any = None, color: Any = None,
-                 fontsize: Any = None, **kwargs: Any) -> _TextArt:
+    def annotate(self, text: Any, xy: Any, xytext: Any = None, xycoords: Any = "data",
+                 textcoords: Any = None, arrowprops: Any = None,
+                 annotation_clip: Any = None, **kwargs: Any) -> _TextArt:
         """Text at `xytext` with an arrow pointing at `xy`.
 
         `xycoords`/`textcoords`, alignment and box keywords are accepted; the
         renderer currently treats both coordinate systems as data coordinates.
         """
-        size = _font_size(fontsize, rcParams.get("font.size", 10.0))
+        size = _font_size(kwargs.get("fontsize", kwargs.get("size")),
+                          rcParams.get("font.size", 10.0))
         family = _family_override(kwargs)
-        color = color or kwargs.get("color") or rcParams.get("text.color", "black")
+        color = kwargs.get("color") or rcParams.get("text.color", "black")
         xytext = kwargs.get("xytext", xytext)
         xy = _as_f64(xy)
         xytext = None if xytext is None else _as_f64(xytext)
@@ -76,27 +83,37 @@ class _DecorAxes(_AxesMixinBase):
         art.arrow_patch = _TextArt()  # type: ignore[attr-defined]
         return art
 
-    def set_title(self, t: Any, fontsize: Any = None, **kwargs: Any) -> None:
+    def set_title(self, label: Any, fontdict: Any = None, loc: Any = None,
+                  pad: Any = None, *, y: Any = None, **kwargs: Any) -> Any:
+        kwargs = _with_fontdict(fontdict, kwargs)
         family = _family_override(kwargs)
-        self.title = _mathtext(t, family)
-        self.title_size = self._size_or(fontsize, "axes.titlesize")
+        self.title = _mathtext(label, family)
+        self.title_size = self._size_or(kwargs.get("fontsize"), "axes.titlesize")
         self.title_family = family
+        self._title_loc = "center" if loc is None else str(loc)
+        return _TextArt(str(label))
 
-    def set_xlabel(self, t: Any, fontsize: Any = None, **kwargs: Any) -> None:
+    def set_xlabel(self, xlabel: Any, fontdict: Any = None, labelpad: Any = None, *,
+                   loc: Any = None, **kwargs: Any) -> Any:
+        kwargs = _with_fontdict(fontdict, kwargs)
         family = _family_override(kwargs)
-        self.xlabel = _mathtext(t, family)
-        self.xlabel_size = self._size_or(fontsize, "axes.labelsize")
+        self.xlabel = _mathtext(xlabel, family)
+        self.xlabel_size = self._size_or(kwargs.get("fontsize"), "axes.labelsize")
         self.xlabel_family = family
         if "color" in kwargs or "labelcolor" in kwargs:
             self.xlabel_color = _norm_color(kwargs.get("color", kwargs.get("labelcolor")))
+        return _TextArt(str(xlabel))
 
-    def set_ylabel(self, t: Any, fontsize: Any = None, **kwargs: Any) -> None:
+    def set_ylabel(self, ylabel: Any, fontdict: Any = None, labelpad: Any = None, *,
+                   loc: Any = None, **kwargs: Any) -> Any:
+        kwargs = _with_fontdict(fontdict, kwargs)
         family = _family_override(kwargs)
-        self.ylabel = _mathtext(t, family)
-        self.ylabel_size = self._size_or(fontsize, "axes.labelsize")
+        self.ylabel = _mathtext(ylabel, family)
+        self.ylabel_size = self._size_or(kwargs.get("fontsize"), "axes.labelsize")
         self.ylabel_family = family
         if "color" in kwargs or "labelcolor" in kwargs:
             self.ylabel_color = _norm_color(kwargs.get("color", kwargs.get("labelcolor")))
+        return _TextArt(str(ylabel))
 
     @staticmethod
     def _size_or(value: Any, key: str) -> float:

@@ -275,7 +275,7 @@ class _ScatterHandle:
 
     def get_sizes(self) -> Any: return self._e["sizes"]
 
-    def set_sizes(self, sizes: Any) -> Any:
+    def set_sizes(self, sizes: Any, dpi: Any = 72.0) -> Any:
         self._e["sizes"] = np.ascontiguousarray(_as_f64(sizes))
         return self
 
@@ -448,8 +448,8 @@ class _LineHandle:
         self._e = entry
         self._facecolor = facecolor
 
-    def get_xdata(self) -> Any: return self._e["x"]
-    def get_ydata(self) -> Any: return self._e["y"]
+    def get_xdata(self, orig: Any = True) -> Any: return self._e["x"]
+    def get_ydata(self, orig: Any = True) -> Any: return self._e["y"]
     def get_color(self) -> Any: return self._e["color"]
 
     def set_color(self, color: Any) -> Any:
@@ -591,6 +591,17 @@ def _font_family(value: Any = None) -> str:
         if resolved:
             return resolved
     return _FONT_FAMILY_ALIASES["sans-serif"]
+
+
+def _with_fontdict(fontdict: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Merge Matplotlib's `fontdict` with keyword arguments; the keywords win."""
+    if fontdict is None:
+        return kwargs
+    merged = dict(fontdict)
+    merged.update(kwargs)
+    if "size" in merged and "fontsize" not in merged:
+        merged["fontsize"] = merged["size"]
+    return merged
 
 
 def _family_override(kwargs: dict[str, Any]) -> Optional[str]:

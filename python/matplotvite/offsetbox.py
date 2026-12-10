@@ -250,9 +250,9 @@ class DrawingArea:
         self.clip = bool(clip)
         self.artists: list[Any] = []
 
-    def add_artist(self, artist: Any) -> Any:
-        self.artists.append(artist)
-        return artist
+    def add_artist(self, a: Any) -> Any:
+        self.artists.append(a)
+        return a
 
     def get_children(self) -> list[Any]: return list(self.artists)
 
@@ -268,14 +268,16 @@ class DrawingArea:
 class VPacker:
     """Vertical packer; children are added in order by the axes adapter."""
 
-    def __init__(self, children: Any = (), align: Any = "left", pad: Any = 0,
-                 sep: Any = 0, mode: Any = "fixed", **kwargs: Any) -> None:
-        self.children = list(children)
+    def __init__(self, pad: Any = 0.0, sep: Any = 0.0, width: Any = None,
+                 height: Any = None, align: Any = "baseline", mode: Any = "fixed",
+                 children: Any = None) -> None:
+        self.children = [] if children is None else list(children)
         self.align = align
         self.pad = pad
         self.sep = sep
+        self.width = width
+        self.height = height
         self.mode = mode
-        self.kwargs = kwargs
 
     def _add_to_axes(self, ax: Any) -> Any:
         for child in self.children:
@@ -321,9 +323,9 @@ class AuxTransformBox:
         self.aux_transform = aux_transform
         self.artists: list[Any] = []
 
-    def add_artist(self, artist: Any) -> Any:
-        self.artists.append(artist)
-        return artist
+    def add_artist(self, a: Any) -> Any:
+        self.artists.append(a)
+        return a
 
     def get_children(self) -> list[Any]: return list(self.artists)
 
@@ -399,7 +401,7 @@ class Shadow:
 
     def get_gid(self) -> Any: return getattr(self, "_gid", None)
 
-    def set_zorder(self, zorder: Any) -> None: self._zorder = zorder
+    def set_zorder(self, level: Any) -> None: self._zorder = level
 
     def get_zorder(self) -> Any: return getattr(self, "_zorder", 1)
 

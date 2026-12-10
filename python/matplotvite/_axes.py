@@ -244,15 +244,15 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
 
     def get_adjustable(self) -> Any: return self._adjustable
 
-    def set_forward_navigation_events(self, visible: Any) -> Any:
+    def set_forward_navigation_events(self, forward: Any) -> Any:
         """Store whether navigation events pass through this axes."""
-        self._forward_navigation_events = visible
+        self._forward_navigation_events = forward
         return None
 
     def get_forward_navigation_events(self) -> Any:
         """The stored navigation-event policy, `"auto"` by default."""
         return self._forward_navigation_events
-    def set_navigate(self, visible: Any) -> Any: self._navigate = bool(visible)
+    def set_navigate(self, b: Any) -> Any: self._navigate = bool(b)
     def get_navigate(self) -> Any: return self._navigate
     def get_navigate_mode(self) -> Any: return self._navigate_mode
 
@@ -270,7 +270,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         r, c = divmod(self.pos, cols)
         return _Bbox(c / cols, 1.0 - (r + 1) / rows, (c + 1) / cols, 1.0 - r / rows)
 
-    def set_position(self, pos: Any) -> None:
+    def set_position(self, pos: Any, which: Any = "both") -> None:
         self._pos_override = tuple(float(v) for v in pos)
         self._bounds_are_axes = True
 
@@ -356,11 +356,11 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def indicate_inset_zoom(self, *args: Any, **kwargs: Any) -> Any:
         return _Namespace(connectors=[Patch(), Patch()], rectangle=Patch())
 
-    def twinx(self, **kwargs: Any) -> Any:
+    def twinx(self, axes_class: Any = None, **kwargs: Any) -> Any:
         """A second axes sharing the x axis, with its own y axis on the right."""
         return self._make_twin("y")
 
-    def twiny(self, **kwargs: Any) -> Any:
+    def twiny(self, axes_class: Any = None, **kwargs: Any) -> Any:
         """A second axes sharing the y axis, with its own x axis on top."""
         return self._make_twin("x")
 
@@ -575,7 +575,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         return self.get_xlim(), self.get_ylim()
 
     def get_visible(self) -> Any: return self.visible
-    def set_visible(self, visible: Any) -> Any: self.visible = bool(visible)
+    def set_visible(self, b: Any) -> Any: self.visible = bool(b)
     def set_axis_off(self) -> Any: self._axis_off = True
     def set_axis_on(self) -> Any: self._axis_off = False
 
@@ -626,15 +626,15 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
 
     def get_transform(self) -> Any: return self._transform or _Transform()
 
-    def set_transform(self, transform: Any) -> Any:
-        self._transform = transform
+    def set_transform(self, t: Any) -> Any:
+        self._transform = t
         self._transform_set = True
         return self
 
     def is_transform_set(self) -> Any: return self._transform_set
     apply_aspect = _noop_method("apply_aspect", 'self, position=None')
     set_figure = _state_setter(
-        "_fig", 'figure', 'figure')
+        "_fig", 'fig', 'fig')
     def get_lines(self) -> Any: return [Line2D(entry) for entry in self.lines]
     def get_images(self) -> Any: return list(self.images)
     set_gid = _state_setter(
@@ -643,33 +643,33 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     set_url = _state_setter(
         "_url", 'url', 'url')
     def get_url(self) -> Any: return self._url
-    def set_rasterized(self, value: Any) -> Any: self._rasterized = bool(value)
+    def set_rasterized(self, rasterized: Any) -> Any: self._rasterized = bool(rasterized)
     def get_rasterized(self) -> Any: return self._rasterized
     def set_sketch_params(self, scale: Any = None, length: Any = None, randomness: Any = None) -> Any:
         self._sketch = (scale, length, randomness)
     set_picker = _state_setter(
-        "_picker", 'value', 'value')
+        "_picker", 'picker', 'picker')
     def get_picker(self) -> Any: return self._picker
     set_clip_box = _state_setter(
-        "_clip_box", 'box', 'box')
+        "_clip_box", 'clipbox', 'clipbox')
     def get_clip_box(self) -> Any: return self._clip_box
     set_agg_filter = _state_setter(
-        "_agg_filter", 'value', 'value')
+        "_agg_filter", 'filter_func', 'filter_func')
     def get_agg_filter(self) -> Any: return self._agg_filter
     def get_path_effects(self) -> Any: return list(self._path_effects)
-    def set_animated(self, value: Any) -> Any: self._animated = bool(value)
+    def set_animated(self, b: Any) -> Any: self._animated = bool(b)
     def get_animated(self) -> Any: return self._animated
     def get_anchor(self) -> Any: return self._anchor
     set_axisbelow = _state_setter(
-        "_axisbelow", 'value', 'value')
+        "_axisbelow", 'b', 'b')
     def get_axisbelow(self) -> Any: return self._axisbelow
     def add_callback(self, func: Any, *args: Any, **kwargs: Any) -> Any:
         return self.callbacks.add_callback(func, *args, **kwargs)
-    def remove_callback(self, func: Any) -> Any: self.callbacks.remove_callback(func)
+    def remove_callback(self, oid: Any) -> Any: self.callbacks.remove_callback(oid)
 
-    def draw_artist(self, artist: Any) -> Any:
+    def draw_artist(self, a: Any) -> Any:
         renderer = self._fig.canvas.get_renderer() if self._fig is not None else None
-        draw = getattr(artist, "draw", None)
+        draw = getattr(a, "draw", None)
         if draw is not None:
             draw(renderer)
 
@@ -812,12 +812,12 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         y0, y1 = self.get_ylim()
         return _Bbox(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
 
-    def get_xticklines(self) -> Any: return []
-    def get_yticklines(self) -> Any: return []
+    def get_xticklines(self, minor: Any = False) -> Any: return []
+    def get_yticklines(self, minor: Any = False) -> Any: return []
     def get_legend(self) -> Any:
         """The legend handle when a legend is shown, otherwise None."""
         return _LegendHandle() if self.show_legend else None
-    def get_legend_handles_labels(self) -> Any:
+    def get_legend_handles_labels(self, legend_handler_map: Any = None) -> Any:
         handles, labels = [], []
         for entry in self.lines:
             if entry.get("label"):
@@ -918,8 +918,10 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                      b.x1 * w * dpi + 10.0 * scale,
                      b.y1 * h * dpi + top_pad * scale)
 
-    def get_tightbbox(self, renderer: Any = None) -> Any: return self.get_window_extent(renderer)
-    def get_figure(self, root: Any = None) -> Any: return self._fig
+    def get_tightbbox(self, renderer: Any = None, *, call_axes_locator: Any = True,
+                      bbox_extra_artists: Any = None, for_layout_only: Any = False) -> Any:
+        return self.get_window_extent(renderer)
+    def get_figure(self, root: Any = False) -> Any: return self._fig
 
     @property
     def figure(self) -> Any: return self._fig
@@ -931,7 +933,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def get_yaxis_transform(self, which: Any = "grid") -> Any: return _Transform()
     def get_gridspec(self) -> Any: return getattr(self._fig, "_gridspec", None)
     set_box_aspect = _state_setter(
-        "_box_aspect", 'aspect, **kwargs', 'aspect')
+        "_box_aspect", 'aspect=None', 'aspect')
     def get_box_aspect(self) -> Any: return self._box_aspect
     def set_axes_locator(self, locator: Any) -> Any:
         self._axes_locator = locator
@@ -939,15 +941,15 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             locator.apply(self)
         return self
     def get_axes_locator(self) -> Any: return self._axes_locator
-    def set_autoscale_on(self, value: Any) -> Any: self._autoscale_on = bool(value)
+    def set_autoscale_on(self, b: Any) -> Any: self._autoscale_on = bool(b)
     def get_autoscale_on(self) -> Any: return self._autoscale_on
-    def set_autoscalex_on(self, value: Any) -> Any: self._autoscalex_on = bool(value)
+    def set_autoscalex_on(self, b: Any) -> Any: self._autoscalex_on = bool(b)
     def get_autoscalex_on(self) -> Any: return self._autoscalex_on
-    def set_autoscaley_on(self, value: Any) -> Any: self._autoscaley_on = bool(value)
+    def set_autoscaley_on(self, b: Any) -> Any: self._autoscaley_on = bool(b)
     def get_autoscaley_on(self) -> Any: return self._autoscaley_on
-    def set_frame_on(self, value: Any) -> Any: self._frame_on = bool(value)
-    def set_xmargin(self, value: Any) -> Any: self._xmargin = float(value)
-    def set_ymargin(self, value: Any) -> Any: self._ymargin = float(value)
+    def set_frame_on(self, b: Any) -> Any: self._frame_on = bool(b)
+    def set_xmargin(self, m: Any) -> Any: self._xmargin = float(m)
+    def set_ymargin(self, m: Any) -> Any: self._ymargin = float(m)
 
     def margins(self, *margins: Any, x: Any = None, y: Any = None, tight: Any = True) -> Any:
         """Set the autoscale margins and return the current `(x, y)` values.
@@ -1010,17 +1012,17 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         "secondary_yaxis", 'self, *args, **kwargs', warn='Axes.secondary_yaxis', returns_self=True)
     def get_aux_axes(self, *args: Any, **kwargs: Any) -> Any: return self
 
-    def add_artist(self, artist: Any, **kwargs: Any) -> Any:
-        if isinstance(artist, Text):
-            self.text(artist._x, artist._y, artist._text)
-        elif isinstance(artist, Line2D):
-            self._append_series(artist._series)
-        elif hasattr(artist, "_add_to_axes"):
-            artist._add_to_axes(self)
+    def add_artist(self, a: Any, **kwargs: Any) -> Any:
+        if isinstance(a, Text):
+            self.text(a._x, a._y, a._text)
+        elif isinstance(a, Line2D):
+            self._append_series(a._series)
+        elif hasattr(a, "_add_to_axes"):
+            a._add_to_axes(self)
         else:
-            self.artists.append(self._stamp(artist))
-        return artist
-    def set_anchor(self, anchor: Any, **kwargs: Any) -> Any:
+            self.artists.append(self._stamp(a))
+        return a
+    def set_anchor(self, anchor: Any, share: Any = False) -> Any:
         self._anchor = anchor
         return None
     def matshow(self, Z: Any, **kwargs: Any) -> Any:
@@ -1040,15 +1042,15 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             return image
         raise TypeError("add_image expects an AxesImage or NonUniformImage")
 
-    def add_patch(self, patch: Any) -> Any:
+    def add_patch(self, p: Any) -> Any:
         try:
-            patch.axes = self
-            patch.figure = self._fig
+            p.axes = self
+            p.figure = self._fig
         except AttributeError:
             pass
-        self.artists.append(self._stamp(patch))
-        self.patches.append(patch)
-        return patch
+        self.artists.append(self._stamp(p))
+        self.patches.append(p)
+        return p
     def add_collection(self, collection: Any, autolim: Any = True) -> Any:
         self.artists.append(self._stamp(collection))
         self.collections.append(collection)
@@ -1064,9 +1066,9 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     update = _noop_method("update", 'self, *args, **kwargs')
 
     def get_label(self) -> Any: return self.label
-    def set_label(self, label: Any) -> Any: self.label = str(label)
+    def set_label(self, s: Any) -> Any: self.label = str(s)
     def get_zorder(self) -> Any: return self.zorder
-    def set_zorder(self, zorder: Any) -> Any: self.zorder = int(zorder)
+    def set_zorder(self, level: Any) -> Any: self.zorder = int(level)
 
     # Accepted for compatibility; custom artists are not rendered yet.
     def set_clip_path(self, path: Any, transform: Any = None) -> Any:
@@ -1082,8 +1084,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         codes = np.array([Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO,
                           Path.CLOSEPOLY], dtype=np.uint8)
         return Path(vertices, codes)
-    set_clip_on = _noop_method("set_clip_on", 'self, clip')
-    set_path_effects = _noop_method("set_path_effects", 'self, effects')
+    set_clip_on = _noop_method("set_clip_on", 'self, b')
+    set_path_effects = _noop_method("set_path_effects", 'self, path_effects')
     def get_xgridlines(self) -> Any:
         """Major and minor x gridline handles, as Matplotlib returns."""
         return [_GridLine(self, "x", "major"), _GridLine(self, "x", "minor")]
@@ -1122,7 +1124,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.set_xlim(xmin - dx, xmax - dx)
         self.set_ylim(ymin - dy, ymax - dy)
         return None
-    def relim(self, visible_only: Any = True) -> Any:
+    def relim(self, visible_only: Any = False) -> Any:
         """Recompute the data limits from the current artists.
 
         Matplotvite derives extents from the artists on every access, so this
@@ -1505,7 +1507,10 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
 
     def get_xscale(self) -> Any: return self.xscale
     def get_yscale(self) -> Any: return self.yscale
-    def get_title(self) -> Any: return self.title
+    def get_title(self, loc: Any = "center") -> Any:
+        if loc not in ("left", "center", "right"):
+            raise ValueError(f"loc must be 'left', 'center' or 'right', got {loc!r}")
+        return self.title if getattr(self, "_title_loc", "center") == loc else ""
     def get_xlabel(self) -> Any: return self.xlabel
     def get_ylabel(self) -> Any: return self.ylabel
 
@@ -1711,8 +1716,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         for name in (("x", "y") if axis == "both" else (axis,)):
             (self.xaxis if name == "x" else self.yaxis).set_major_formatter(formatter)
         return None
-    def set_rasterization_zorder(self, zorder: Any) -> Any:
-        self._rasterization_zorder = None if zorder is None else float(zorder)
+    def set_rasterization_zorder(self, z: Any) -> Any:
+        self._rasterization_zorder = None if z is None else float(z)
 
 
 
@@ -1733,7 +1738,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     set_layout_engine = _state_setter(
         "layout_engine", 'engine=None, **kwargs', 'engine')
     def get_layout_engine(self) -> Any: return getattr(self, "layout_engine", None)
-    def set_in_layout(self, b: Any) -> Any: self.in_layout = bool(b)
+    def set_in_layout(self, in_layout: Any) -> Any: self.in_layout = bool(in_layout)
     def get_in_layout(self) -> Any: return getattr(self, "in_layout", True)
 
     def _colorbar_tuple(self) -> Any:
