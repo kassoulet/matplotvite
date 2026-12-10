@@ -412,8 +412,13 @@ where
         // whole. A smaller legend still reads better than a cut one.
         let max_pt = opts.fontsize.max(6.0).round() as u32;
         for pt in (6..max_pt).rev() {
-            let candidate =
-                legend_box(entries, opts, (rect_w, rect_h), text_px(pt as f64, dpi), 1.35);
+            let candidate = legend_box(
+                entries,
+                opts,
+                (rect_w, rect_h),
+                text_px(pt as f64, dpi),
+                1.35,
+            );
             let fits = !candidate.cut;
             laid = candidate;
             if fits {
@@ -464,7 +469,9 @@ where
                 (x + box_w / 2.0) as i32,
                 (y + title_line_h * (i as f64 + 0.5)) as i32,
             ),
-            title_style.clone().pos(Pos::new(HPos::Center, VPos::Center)),
+            title_style
+                .clone()
+                .pos(Pos::new(HPos::Center, VPos::Center)),
         ))?;
     }
     for (i, entry) in entries.iter().enumerate() {
@@ -521,10 +528,7 @@ where
         for (k, line) in labels[i].iter().enumerate() {
             area.draw(&Text::new(
                 line.clone(),
-                (
-                    (cx + 28.0) as i32,
-                    (top + row_h * (k as f64 + 0.5)) as i32,
-                ),
+                ((cx + 28.0) as i32, (top + row_h * (k as f64 + 0.5)) as i32),
                 style.clone().pos(Pos::new(HPos::Left, VPos::Center)),
             ))?;
         }
