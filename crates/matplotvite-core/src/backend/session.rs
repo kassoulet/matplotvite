@@ -18,6 +18,14 @@ use crate::raster::{direct_eligible, panel_rect, PanelRect};
 use crate::render::{render_figure, RenderError};
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
+/// Which axes a gesture moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axes {
+    Both,
+    X,
+    Y,
+}
+
 /// One figure kept open: panels, options and the layout a pointer maps through.
 pub struct Session {
     size: (u32, u32),
@@ -25,33 +33,32 @@ pub struct Session {
     panels: Vec<Panel>,
     options: RenderOptions,
     cells: Vec<Option<PanelRect>>,
-    areas: Vec<Option<PlotArea>>,
+    /// Axes boxes, measured on the first gesture that needs them. Opening a
+    /// window only draws a frame, so the measuring pass is not paid for someone
+    /// who just looks at the figure.
+    areas: Option<Vec<Option<PlotArea>>>,
 }
 
 impl Session {
-    /// Keep `panels` for interactive rendering. The layout is measured once:
-    /// margins only move by the width of a tick label as the limits change.
+    /// Keep `panels` for interactive rendering. The layout is measured once, on
+    /// the first gesture: margins only move by the width of a tick label as the
+    /// limits change, so a frame drawn later maps through the same boxes.
     pub fn new(
         size: (u32, u32),
         grid: (usize, usize),
-        panels: Vec<Panel>,
+        mut panels: Vec<Panel>,
         options: RenderOptions,
     ) -> Self {
-        // Plotters resolves fonts for its caption band even when only the
-        // layout is measured, so the embedded faces must be registered.
-        crate::fonts::register_plotters_fonts();
+        // The Python layer stamps a cache key that describes one save. The
+        // window renders the same panel again at new limits, so a cached SVG
+        // fragment would ignore the zoom; drop the key to keep every frame
+        // fresh.
+        for panel in &mut panels {
+            panel.cache_key.clear();
+        }
         let cells: Vec<Option<PanelRect>> = panels
             .iter()
             .map(|panel| panel_rect(size, grid, panel))
-            .collect();
-        // The direct bitmap path sizes its text through the same 1.24 divisor
-        // the SVG backend applies internally, so measure with the dpi the
-        // renderer will use.
-        let dpi_scale = if direct_eligible(&panels) { 1.24 } else { 1.0 };
-        let areas = panels
-            .iter()
-            .zip(&cells)
-            .map(|(panel, cell)| measure(panel, (*cell)?, dpi_scale))
             .collect();
         Self {
             size,
@@ -59,8 +66,35 @@ impl Session {
             panels,
             options,
             cells,
-            areas,
+            areas: None,
         }
+    }
+
+    /// Measure the axes boxes the first time a gesture needs them.
+    fn ensure_areas(&mut self) {
+        if self.areas.is_none() {
+            let areas = self.measure_areas();
+            self.areas = Some(areas);
+        }
+    }
+
+    /// One layout pass per panel, with the dpi the renderer will use.
+    fn measure_areas(&self) -> Vec<Option<PlotArea>> {
+        // Plotters resolves fonts for its caption band even when only the
+        // layout is measured, so the embedded faces must be registered.
+        crate::fonts::register_plotters_fonts();
+        // The direct bitmap path sizes its text through the same 1.24 divisor
+        // the SVG backend applies internally.
+        let dpi_scale = if direct_eligible(&self.panels) {
+            1.24
+        } else {
+            1.0
+        };
+        self.panels
+            .iter()
+            .zip(&self.cells)
+            .map(|(panel, cell)| measure(panel, (*cell)?, dpi_scale))
+            .collect()
     }
 
     /// The figure's pixel size.
@@ -78,57 +112,125 @@ impl Session {
     /// `factor` above 1 zooms in. The data point under the pointer stays under
     /// the pointer. Returns false when no panel sits there or nothing changed.
     pub fn zoom(&mut self, x: f64, y: f64, factor: f64) -> bool {
+        self.zoom_axes(x, y, factor, Axes::Both)
+    }
+
+    /// Zoom only the axes the gesture asks for, so Shift or Ctrl can lock one.
+    pub fn zoom_axes(&mut self, x: f64, y: f64, factor: f64, axes: Axes) -> bool {
         if !factor.is_finite() || factor <= 0.0 {
             return false;
         }
         let Some(index) = self.panel_at(x, y) else {
             return false;
         };
-        let (Some(cell), Some(plot)) = (self.cells[index], self.areas[index]) else {
+        self.ensure_areas();
+        let Some((fx, fy)) = self.plot_fraction(index, x, y) else {
             return false;
         };
+        let panel = &mut self.panels[index];
+        let base = log_base(panel);
+        let ((tx0, tx1), (ty0, ty1)) = axis_limits(panel);
+        let want_x = matches!(axes, Axes::Both | Axes::X);
+        let want_y = matches!(axes, Axes::Both | Axes::Y);
+        // Work out both ranges before touching the panel, so a gesture that
+        // cannot move one axis leaves the other axis alone too.
+        let zoomed_x = if want_x {
+            zoom_range(tx0, tx1, fx, factor)
+        } else {
+            None
+        };
+        let zoomed_y = if want_y {
+            zoom_range(ty0, ty1, fy, factor)
+        } else {
+            None
+        };
+        if (want_x && zoomed_x.is_none()) || (want_y && zoomed_y.is_none()) {
+            return false;
+        }
+        if let Some((nx0, nx1)) = zoomed_x {
+            panel.x.lim = Some((
+                from_axis(&panel.x, nx0, base),
+                from_axis(&panel.x, nx1, base),
+            ));
+        }
+        if let Some((ny0, ny1)) = zoomed_y {
+            panel.y.lim = Some((
+                from_axis(&panel.y, ny0, base),
+                from_axis(&panel.y, ny1, base),
+            ));
+        }
+        true
+    }
+
+    /// Move the panel under the pointer by a drag of `(dx, dy)` figure pixels.
+    ///
+    /// The content follows the pointer: dragging right lowers the x limits by
+    /// the same fraction of the visible span.
+    pub fn pan(&mut self, x: f64, y: f64, dx: f64, dy: f64) -> bool {
+        if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+            return false;
+        }
+        let Some(index) = self.panel_at(x, y) else {
+            return false;
+        };
+        self.ensure_areas();
+        let Some((cell, plot)) = self.plot_area(index) else {
+            return false;
+        };
+        let fx = dx / (cell.w as f64 * plot.w);
+        let fy = dy / (cell.h as f64 * plot.h);
+        let panel = &mut self.panels[index];
+        let base = log_base(panel);
+        let ((tx0, tx1), (ty0, ty1)) = axis_limits(panel);
+        let (sx, sy) = ((tx1 - tx0) * fx, (ty1 - ty0) * fy);
+        if !sx.is_finite() || !sy.is_finite() {
+            return false;
+        }
+        panel.x.lim = Some((
+            from_axis(&panel.x, tx0 - sx, base),
+            from_axis(&panel.x, tx1 - sx, base),
+        ));
+        panel.y.lim = Some((
+            from_axis(&panel.y, ty0 - sy, base),
+            from_axis(&panel.y, ty1 - sy, base),
+        ));
+        true
+    }
+
+    /// Return the panel under the pointer to autoscale.
+    pub fn reset_at(&mut self, x: f64, y: f64) -> bool {
+        let Some(index) = self.panel_at(x, y) else {
+            return false;
+        };
+        let panel = &mut self.panels[index];
+        let changed = panel.x.lim.is_some() || panel.y.lim.is_some();
+        panel.x.lim = None;
+        panel.y.lim = None;
+        changed
+    }
+
+    /// Return every panel to autoscale.
+    pub fn reset(&mut self) -> bool {
+        let mut changed = false;
+        for panel in &mut self.panels {
+            changed |= panel.x.lim.is_some() || panel.y.lim.is_some();
+            panel.x.lim = None;
+            panel.y.lim = None;
+        }
+        changed
+    }
+
+    /// The panel's cell and axes box, once the layout has been measured.
+    fn plot_area(&self, index: usize) -> Option<(PanelRect, PlotArea)> {
+        Some((self.cells[index]?, self.areas.as_ref()?[index]?))
+    }
+
+    /// Where a figure pixel falls inside a panel's axes box, as 0..1 on each axis.
+    fn plot_fraction(&self, index: usize, x: f64, y: f64) -> Option<(f64, f64)> {
+        let (cell, plot) = self.plot_area(index)?;
         let fx = ((x - cell.x as f64) / cell.w as f64 - plot.x) / plot.w;
         let fy = ((y - cell.y as f64) / cell.h as f64 - plot.y) / plot.h;
-        let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
-
-        let panel = &mut self.panels[index];
-        let base = if panel.log_base > 1.0 {
-            panel.log_base
-        } else {
-            10.0
-        };
-        let (x0, x1, y0, y1) = panel_ranges(panel);
-        let (tx0, tx1) = axis_bounds(
-            (to_axis(&panel.x, x0, base), to_axis(&panel.x, x1, base)),
-            panel
-                .x
-                .lim
-                .map(|(lo, hi)| (to_axis(&panel.x, lo, base), to_axis(&panel.x, hi, base))),
-        );
-        let (ty0, ty1) = axis_bounds(
-            (to_axis(&panel.y, y0, base), to_axis(&panel.y, y1, base)),
-            panel
-                .y
-                .lim
-                .map(|(lo, hi)| (to_axis(&panel.y, lo, base), to_axis(&panel.y, hi, base))),
-        );
-        let (Some((nx0, nx1)), Some((ny0, ny1))) = (
-            zoom_range(tx0, tx1, fx, factor),
-            zoom_range(ty0, ty1, fy, factor),
-        ) else {
-            return false;
-        };
-        let x_lim = (
-            from_axis(&panel.x, nx0, base),
-            from_axis(&panel.x, nx1, base),
-        );
-        let y_lim = (
-            from_axis(&panel.y, ny0, base),
-            from_axis(&panel.y, ny1, base),
-        );
-        panel.x.lim = Some(x_lim);
-        panel.y.lim = Some(y_lim);
-        true
+        Some((fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0)))
     }
 
     /// The last panel (twin axes excluded) whose cell holds `(x, y)`.
@@ -165,13 +267,44 @@ fn measure(panel: &Panel, cell: PanelRect, dpi_scale: f64) -> Option<PlotArea> {
         &mut Vec::new(),
         0,
         false,
-        true,
+        // Only the axes box matters here; image and marker pixels are not drawn.
+        false,
         panel.dpi / dpi_scale,
         1.0,
         &mut plot,
     )
     .ok()?;
     plot
+}
+
+/// Log base used by the panel's ticks and by the zoom math.
+fn log_base(panel: &Panel) -> f64 {
+    if panel.log_base > 1.0 {
+        panel.log_base
+    } else {
+        10.0
+    }
+}
+
+/// The visible ranges in the space the renderer lays the axes out in.
+fn axis_limits(panel: &Panel) -> ((f64, f64), (f64, f64)) {
+    let base = log_base(panel);
+    let (x0, x1, y0, y1) = panel_ranges(panel);
+    let x = axis_bounds(
+        (to_axis(&panel.x, x0, base), to_axis(&panel.x, x1, base)),
+        panel
+            .x
+            .lim
+            .map(|(lo, hi)| (to_axis(&panel.x, lo, base), to_axis(&panel.x, hi, base))),
+    );
+    let y = axis_bounds(
+        (to_axis(&panel.y, y0, base), to_axis(&panel.y, y1, base)),
+        panel
+            .y
+            .lim
+            .map(|(lo, hi)| (to_axis(&panel.y, lo, base), to_axis(&panel.y, hi, base))),
+    );
+    (x, y)
 }
 
 /// The new axis range after zooming about `fraction` of the visible span.
@@ -258,7 +391,100 @@ impl DrawingBackend for NullBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::zoom_range;
+    use super::{zoom_range, Axes, Session};
+    use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
+    use crate::raster::PanelRect;
+
+    /// A 640x480 session with one panel whose axes box covers 10%..90%.
+    fn session() -> Session {
+        let panel = Panel {
+            dpi: 100.0,
+            x: AxisSpec {
+                lim: Some((0.0, 100.0)),
+                ..Default::default()
+            },
+            y: AxisSpec {
+                lim: Some((0.0, 200.0)),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        Session {
+            size: (640, 480),
+            grid: (1, 1),
+            panels: vec![panel],
+            options: RenderOptions::default(),
+            cells: vec![Some(PanelRect {
+                x: 0,
+                y: 0,
+                w: 640,
+                h: 480,
+            })],
+            areas: Some(vec![Some(PlotArea {
+                x: 0.1,
+                y: 0.1,
+                w: 0.8,
+                h: 0.8,
+            })]),
+        }
+    }
+
+    #[test]
+    fn pan_shifts_limits_with_the_drag() {
+        let mut session = session();
+        // The axes box is 512 px wide, so 51.2 px is a tenth of the span.
+        assert!(session.pan(320.0, 240.0, 51.2, 0.0));
+        let panel = &session.panels[0];
+        let (x0, x1) = panel.x.lim.unwrap();
+        assert!((x0 + 10.0).abs() < 1e-9, "{x0}");
+        assert!((x1 - 90.0).abs() < 1e-9, "{x1}");
+        assert_eq!(panel.y.lim, Some((0.0, 200.0)));
+    }
+
+    #[test]
+    fn a_single_axis_zoom_leaves_the_other_axis_alone() {
+        let mut session = session();
+        assert!(session.zoom_axes(320.0, 240.0, 2.0, Axes::X));
+        let panel = &session.panels[0];
+        let (x0, x1) = panel.x.lim.unwrap();
+        assert!((x0 - 25.0).abs() < 1e-9, "{x0}");
+        assert!((x1 - 75.0).abs() < 1e-9, "{x1}");
+        assert_eq!(panel.y.lim, Some((0.0, 200.0)));
+    }
+
+    #[test]
+    fn a_two_axis_zoom_changes_both_axes_or_neither() {
+        // A degenerate y range cannot zoom, so the x axis must stay as it was.
+        let mut first = session();
+        first.panels[0].y.lim = Some((5.0, 5.0));
+        assert!(!first.zoom_axes(320.0, 240.0, 2.0, Axes::Both));
+        assert_eq!(first.panels[0].x.lim, Some((0.0, 100.0)));
+        assert_eq!(first.panels[0].y.lim, Some((5.0, 5.0)));
+
+        // The same holds when x is the degenerate axis.
+        let mut other = session();
+        other.panels[0].x.lim = Some((5.0, 5.0));
+        assert!(!other.zoom_axes(320.0, 240.0, 2.0, Axes::Both));
+        assert_eq!(other.panels[0].x.lim, Some((5.0, 5.0)));
+        assert_eq!(other.panels[0].y.lim, Some((0.0, 200.0)));
+    }
+
+    #[test]
+    fn a_zero_length_pan_changes_nothing() {
+        let mut session = session();
+        assert!(!session.pan(320.0, 240.0, 0.0, 0.0));
+        assert_eq!(session.panels[0].x.lim, Some((0.0, 100.0)));
+        assert_eq!(session.panels[0].y.lim, Some((0.0, 200.0)));
+    }
+
+    #[test]
+    fn reset_returns_to_autoscale() {
+        let mut session = session();
+        assert!(session.reset_at(320.0, 240.0));
+        assert_eq!(session.panels[0].x.lim, None);
+        assert_eq!(session.panels[0].y.lim, None);
+        assert!(!session.reset());
+    }
 
     #[test]
     fn zoom_keeps_the_anchor_fixed() {

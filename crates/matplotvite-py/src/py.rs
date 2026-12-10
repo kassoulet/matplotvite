@@ -219,14 +219,25 @@ fn violin_outline_py<'py>(
     ))
 }
 
-/// Display PNG bytes in a window; blocks until the window closes.
+/// Display a figure interactively: the window re-renders it when the wheel
+/// moves. Blocks until the window closes.
 #[pyfunction]
-#[pyo3(name = "show_png", signature = (width, height, png))]
-fn show_png_py(py: Python<'_>, width: u32, height: u32, png: Vec<u8>) -> PyResult<()> {
+#[pyo3(name = "show_session", signature = (size, grid, panels, options))]
+fn show_session_py(
+    py: Python<'_>,
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: Vec<Panel>,
+    options: RenderOptions,
+) -> PyResult<()> {
     // The window loop owns the main thread until the window closes, so drop
     // the GIL while it runs.
-    py.detach(move || matplotvite_core::backend::show_png(width, height, &png))
-        .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+    py.detach(move || {
+        matplotvite_core::backend::show_figure(|| {
+            matplotvite_core::backend::Session::new(size, grid, panels, options)
+        })
+    })
+    .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
 /// Whether this build can open a window for `show()`.
@@ -261,7 +272,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(asinh_inverse_py, m)?)?;
     m.add_function(wrap_pyfunction!(violin_outline_py, m)?)?;
     m.add_function(wrap_pyfunction!(margin_pad_py, m)?)?;
-    m.add_function(wrap_pyfunction!(show_png_py, m)?)?;
+    m.add_function(wrap_pyfunction!(show_session_py, m)?)?;
     m.add_function(wrap_pyfunction!(has_window_backend_py, m)?)?;
     m.add_class::<Colormap>()?;
     m.add_class::<crate::norms::Normalize>()?;

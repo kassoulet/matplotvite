@@ -294,9 +294,10 @@ impl Figure {
             dpi: self.dpi,
             ..Default::default()
         };
-        let session = Session::new(self.size, self.grid, self.panels.clone(), options);
-        matplotvite_core::backend::show_figure(session)
-            .map_err(|error| ApiError::Render(error.to_string()))
+        matplotvite_core::backend::show_figure(|| {
+            Session::new(self.size, self.grid, self.panels.clone(), options)
+        })
+        .map_err(|error| ApiError::Render(error.to_string()))
     }
 }
 
@@ -807,8 +808,10 @@ mod tests {
                 dpi: figure.dpi,
                 ..Default::default()
             };
+            let opened = Instant::now();
             let mut session =
                 Session::new(figure.size, figure.grid, figure.panels.clone(), options);
+            let open_ms = opened.elapsed().as_secs_f64() * 1e3;
             let base = session.frame().expect("first frame");
             let (width, height) = session.size();
             let mut times = Vec::new();
@@ -828,7 +831,7 @@ mod tests {
             }
             times.sort_by(|a, b| a.partial_cmp(b).unwrap());
             println!(
-                "{name}: min {:.2} ms, median {:.2} ms, max {:.2} ms",
+                "{name}: open {open_ms:.2} ms, zoom min {:.2} ms, median {:.2} ms, max {:.2} ms",
                 times[0],
                 times[times.len() / 2],
                 times[times.len() - 1],

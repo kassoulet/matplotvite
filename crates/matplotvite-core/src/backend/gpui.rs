@@ -1,29 +1,35 @@
 //! GPUI window backend: the rendered figure in a native window.
 //!
-//! The renderer stays the source of truth: `show` encodes the figure to PNG
-//! once and the window displays those bytes, so what the window shows is the
-//! image `savefig` writes.
+//! The renderer stays the source of truth: the window displays the same PNG
+//! bytes `savefig` writes, and a session draws a new frame in place.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{Session, ShowError};
+use super::{Axes, Session, ShowError};
 use gpui::{
-    div, img, px, size, App, AppContext, Bounds, Context, Image, ImageFormat, InteractiveElement,
-    IntoElement, ParentElement, QuitMode, Render, ScrollEvent, Styled, Window, WindowBounds,
-    WindowOptions,
+    div, img, point, px, size, App, AppContext, Bounds, Context, Entity, FocusHandle, Image,
+    ImageFormat, InteractiveElement, IntoElement, KeyDownEvent, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Point,
+    QuitMode, Render, ScrollDelta, ScrollEvent, ScrollSource, Styled, TouchPhase, Window,
+    WindowBounds, WindowOptions,
 };
 
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
 
-/// The window's root view: the figure image, with a small margin.
-struct FigureView {
-    image: Arc<Image>,
+/// A drag in progress, in figure pixels.
+struct Drag {
+    /// Where the button went down, so the panel is chosen at the press point.
+    start: (f64, f64),
+    /// The previous pointer position, for the next step's delta.
+    last: (f64, f64),
 }
 
-/// The interactive view: the same figure, re-rendered when the wheel moves.
+/// The interactive view: the figure, drawn again whenever a gesture changes
+/// the limits.
 ///
 /// The pointer maps to figure pixels through `scale`, then to data through the
 /// panel layout the session measured, so the point under the cursor stays put.
@@ -32,19 +38,26 @@ struct SessionView {
     session: Session,
     /// Figure pixels per window pixel.
     scale: f64,
+    focus: FocusHandle,
+    drag: Option<Drag>,
 }
 
 impl SessionView {
-    /// Re-render after a wheel step and swap the image in place.
-    fn zoom(&mut self, x: f64, y: f64, factor: f64) -> bool {
-        if !self.session.zoom(x, y, factor) {
-            return false;
-        }
+    /// A window position in figure pixels.
+    fn point(&self, position: Point<Pixels>) -> (f64, f64) {
+        (
+            f32::from(position.x) as f64 * self.scale,
+            f32::from(position.y) as f64 * self.scale,
+        )
+    }
+
+    /// Draw the figure again at its current limits and swap the image.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
         let Ok(png) = self.session.frame() else {
-            return false;
+            return;
         };
         self.image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
-        true
+        cx.notify();
     }
 }
 
@@ -52,6 +65,51 @@ impl Render for SessionView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("home") && this.session.reset() {
+                    this.refresh(cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                    let (x, y) = this.point(event.position);
+                    // A double-click is also a mouse-down; reset instead of
+                    // starting a drag.
+                    if event.click_count >= 2 {
+                        this.drag = None;
+                        if this.session.reset_at(x, y) {
+                            this.refresh(cx);
+                        }
+                        return;
+                    }
+                    this.drag = Some(Drag {
+                        start: (x, y),
+                        last: (x, y),
+                    });
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                let (x, y) = this.point(event.position);
+                let Some(drag) = this.drag.as_mut() else {
+                    return;
+                };
+                let (dx, dy) = (x - drag.last.0, y - drag.last.1);
+                drag.last = (x, y);
+                let (start_x, start_y) = drag.start;
+                // Moving across a panel gap keeps moving the panel the drag
+                // started on, because the lookup uses the press point.
+                if this.session.pan(start_x, start_y, dx, dy) {
+                    this.refresh(cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event: &MouseUpEvent, _window, _cx| {
+                    this.drag = None;
+                }),
+            )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 // A wheel notch arrives as lines on some platforms and pixels on
                 // others; 40 px of travel is one notch either way.
@@ -60,21 +118,18 @@ impl Render for SessionView {
                     return;
                 }
                 let factor = 1.2f64.powf(delta as f64);
-                let x = f32::from(event.position.x) as f64 * this.scale;
-                let y = f32::from(event.position.y) as f64 * this.scale;
-                if this.zoom(x, y, factor) {
-                    cx.notify();
+                let (x, y) = this.point(event.position);
+                let axes = if event.modifiers.shift {
+                    Axes::X
+                } else if event.modifiers.control {
+                    Axes::Y
+                } else {
+                    Axes::Both
+                };
+                if this.session.zoom_axes(x, y, factor, axes) {
+                    this.refresh(cx);
                 }
             }))
-            .child(img(self.image.clone()).size_full())
-    }
-}
-
-impl Render for FigureView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .p(px(8.0))
             .child(img(self.image.clone()).size_full())
     }
 }
@@ -113,17 +168,37 @@ fn application() -> Result<gpui::Application, ShowError> {
     Ok(gpui::Application::with_platform(Rc::new(platform)))
 }
 
-/// Show `png` in a GPUI window sized to the figure and block until it closes.
-pub(super) fn show_png(width: u32, height: u32, png: &[u8]) -> Result<(), ShowError> {
-    if !has_display() {
-        return Err(ShowError::Window(
+/// Test hook: when `MATPLOTVITE_TEST_WINDOW` names a directory, the window saves
+/// its first frame, sends one wheel step at its centre, saves the frame after
+/// it, writes `result.txt` and closes, so a headless test can compare the two
+/// images.
+fn test_window_dir() -> Option<PathBuf> {
+    std::env::var_os("MATPLOTVITE_TEST_WINDOW").map(PathBuf::from)
+}
+
+/// Fail fast when no display server can open a window (a headless server or
+/// CI job) instead of waiting for a window that can never open.
+fn require_display() -> Result<(), ShowError> {
+    if has_display() {
+        Ok(())
+    } else {
+        Err(ShowError::Window(
             "no display server; set DISPLAY or WAYLAND_DISPLAY to open a figure window".to_string(),
-        ));
+        ))
     }
-    let image = Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()));
-    // Cap the window so a large figure still fits on a typical screen.
-    let width = width.clamp(1, 1440) as f32;
-    let height = height.clamp(1, 900) as f32;
+}
+
+/// Window size for a figure, capped so a large figure still fits on screen.
+fn window_size(width: u32, height: u32) -> (f32, f32) {
+    (width.clamp(1, 1440) as f32, height.clamp(1, 900) as f32)
+}
+
+/// Open one window and block until it closes.
+fn run_window<V: Render + 'static>(
+    width: f32,
+    height: f32,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Result<(), ShowError> {
     // `run` takes a `'static` closure and only returns after the last window
     // closes, so the failure slot is shared instead of borrowed.
     let failure: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -138,9 +213,7 @@ pub(super) fn show_png(width: u32, height: u32, png: &[u8]) -> Result<(), ShowEr
             };
             let opened = cx.open_window(options, move |window, cx| {
                 window.set_window_title(TITLE);
-                cx.new(|_cx| FigureView {
-                    image: image.clone(),
-                })
+                build(window, cx)
             });
             // Opening a window is a task; record a failure and stop the loop so
             // `show` never waits for a window that does not exist.
@@ -168,54 +241,53 @@ pub(super) fn show_png(width: u32, height: u32, png: &[u8]) -> Result<(), ShowEr
 /// blocks until it closes. The wheel zooms about the pointer and the figure is
 /// drawn again inside the running window.
 pub(super) fn show_session(session: Session) -> Result<(), ShowError> {
-    if !has_display() {
-        return Err(ShowError::Window(
-            "no display server; set DISPLAY or WAYLAND_DISPLAY to open a figure window".to_string(),
-        ));
-    }
+    require_display()?;
     let (width, height) = session.size();
+    // Draw the first frame before the window exists so a render error is
+    // reported instead of an empty window.
     let png = session
         .frame()
         .map_err(|error| ShowError::Window(error.into_message()))?;
-    let window_width = width.clamp(1, 1440) as f32;
-    let window_height = height.clamp(1, 900) as f32;
+    let (window_width, window_height) = window_size(width, height);
     let scale = width as f64 / window_width as f64;
-    // `run` takes a `'static` closure and only returns after the last window
-    // closes, so the failure slot is shared instead of borrowed.
-    let failure: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
-    let slot = Rc::clone(&failure);
-    application()?
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(move |cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(window_width), px(window_height)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            };
-            let opened = cx.open_window(options, move |window, cx| {
-                window.set_window_title(TITLE);
-                cx.new(|_cx| SessionView {
-                    image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
-                    session,
-                    scale,
-                })
-            });
-            // Opening a window is a task; record a failure and stop the loop so
-            // `show` never waits for a window that does not exist.
-            cx.spawn(async move |cx| {
-                if let Err(error) = opened.await {
-                    *slot.borrow_mut() = Some(error.to_string());
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
-            cx.activate(true);
+    run_window(window_width, window_height, move |window, cx| {
+        let view = cx.new(|cx| SessionView {
+            image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
+            session,
+            scale,
+            focus: cx.focus_handle(),
+            drag: None,
         });
-    let message = failure.borrow_mut().take();
-    match message {
-        Some(message) => Err(ShowError::Window(format!(
-            "could not open the figure window: {message}"
-        ))),
-        None => Ok(()),
-    }
+        // Home resets the view, so the window needs the keyboard.
+        let focus = view.read(cx).focus.clone();
+        focus.focus(window, cx);
+        if let Some(dir) = test_window_dir() {
+            let view = view.clone();
+            // Two frames: the first draws the scene so the scroll can hit the
+            // figure, the second sends the wheel step and closes the window.
+            window.on_next_frame(move |window, _cx| {
+                window.on_next_frame(move |window, cx| {
+                    let before = view.read(cx).image.bytes.clone();
+                    window.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: window.viewport_size().center(),
+                            // 40 px is one wheel notch in the scroll handler.
+                            delta: ScrollDelta::Pixels(point(px(0.0), px(40.0))),
+                            modifiers: Modifiers::none(),
+                            touch_phase: TouchPhase::Moved,
+                            source: ScrollSource::Pointer,
+                        }),
+                        cx,
+                    );
+                    let after = view.read(cx).image.bytes.clone();
+                    let _ = std::fs::write(dir.join("before.png"), &before);
+                    let _ = std::fs::write(dir.join("after.png"), &after);
+                    let verdict = if before == after { "same" } else { "changed" };
+                    let _ = std::fs::write(dir.join("result.txt"), verdict);
+                    cx.quit();
+                });
+            });
+        }
+        view
+    })
 }

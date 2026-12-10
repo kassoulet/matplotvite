@@ -425,9 +425,10 @@ class Figure:
     def show(self, warn: Any = True) -> None:
         """Display this figure in a window and block until the window closes.
 
-        The window backend is the GPUI one. A build without it draws nothing
-        and warns, as matplotlib's non-interactive Agg backend does; pass
-        `warn=False` to silence the warning.
+        The window backend is the GPUI one. The wheel zooms about the pointer
+        and the figure is drawn again in the window. A build without the
+        backend draws nothing and warns, as matplotlib's non-interactive Agg
+        backend does; pass `warn=False` to silence the warning.
         """
         from . import _core
 
@@ -440,8 +441,11 @@ class Figure:
                     UserWarning, stacklevel=2)
             return None
         dpi = self.dpi or DPI
-        size = _canvas_pixels(self.figsize, dpi)
-        _core.show_png(size[0], size[1], self.savefig(format="png"))
+        # The window keeps the panels and draws them again when the view
+        # changes, so show hands over the same payload savefig would render.
+        size, panels, options = self._payload(
+            "png", dpi, None, False, None, None, None)
+        _core.show_session(size, self.grid, panels, options)
         return None
 
     waitforbuttonpress = _noop_method("waitforbuttonpress", 'self, timeout=-1')
@@ -627,12 +631,18 @@ class Figure:
         fmt, dpi, transparent, compression = _savefig_request(
             fname, format, dpi, bbox_inches, transparent, compression,
             metadata, pil_kwargs, self.dpi or DPI)
-        w, h = _canvas_pixels(self.figsize, dpi)
-        panels = self._render_panels(dpi, transparent)
-        options = self._savefig_options(fmt, dpi, bbox_inches, transparent,
-                                        compression, facecolor, edgecolor)
-        data = self._encode((w, h), panels, options)
+        size, panels, options = self._payload(
+            fmt, dpi, bbox_inches, transparent, compression, facecolor, edgecolor)
+        data = self._encode(size, panels, options)
         return _write_output(fname, data)
+
+    def _payload(self, fmt: Any, dpi: Any, bbox_inches: Any, transparent: Any,
+                 compression: Any, facecolor: Any, edgecolor: Any) -> Any:
+        """Canvas size, panel payloads and renderer options for one render."""
+        return (_canvas_pixels(self.figsize, dpi),
+                self._render_panels(dpi, transparent),
+                self._savefig_options(fmt, dpi, bbox_inches, transparent,
+                                      compression, facecolor, edgecolor))
 
     def _render_panels(self, dpi: Any, transparent: Any) -> Any:
         """Panel payloads for one save, already stamped with the render dpi."""

@@ -1,6 +1,6 @@
 //! Window backend behind `show`.
 //!
-//! `show` renders a figure to PNG and hands the bytes to a window backend.
+//! `show` keeps the figure in a session and hands it to a window backend.
 //! Only the GPUI backend exists, and it stays behind the `gpui` feature so the
 //! default build links no GUI toolkit.
 
@@ -10,7 +10,7 @@ use std::fmt;
 mod gpui;
 mod session;
 
-pub use session::Session;
+pub use session::{Axes, Session};
 
 // The platform crates are picked per target in `Cargo.toml`, so there is no
 // window backend for any other target.
@@ -50,27 +50,16 @@ pub fn has_window_backend() -> bool {
     cfg!(feature = "gpui")
 }
 
-/// Show a rendered figure of `width` by `height` pixels in a window.
-#[cfg(feature = "gpui")]
-pub fn show_png(width: u32, height: u32, png: &[u8]) -> Result<(), ShowError> {
-    gpui::show_png(width, height, png)
-}
-
-/// Report that this build has no window backend.
-#[cfg(not(feature = "gpui"))]
-pub fn show_png(_width: u32, _height: u32, _png: &[u8]) -> Result<(), ShowError> {
-    Err(ShowError::NoBackend)
-}
-
 /// Show an interactive session: the window re-renders the figure when the view
-/// changes. Without the `gpui` feature the session is dropped and nothing opens.
+/// changes. The session is built only when a backend exists, so a build without
+/// one neither copies the panels nor measures the layout.
 #[cfg(feature = "gpui")]
-pub fn show_figure(session: Session) -> Result<(), ShowError> {
-    gpui::show_session(session)
+pub fn show_figure(session: impl FnOnce() -> Session) -> Result<(), ShowError> {
+    gpui::show_session(session())
 }
 
-/// Report that this build has no window backend.
+/// Report that this build has no window backend, without building a session.
 #[cfg(not(feature = "gpui"))]
-pub fn show_figure(_session: Session) -> Result<(), ShowError> {
+pub fn show_figure(_session: impl FnOnce() -> Session) -> Result<(), ShowError> {
     Err(ShowError::NoBackend)
 }
