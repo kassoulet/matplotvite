@@ -24,6 +24,12 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
+- `plot`, `scatter` and `bar` take `hue=`, a column name with `data=` or one
+  value per point. Each group becomes its own line, marker set or bar group in
+  the next colour of the axes cycle, with one legend entry per group; a column
+  name also titles the legend. Bars keep their positions rather than moving
+  side by side, and `style=` grouping is still to do.
+
 - The marginal axes of a `jointplot` read the joint's tick positions on every
   draw, so `set_xlim`, `set_ylim` or `set_xticks` on the joint keeps their
   ticks and grid lines lined up. `set_tick_grid()` is no longer needed after a

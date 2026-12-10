@@ -417,6 +417,49 @@ def _check_same_length(a: Any, b: Any,
         raise ValueError(message)
 
 
+def _hue_key(value: Any) -> Any:
+    """Hashable group key for one hue value; None marks a missing value."""
+    if value is None:
+        return None
+    if isinstance(value, (float, np.floating)) and not np.isfinite(value):
+        return None
+    return value
+
+
+def _group_name(value: Any) -> str:
+    """Legend label for one hue value: `3` for 3.0, the text itself for text."""
+    if isinstance(value, (float, np.floating)):
+        return f"{float(value):g}"
+    return str(value)
+
+
+def _hue_groups(hue: Any) -> Any:
+    """`(key, mask)` pairs, one per distinct hue value, in order of appearance.
+
+    Points whose hue is missing get no group: they are left out of the split.
+    """
+    masks: Any = {}
+    order: Any = []
+    for index, value in enumerate(hue):
+        key = _hue_key(value)
+        if key is None:
+            continue
+        if key not in masks:
+            masks[key] = np.zeros(hue.size, dtype=bool)
+            order.append(key)
+        masks[key][index] = True
+    return [(key, masks[key]) for key in order]
+
+
+def _hue_column(hue: Any, data: Any) -> Any:
+    """Values of a `hue=` argument: a column name reads from `data`."""
+    if isinstance(hue, str):
+        if data is None:
+            raise ValueError("hue is a column name, but no data= was given")
+        return np.asarray(data[hue]).ravel()
+    return np.asarray(hue).ravel()
+
+
 def _as_f64(v: Any) -> np.ndarray:
     arr = np.asarray(_as_list(v))
     if arr.dtype.kind == "O":

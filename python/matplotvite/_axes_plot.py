@@ -144,6 +144,26 @@ class _AxesMixinBase:
 class _PlotAxes(_AxesMixinBase):
     """Plot families: lines, points, bars, fills and categorical plots."""
 
+    def _split_hue(self, hue: Any, data: Any, count: int,
+                   patch: bool = False) -> Any:
+        """`(name, colour, mask)` triples for a `hue=` argument, or None.
+
+        Groups keep the order in which their value first appears, and each one
+        takes the next colour of the axes cycle.
+        """
+        if hue is None:
+            return None
+        from ._plot_helpers import _group_name, _hue_column, _hue_groups
+        values = _hue_column(hue, data)
+        if values.size != count:
+            raise ValueError("hue must have one value per data point")
+        groups = _hue_groups(values)
+        if not groups:
+            raise ValueError("hue has no value to group by")
+        colours = [self._next_color(patch=patch) for _ in groups]
+        return [(_group_name(key), colour, mask)
+                for (key, mask), colour in zip(groups, colours)]
+
     def plot(self, *args: Any, label: Any = "", color: Any = None, c: Any = None,
              linestyle: Any = None, ls: Any = None, linewidth: Any = None,
              lw: Any = None, marker: Any = None, markersize: Any = None,
@@ -151,10 +171,14 @@ class _PlotAxes(_AxesMixinBase):
              markeredgecolor: Any = None, mec: Any = None,
              markeredgewidth: Any = None, mew: Any = None, alpha: Any = None,
              drawstyle: Any = "default", fmt: Any = None, data: Any = None,
-             x: Any = None, y: Any = None, **kwargs: Any) -> list[Any]:
+             x: Any = None, y: Any = None, hue: Any = None,
+             **kwargs: Any) -> list[Any]:
         """Line plot with matplotlib's styling keywords (`lw`, `ls`, `marker`, `ms`,
         `mfc`/`mec`, `alpha`, `drawstyle`) and fmt-string shorthand (`"r--o"`).
-        `data=` accepts a DataFrame/Series and `x=`/`y=` may name its columns."""
+        `data=` accepts a DataFrame/Series and `x=`/`y=` may name its columns.
+        `hue=` draws one line per group, each in the next colour of the axes
+        cycle and labelled for the legend; a column name titles the legend and
+        `color`/`c` are not used."""
         args = _resolve_data_args(args, data, x, y)
         gid = str(kwargs.pop("gid", "") or "")
         xunits = kwargs.pop("xunits", None)
@@ -166,12 +190,28 @@ class _PlotAxes(_AxesMixinBase):
             drawstyle = "steps-pre"
         if drawstyle not in ("default", "steps-pre", "steps-mid", "steps-post"):
             raise ValueError(f"unsupported drawstyle: {drawstyle!r}")
+        pairs = list(_plot_args(args, fmt))
+        if hue is not None:
+            if len(pairs) != 1:
+                raise ValueError("hue works with one x, y pair")
+            hx, hy, hfmt = pairs[0]
+            xv, yv = (np.asarray(v) for v in _xy_defaults(hx, hy))
+            common = dict(
+                gid=gid, xunits=xunits, yunits=yunits, linestyle=linestyle,
+                ls=ls, linewidth=linewidth, lw=lw, marker=marker,
+                markersize=markersize, ms=ms, markerfacecolor=markerfacecolor,
+                mfc=mfc, markeredgecolor=markeredgecolor, mec=mec,
+                markeredgewidth=markeredgewidth, mew=mew, alpha=alpha,
+                drawstyle=drawstyle, fmt=hfmt, **kwargs)
+            handles = []
+            for name, colour, mask in self._split_hue(hue, data, yv.size):
+                handles.extend(self.plot(xv[mask], yv[mask], label=name,
+                                         color=colour, **common))
+            self.legend(title=str(hue) if isinstance(hue, str) else None)
+            return handles
         handles = []
-        for index, (gx, gy, gfmt) in enumerate(_plot_args(args, fmt)):
-            if gx is None:
-                gx = np.arange(np.asarray(gy).size)
-            elif gy is None:
-                gx, gy = np.arange(np.asarray(gx).size), gx
+        for index, (gx, gy, gfmt) in enumerate(pairs):
+            gx, gy = _xy_defaults(gx, gy)
             gfmt = gfmt or (fmt if index == 0 else None)
             if not label and getattr(gy, "name", None) is not None:
                 glabel = str(gy.name)
@@ -462,13 +502,32 @@ class _PlotAxes(_AxesMixinBase):
         return np.asarray(counts, dtype=np.float64), edges, handles
 
     def bar(self, x: Any, height: Any, width: Any = 0.8, bottom: Any = 0.0, color: Any = None, edgecolor: Any = None, label: Any = "",
-            align: Any = "center", alpha: Any = None, linewidth: Any = None, yerr: Any = None, **kwargs: Any) -> Any:
-        """Vertical bars; `color` may be a single colour or one per bar."""
+            align: Any = "center", alpha: Any = None, linewidth: Any = None, yerr: Any = None,
+            hue: Any = None, **kwargs: Any) -> Any:
+        """Vertical bars; `color` may be a single colour or one per bar.
+
+        `hue=` colours each bar by its group and returns one container per
+        group, so the legend has one entry per group. The bars keep their
+        positions: they are not moved side by side, and `color` is not used.
+        """
         hist = kwargs.pop("_hist", False)
         _check_kwargs(kwargs, "bar", _BAR_KWARGS)
         x = _as_f64(self._xdate(x))
         n = x.size
         h, w, b = _fill(height, n), _fill(width, n), _fill(bottom, n)
+        splits = self._split_hue(hue, None, n, patch=True)
+        if splits:
+            yerrs = None if yerr is None else np.asarray(yerr)
+            per_bar = yerrs is not None and yerrs.ndim and yerrs.shape[-1] == n
+            containers = []
+            for name, colour, mask in splits:
+                containers.append(self.bar(
+                    x[mask], h[mask], width=w[mask], bottom=b[mask],
+                    color=colour, edgecolor=edgecolor, label=name, align=align,
+                    alpha=alpha, linewidth=linewidth,
+                    yerr=yerrs[..., mask] if per_bar else yerr, **kwargs))
+            self.legend()
+            return containers
         if align not in ("center", "edge"):
             raise ValueError(f"unsupported align: {align!r}")
         left = x - w / 2.0 if align == "center" else x
@@ -658,9 +717,12 @@ class _PlotAxes(_AxesMixinBase):
                                 ymax=float(ymax), color=color, alpha=alpha, label=str(label)))
 
     def scatter(self, x: Any, y: Any, s: Any = None, c: Any = None, alpha: Any = None, cmap: Any = None, label: Any = "", marker: Any = "o",
-                vmin: Any = None, vmax: Any = None, data: Any = None, norm: Any = None, **kwargs: Any) -> Any:
+                vmin: Any = None, vmax: Any = None, data: Any = None, norm: Any = None,
+                hue: Any = None, **kwargs: Any) -> Any:
         """Scatter markers; `s` is an area in points^2 and `c` a colour, a list of
-        colours, or numeric values mapped through `cmap`. `data=` may supply columns."""
+        colours, or numeric values mapped through `cmap`. `data=` may supply columns.
+        `hue=` draws one marker group per value, in the axes cycle colours, and
+        returns their handles; `c` is then not used."""
         _check_kwargs(kwargs, "scatter", _SCATTER_KWARGS)
         if data is not None:
             def column(value: Any) -> Any:
@@ -670,6 +732,17 @@ class _PlotAxes(_AxesMixinBase):
         y = _as_f64(self._ydate(y))
         _check_same_length(x, y)
         n = y.size
+        splits = self._split_hue(hue, data, n, patch=True)
+        if splits:
+            sizes = _sizes(s, n)
+            groups = []
+            for name, colour, mask in splits:
+                groups.append(self.scatter(
+                    x[mask], y[mask], s=sizes[mask], c=colour, alpha=alpha,
+                    cmap=cmap, label=name, marker=marker, vmin=vmin, vmax=vmax,
+                    norm=norm, **kwargs))
+            self.legend(title=hue if isinstance(hue, str) else None)
+            return groups
         values, colors = _scatter_colors(c if c is not None else self._next_color(patch=True), n)
         if norm is not None and values is not None:
             values, vmin, vmax = _norm_values(norm, values)
@@ -1048,6 +1121,15 @@ def _hist_steps(edges: Any, counts: Any) -> Any:
     sy = np.empty(2 * counts.size)
     sy[0::2], sy[1::2] = counts, counts
     return sx, sy
+
+
+def _xy_defaults(gx: Any, gy: Any) -> tuple[Any, Any]:
+    """Fill the missing side of an `(x, y)` pair with point indices."""
+    if gx is None:
+        return np.arange(np.asarray(gy).size), gy
+    if gy is None:
+        return np.arange(np.asarray(gx).size), gx
+    return gx, gy
 
 
 def _hist_steps_horizontal(edges: Any, counts: Any) -> Any:

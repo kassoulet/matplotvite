@@ -4,7 +4,7 @@ from typing import Any, Optional
 import numpy as np
 
 from ._helpers import _as_f64, _norm_color, get_cmap
-from ._plot_helpers import _kde
+from ._plot_helpers import _group_name, _hue_groups, _kde
 
 # Kinds this module draws today. `reg` and `hex` are roadmap items.
 _KINDS = ("scatter", "hist")
@@ -37,40 +37,6 @@ def _span(name: Any, value: Any) -> Optional[Any]:
         raise ValueError(f"{name} needs two values, got {value!r}")
     lo, hi = sorted(float(v) for v in values)
     return (lo, hi)
-
-
-def _hue_key(value: Any) -> Any:
-    """Hashable group key for one hue value; None marks a missing value."""
-    if value is None:
-        return None
-    if isinstance(value, (float, np.floating)) and not np.isfinite(value):
-        return None
-    return value
-
-
-def _group_name(value: Any) -> str:
-    """Legend label for one hue value: `3` for 3.0, the text itself for text."""
-    if isinstance(value, (float, np.floating)):
-        return f"{float(value):g}"
-    return str(value)
-
-
-def _hue_groups(hue: Any) -> Any:
-    """`(key, mask)` pairs, one per distinct hue value, in order of appearance.
-
-    Points whose hue is missing get no group: they are left out of the split.
-    """
-    masks: Any = {}
-    order: Any = []
-    for index, value in enumerate(hue):
-        key = _hue_key(value)
-        if key is None:
-            continue
-        if key not in masks:
-            masks[key] = np.zeros(hue.size, dtype=bool)
-            order.append(key)
-        masks[key][index] = True
-    return [(key, masks[key]) for key in order]
 
 
 def _palette_colours(palette: Any, count: int) -> Any:

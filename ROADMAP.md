@@ -261,7 +261,8 @@
 - [ ] Per-facet plot calls (strip, box, line) without rebuilding the figure for each cell
 
 ### Grouping and uncertainty (~18 examples)
-- [ ] `hue` / `style` grouping that maps groups to the colour cycle, markers and linestyles, with one legend entry per variable rather than per group
+- [x] `hue` grouping that maps groups to the colour cycle — `plot`, `scatter` and `bar` draw one group each in the next cycle colour, with one legend entry per group and a legend title for a named column; `jointplot` does the same and also takes a named colormap via `palette=`
+- [ ] `style` grouping that maps groups to markers and linestyles, so hue and style can share one legend
 - [ ] Confidence bands around a line (bootstrap mean ± CI) drawn as a filled band with the same alpha/legend semantics as Seaborn
 - [ ] Violin bodies (KDE silhouette plus inner quartiles) and jittered/swarmed categorical positions
 - [ ] Point estimates with error bars (`pointplot`, `barplot`)

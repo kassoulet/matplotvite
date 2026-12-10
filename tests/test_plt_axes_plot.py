@@ -377,6 +377,102 @@ def test_plot_implicit_x_uses_indices():
     assert ax.get_ylim() == pytest.approx((2.9, 5.1))
 
 
+def test_hue_splits_lines_points_and_bars_by_group():
+    values = np.array(["a", "b", "a", "b"])
+    fig, ax = plt.subplots()
+    lines = ax.plot([0, 1, 2, 3], [1, 2, 3, 4], hue=values)
+    assert [line["label"] for line in ax.lines] == ["a", "b"]
+    assert ax.lines[0]["color"] != ax.lines[1]["color"]
+    assert len(lines) == 2
+
+    fig, ax = plt.subplots()
+    groups = ax.scatter([0, 1, 2, 3], [1, 2, 3, 4], hue=values)
+    assert len(ax.scatter_pts) == 2 and len(groups) == 2
+    assert [group["label"] for group in ax.scatter_pts] == ["a", "b"]
+    assert [len(group["x"]) for group in ax.scatter_pts] == [2, 2]
+
+    fig, ax = plt.subplots()
+    bars = ax.bar([0, 1, 2, 3], [1, 2, 3, 4], hue=values)
+    assert len(ax.bars) == 2 and len(bars) == 2
+    assert [bar["label"] for bar in ax.bars] == ["a", "b"]
+    assert [len(bar["height"]) for bar in ax.bars] == [2, 2]
+    # The bars stay where they were: hue does not move them side by side.
+    assert np.allclose(ax.bars[0]["left"], [0.0 - 0.4, 2.0 - 0.4])
+
+
+def _cycle_colours(count):
+    """The first `count` colours of the default axes cycle."""
+    return [colour.lower() for colour in
+            plt.rcParams["axes.prop_cycle"].by_key()["color"][:count]]
+
+
+def _text_count(svg, label):
+    """How many SVG text elements hold exactly `label`."""
+    return len(re.findall(r"<text[^>]*>\s*" + re.escape(label) + r"\s*</text>", svg))
+
+
+def test_plot_hue_draws_one_legend_entry_per_group_in_cycle_order(tmp_path):
+    groups = np.array(["alpha", "beta", "alpha", "beta"])
+    fig, ax = plt.subplots()
+    ax.plot([0, 1, 2, 3], [1, 2, 3, 4], hue=groups)
+    # The groups take the first cycle colours in the order they appear.
+    assert [line["color"] for line in ax.lines] == _cycle_colours(2)
+    out = tmp_path / "plot_hue.svg"
+    fig.savefig(out)
+    svg = out.read_text(encoding="utf-8")
+    assert _text_count(svg, "alpha") == 1
+    assert _text_count(svg, "beta") == 1
+
+
+def test_scatter_hue_draws_one_legend_entry_per_group_in_cycle_order(tmp_path):
+    groups = np.array(["alpha", "beta", "alpha", "beta"])
+    fig, ax = plt.subplots()
+    ax.scatter([0, 1, 2, 3], [1, 2, 3, 4], hue=groups)
+    assert [group["colors"][0] for group in ax.scatter_pts] == _cycle_colours(2)
+    out = tmp_path / "scatter_hue.svg"
+    fig.savefig(out)
+    svg = out.read_text(encoding="utf-8")
+    assert _text_count(svg, "alpha") == 1
+    assert _text_count(svg, "beta") == 1
+
+
+def test_bar_hue_draws_one_legend_entry_per_group_in_cycle_order(tmp_path):
+    groups = np.array(["alpha", "beta", "alpha", "beta"])
+    fig, ax = plt.subplots()
+    ax.bar([0, 1, 2, 3], [1, 2, 3, 4], hue=groups)
+    assert [bar["colors"][0] for bar in ax.bars] == _cycle_colours(2)
+    out = tmp_path / "bar_hue.svg"
+    fig.savefig(out)
+    svg = out.read_text(encoding="utf-8")
+    assert _text_count(svg, "alpha") == 1
+    assert _text_count(svg, "beta") == 1
+
+
+def test_hue_names_the_variable_in_the_legend_title(tmp_path):
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame({"x": [0, 1, 2, 3], "y": [1, 2, 3, 4],
+                          "g": ["a", "b", "a", "b"]})
+    fig, ax = plt.subplots()
+    ax.plot("x", "y", data=frame, hue="g")
+    assert ax.legend_title == "g"
+    out = tmp_path / "hue_title.svg"
+    fig.savefig(out)
+    svg = out.read_text(encoding="utf-8")
+    assert "g" in svg and "a" in svg and "b" in svg
+
+
+def test_hue_rejects_a_short_column():
+    fig, ax = plt.subplots()
+    with pytest.raises(ValueError, match="one value per"):
+        ax.plot([0, 1], [0, 1], hue=["a"])
+    fig, ax = plt.subplots()
+    with pytest.raises(ValueError, match="one value per"):
+        ax.bar([0, 1], [1, 2], hue=["a"])
+    fig, ax = plt.subplots()
+    with pytest.raises(ValueError, match="one value per"):
+        ax.scatter([0, 1], [0, 1], hue=["a"])
+
+
 def test_plot_multiple_data_sets_and_line_handles():
     plt.figure()
     lines = plt.plot([0, 1], [1, 0], [0, 1], [0, 1], "r--")
