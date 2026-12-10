@@ -59,7 +59,13 @@ Before 1.0, a minor release may contain a breaking change; see
   value per point. Each group becomes its own line, marker set or bar group in
   the next colour of the axes cycle, with one legend entry per group; a column
   name also titles the legend. Bars keep their positions rather than moving
-  side by side, and `style=` grouping is still to do.
+  side by side.
+- `plot`, `scatter` and `bar` also take `style=`, the same way. Each style
+  group gets the next dash pattern in `plot`, the next marker shape in
+  `scatter` and the next alpha level in `bar`, which has no dash or marker to
+  vary. With both keywords each entry is one pair of values, named
+  `"hue value, style value"`, in one legend. Legend swatches keep the dash
+  pattern and the marker shape, so the groups stay apart there too.
 
 - The marginal axes of a `jointplot` read the joint's tick positions on every
   draw, so `set_xlim`, `set_ylim` or `set_xticks` on the joint keeps their
