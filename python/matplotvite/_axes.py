@@ -1345,6 +1345,9 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def get_xticks(self, minor: Any = False) -> Any:
         if self._xticks is not None:
             return np.asarray(self._xticks)
+        borrowed, _ = self._linked_ticks("x")
+        if borrowed is not None:
+            return np.asarray(borrowed)
         ticks = self._locator_ticks("x")
         if ticks is not None:
             return np.asarray(ticks)
@@ -1353,10 +1356,29 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def get_yticks(self, minor: Any = False) -> Any:
         if self._yticks is not None:
             return np.asarray(self._yticks)
+        borrowed, _ = self._linked_ticks("y")
+        if borrowed is not None:
+            return np.asarray(borrowed)
         ticks = self._locator_ticks("y")
         if ticks is not None:
             return np.asarray(ticks)
         return np.asarray(self._drawn_ticks("y"))
+
+    def _linked_ticks(self, axis: Any) -> Any:
+        """Tick positions borrowed from a linked axes, or `(None, None)`.
+
+        `JointGrid` links each marginal to the joint axes, so the marginal
+        reads the joint's ticks on every draw instead of holding a copy that
+        goes stale when the limits change.
+        """
+        source = getattr(self, f"_{axis}tick_source", None)
+        if source is None:
+            return None, None
+        (x0, x1), (y0, y1) = source._limits()
+        xticks, xlabels, yticks, ylabels = source._panel_ticks(x0, x1, y0, y1)
+        if axis == "x":
+            return ([float(v) for v in xticks], xlabels) if xticks is not None else (None, None)
+        return ([float(v) for v in yticks], ylabels) if yticks is not None else (None, None)
 
     def set_xticklabels(self, labels: Any, **kwargs: Any) -> Any:
         self._xticklabels = [str(v) for v in np.asarray(labels).ravel()]
@@ -1803,10 +1825,19 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def _panel_ticks(self, x0: Any, x1: Any, y0: Any, y1: Any) -> Any:
         """Resolve explicit, locator, date, category and scale-specific ticks."""
         xticks, xticklabels = self._xticks, self._xticklabels
+        yticks, yticklabels = self._yticks, self._yticklabels
+        if xticks is None:
+            xticks, linked = self._linked_ticks("x")
+            if xticklabels is None:
+                xticklabels = linked
+        if yticks is None:
+            yticks, linked = self._linked_ticks("y")
+            if yticklabels is None:
+                yticklabels = linked
         if xticks is None:
             xticks = self._locator_ticks("x")
-        yticks = self._yticks if self._yticks is not None else self._locator_ticks("y")
-        yticklabels = self._yticklabels
+        if yticks is None:
+            yticks = self._locator_ticks("y")
         # A user-set major formatter decides the tick text, before the date and
         # category defaults fill it in.
         if xticklabels is None:

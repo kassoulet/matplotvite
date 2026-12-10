@@ -1,0 +1,310 @@
+"""Joint plots: a main axes with top and right marginal axes."""
+from typing import Any, Optional
+
+import numpy as np
+
+from ._helpers import _as_f64
+from ._plot_helpers import _kde
+
+# Kinds this module draws today. `reg` and `hex` are roadmap items.
+_KINDS = ("scatter", "hist")
+_MARGINAL_KINDS = ("hist", "kde")
+# Gap between the reserved legend room and the figure edge, in figure fraction.
+_ROOM_GAP = 0.03
+
+
+def _column(values: Any, data: Any, numeric: bool = True) -> Optional[np.ndarray]:
+    """Resolve one data column, or None when no data was given.
+
+    `numeric=False` keeps the values as given, for text labels such as `hue`.
+    """
+    if values is None:
+        return None
+    if isinstance(values, str):
+        if data is None:
+            raise ValueError(
+                f"cannot resolve the column {values!r} without data")
+        values = data[values]
+    return _as_f64(values) if numeric else np.asarray(values).ravel()
+
+
+def _span(name: Any, value: Any) -> Optional[Any]:
+    """A `(low, high)` limit pair, sorted as `set_xlim` would store it."""
+    if value is None:
+        return None
+    values = _as_f64(value)
+    if values.size != 2:
+        raise ValueError(f"{name} needs two values, got {value!r}")
+    lo, hi = sorted(float(v) for v in values)
+    return (lo, hi)
+
+
+def _hue_key(value: Any) -> Any:
+    """Hashable group key for one hue value; None marks a missing value."""
+    if value is None:
+        return None
+    if isinstance(value, (float, np.floating)) and not np.isfinite(value):
+        return None
+    return value
+
+
+def _group_name(value: Any) -> str:
+    """Legend label for one hue value: `3` for 3.0, the text itself for text."""
+    if isinstance(value, (float, np.floating)):
+        return f"{float(value):g}"
+    return str(value)
+
+
+def _hue_groups(hue: Any) -> Any:
+    """`(key, mask)` pairs, one per distinct hue value, in order of appearance.
+
+    Points whose hue is missing get no group: they are left out of the split.
+    """
+    masks: Any = {}
+    order: Any = []
+    for index, value in enumerate(hue):
+        key = _hue_key(value)
+        if key is None:
+            continue
+        if key not in masks:
+            masks[key] = np.zeros(hue.size, dtype=bool)
+            order.append(key)
+        masks[key][index] = True
+    return [(key, masks[key]) for key in order]
+
+
+def _check_kind(kind: Any, allowed: Any = _KINDS) -> Any:
+    if kind not in allowed:
+        raise ValueError(
+            f"{kind!r} is not a valid value for kind. Supported values are "
+            + ", ".join(repr(name) for name in allowed))
+
+
+def _marginal_kde(ax: Any, values: Any, vertical: Any, **kwargs: Any) -> None:
+    """Density curve of `values` along the marginal's data axis."""
+    points, density = _kde(values, points=kwargs.pop("points", 200),
+                           bw_method=kwargs.pop("bw_method", None))
+    x, y = (density, points) if vertical else (points, density)
+    ax.plot(x, y, **kwargs)
+    # The curve rises from a zero baseline, like the histogram bars.
+    if vertical:
+        ax.set_xlim(0, None)
+    else:
+        ax.set_ylim(0, None)
+
+
+class JointGrid:
+    """A main axes plus top and right marginals that share its limits.
+
+    The joint axes sits on the lower left, its x marginal above it and its y
+    marginal to the right. `sharex`/`sharey` join the marginals to the joint
+    axes, so every panel shows the same data limits, and an explicit
+    `set_xlim`/`set_ylim` on any panel moves all of them.
+
+    The marginals draw histogram bars (`kind="hist"`) or density curves built
+    from `_kde` (`kind="kde"`). They take their tick positions from the joint
+    axes, so their grid lines up with it. The marginals read those ticks on
+    every draw, so changing the joint's limits or ticks keeps the grid lined
+    up (`set_tick_grid()` is no longer needed for that).
+
+    A fixed aspect on the joint axes (for example `set_aspect("equal")`)
+    shrinks its drawing box around the centre of its rectangle, so the box no
+    longer spans the full marginal range. Every panel still draws.
+
+    A `hue` column splits the points by group: each group takes the next
+    colour of the axes cycle and gets one legend entry in the room.
+
+    The empty cell above the right marginal is the room reserved for a
+    figure-level legend, `ax_legend`. It draws no frame or ticks, so a legend
+    drawn into it stays clear of the data panels: add a labelled artist to it
+    and call `ax_legend.legend()`. The room is as wide as the figure allows and
+    as tall as the top marginal, so keep the legend compact.
+    """
+
+    def __init__(self, x: Any = None, y: Any = None, data: Any = None, *,
+                 fig: Any = None, height: Any = 6.0, ratio: Any = 4.0,
+                 space: Any = 0.2, xlim: Any = None, ylim: Any = None,
+                 marginal_ticks: Any = False, hue: Any = None) -> None:
+        self.x = _column(x, data)
+        self.y = _column(y, data)
+        self.hue = _column(hue, data, numeric=False)
+        if self.x is not None and self.y is not None:
+            if self.x.size != self.y.size:
+                raise ValueError("x and y must have the same length")
+            if self.hue is not None and self.hue.size != self.x.size:
+                raise ValueError("hue must have one value per point")
+            # Paired points only: a missing value in either column drops the
+            # whole point, as jointplot's default `dropna=True` does.
+            keep = np.isfinite(self.x) & np.isfinite(self.y)
+            self.x, self.y = self.x[keep], self.y[keep]
+            if self.hue is not None:
+                self.hue = self.hue[keep]
+        ratio, space, height = float(ratio), float(space), float(height)
+        # The joint's share sizes the figure, so it needs the guard before the
+        # division; `space` and `height` are checked by GridSpec and Figure.
+        if not (np.isfinite(ratio) and ratio > 0.0):
+            raise ValueError(f"ratio must be positive and finite, got {ratio!r}")
+        if fig is None:
+            from ._pyplot import figure
+            fig = figure(figsize=(height * (1.0 + space / ratio), height))
+        self.figure = fig
+        # One grid cell per panel: the joint keeps `ratio` times the marginal
+        # thickness and `space` is the gap between them.
+        gs = fig.add_gridspec(2, 2, left=0.16, right=0.94, bottom=0.16, top=0.92,
+                              width_ratios=(ratio, 1.0),
+                              height_ratios=(1.0, ratio),
+                              wspace=space, hspace=space)
+        self.ax_marg_x = fig.add_subplot(gs[0, 0])
+        self.ax_joint = fig.add_subplot(gs[1, 0])
+        self.ax_marg_y = fig.add_subplot(gs[1, 1])
+        # The cell above the right marginal takes no data: keep it as the
+        # reserved room for a figure-level legend. The right marginal's tick
+        # labels are hidden, so the room can reach into that margin: the wider
+        # room fits a group name that the cell on its own would have to wrap.
+        self.ax_legend = fig.add_subplot(gs[0, 1])
+        self.ax_legend.set_axis_off()
+        room = np.asarray(self.ax_legend.get_position().bounds, dtype=float)
+        room = (room[0], room[1], max(0.0, 1.0 - _ROOM_GAP - room[0]), room[3])
+        self.ax_legend.set_position(room)
+        fig.sca(self.ax_joint)
+        # The renderer reserves a fixed band for tick labels inside each panel,
+        # which leaves a thin marginal almost no plotting area. Place every axes
+        # box on its cell instead: the label bands then fall into the margins
+        # and gaps, and the joint shares its exact x/y span with the marginals.
+        for ax in (self.ax_joint, self.ax_marg_x, self.ax_marg_y):
+            ax.set_position(ax.get_position().bounds)
+        self.ax_marg_x.sharex(self.ax_joint)
+        self.ax_marg_y.sharey(self.ax_joint)
+        self._layer_marginals(marginal_ticks)
+        if isinstance(x, str) or isinstance(y, str):
+            self.set_axis_labels(x if isinstance(x, str) else "",
+                                 y if isinstance(y, str) else "")
+        self._xlim = _span("xlim", xlim)
+        self._ylim = _span("ylim", ylim)
+        self._apply_limits()
+
+    def _layer_marginals(self, ticks: Any) -> None:
+        """Hide the labels a marginal would repeat from the joint axes."""
+        self.ax_marg_x.hide_xticklabels = not ticks
+        self.ax_marg_x.hide_yticklabels = True
+        self.ax_marg_y.hide_xticklabels = True
+        self.ax_marg_y.hide_yticklabels = not ticks
+        self.set_tick_grid()
+
+    def _apply_limits(self) -> None:
+        if self._xlim is not None:
+            self.ax_joint.set_xlim(*self._xlim)
+        if self._ylim is not None:
+            self.ax_joint.set_ylim(*self._ylim)
+
+    def plot_joint(self, kind: Any = "scatter", **kwargs: Any) -> Any:
+        """Draw the joint axes: `kind='scatter'` or `kind='hist'`.
+
+        With a `hue` column, the points are split by its values: each group
+        takes the next colour of the axes cycle and gets one legend entry in
+        the reserved room. A point whose hue is missing is left out of the
+        split. `kind='hist'` bins every point together and takes no hue.
+        """
+        _check_kind(kind)
+        if self.x is None or self.y is None:
+            raise ValueError("plot_joint needs both x and y data")
+        if self.hue is None:
+            if kind == "scatter":
+                self.ax_joint.scatter(self.x, self.y, **kwargs)
+            else:
+                self.ax_joint.hist2d(self.x, self.y, **kwargs)
+        else:
+            if kind != "scatter":
+                raise ValueError("hue works with kind='scatter' only")
+            self._plot_hue_groups(kwargs)
+        self._apply_limits()
+        return self.ax_joint
+
+    def _plot_hue_groups(self, kwargs: Any) -> None:
+        """Draw one scatter per hue group and label each in the reserved room."""
+        groups = _hue_groups(self.hue)
+        if not groups:
+            raise ValueError("hue has no value to group by")
+        # An explicit colour would give every group the same mark, so it is
+        # not applied; the cycle colour is what tells the groups apart. The
+        # group name is the label, not whatever the caller passed.
+        kwargs.pop("c", None)
+        kwargs.pop("label", None)
+        marker = str(kwargs.get("marker", "o"))
+        entries = []
+        for key, mask in groups:
+            colour = self.ax_joint._next_color(patch=True)
+            entries.append((_group_name(key), colour))
+            self.ax_joint.scatter(self.x[mask], self.y[mask], c=colour,
+                                  label=_group_name(key), **kwargs)
+        for name, colour in entries:
+            self.ax_legend.plot([], [], linestyle="none", marker=marker,
+                                color=colour, label=name)
+        self.ax_legend.legend(loc="upper left")
+        return None
+
+    def plot_marginals(self, kind: Any = "hist", **kwargs: Any) -> Any:
+        """Draw the marginal axes: `kind='hist'` bars or `kind='kde'` curves.
+
+        `points` and `bw_method` tune the KDE; the rest goes to the plot call.
+        """
+        _check_kind(kind, _MARGINAL_KINDS)
+        if kind == "hist":
+            if self.x is not None:
+                self.ax_marg_x.hist(self.x, **kwargs)
+            if self.y is not None:
+                self.ax_marg_y.hist(self.y, orientation="horizontal", **kwargs)
+        else:
+            if self.x is not None:
+                _marginal_kde(self.ax_marg_x, self.x, False, **kwargs)
+            if self.y is not None:
+                _marginal_kde(self.ax_marg_y, self.y, True, **kwargs)
+        return self.ax_marg_x, self.ax_marg_y
+
+    def set_tick_grid(self) -> "JointGrid":
+        """Link the marginal ticks to the joint's, so the grid lines line up.
+
+        The marginals read the joint's ticks on every draw, so a later
+        `set_xlim`, `set_ylim` or `set_xticks` on the joint keeps them lined up
+        without another call. This method only re-links them and is safe to
+        call at any time.
+        """
+        self.ax_marg_x._xtick_source = self.ax_joint
+        self.ax_marg_y._ytick_source = self.ax_joint
+        return self
+
+    def set_axis_labels(self, xlabel: Any = "", ylabel: Any = "") -> "JointGrid":
+        """Label the joint axes; the marginals borrow their data axis."""
+        self.ax_joint.set_xlabel(xlabel)
+        self.ax_joint.set_ylabel(ylabel)
+        return self
+
+    def savefig(self, *args: Any, **kwargs: Any) -> Any:
+        """Write the joint figure, as `Figure.savefig`."""
+        return self.figure.savefig(*args, **kwargs)
+
+
+def jointplot(x: Any, y: Any, data: Any = None, kind: Any = "scatter", *,
+              marginal_kind: Any = "hist", height: Any = 6.0, ratio: Any = 4.0,
+              space: Any = 0.2, xlim: Any = None, ylim: Any = None,
+              marginal_ticks: Any = False, hue: Any = None, joint_kws: Any = None,
+              marginal_kws: Any = None, **kwargs: Any) -> JointGrid:
+    """Draw a joint plot: a main axes plus top and right marginals.
+
+    `kind='scatter'` draws points; `kind='hist'` bins both columns into a 2-D
+    histogram. `marginal_kind='hist'` draws marginal histograms and
+    `marginal_kind='kde'` density curves. Column names given as strings are
+    read from `data` and used as axis labels.
+
+    `hue` splits the points by one more column: each group takes the next
+    colour of the axes cycle and gets one legend entry in the reserved room.
+    The marginals still show every point, pooled.
+    """
+    _check_kind(kind)
+    _check_kind(marginal_kind, _MARGINAL_KINDS)
+    grid = JointGrid(x, y, data, height=height, ratio=ratio, space=space,
+                     xlim=xlim, ylim=ylim, marginal_ticks=marginal_ticks,
+                     hue=hue, **kwargs)
+    grid.plot_joint(kind, **dict(joint_kws or {}))
+    grid.plot_marginals(marginal_kind, **dict(marginal_kws or {}))
+    return grid

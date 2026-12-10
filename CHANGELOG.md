@@ -9,7 +9,24 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ## [Unreleased]
 
+### Added
+
+- `jointplot` and `JointGrid` draw a main axes with a top and a right
+  marginal axes that share its limits, with the `scatter` and `hist` kinds and
+  marginal histogram bars or KDE curves (`marginal_kind="kde"`, built from the
+  existing `_kde` helper). The marginals take their tick positions from the
+  joint, so their grid lines up with it. The empty cell above the right
+  marginal is the room reserved for a figure-level legend, `ax_legend`.
+  `hue=` splits the points by one more column: each group takes the next
+  colour of the axes cycle and gets one legend entry in that room. The `kde`,
+  `reg` and `hex` joint kinds are not supported yet and raise `ValueError`.
+
 ### Changed
+
+- The marginal axes of a `jointplot` read the joint's tick positions on every
+  draw, so `set_xlim`, `set_ylim` or `set_xticks` on the joint keeps their
+  ticks and grid lines lined up. `set_tick_grid()` is no longer needed after a
+  limit change; it stays as a safe call that re-links the marginals.
 
 - The project site no longer has a separate KARIOS page. The KARIOS report
   figures are now gallery examples in a "Complex app" category, showing the
@@ -26,6 +43,18 @@ Before 1.0, a minor release may contain a breaking change; see
   overflow when parsing untrusted input).
 - Updated `pin-project-lite` to 0.2.19, the first release that fixes the
   unsound drop guarantee and is not yanked.
+
+### Fixed
+
+- Axes placed with `add_axes` or `set_position` keep room for their axis
+  descriptions, so an x or y label no longer overlaps the tick labels.
+- Axes placed with `add_axes` keep their exact rectangle with a fixed aspect:
+  the aspect shrinks the box around the rectangle's centre instead of
+  falling back to the roomier panel margins.
+- A legend box now stays inside its axes rectangle. A label wider than the
+  panel wraps onto more lines, the line spacing tightens, and the text steps
+  down a point at a time until the whole legend fits. Before, the box kept its
+  full width, so a wide label ran past the figure edge and its text was cut.
 
 ## [0.7.0] - 2026-11-27
 

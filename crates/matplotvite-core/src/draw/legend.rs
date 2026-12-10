@@ -223,6 +223,166 @@ where
     Ok(())
 }
 
+/// Break `label` into lines no wider than `max_w`. Break between words when
+/// the text allows it and cut a single word that is too long. Keep at most
+/// `max_lines` lines and mark a cut with "..." so lost text stays visible.
+fn wrap_label(label: &str, max_w: f64, fs: f64, max_lines: usize) -> (Vec<String>, bool) {
+    // Allow a few pixels past the text column: the box keeps 8 px of right
+    // padding, so a label that only just overflows stays on one line instead
+    // of being cut in the middle of a word.
+    const SLACK: f64 = 4.0;
+    let fits = |s: &str| max_w > 0.0 && crate::fonts::text_width(s, fs) <= max_w + SLACK;
+    if label.is_empty() || max_w <= 0.0 || fits(label) {
+        return (vec![label.to_string()], false);
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in label.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_string()
+        } else {
+            format!("{current} {word}")
+        };
+        if fits(&candidate) {
+            current = candidate;
+            continue;
+        }
+        if !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+        }
+        if fits(word) {
+            current = word.to_string();
+            continue;
+        }
+        for ch in word.chars() {
+            current.push(ch);
+            if !fits(&current) && current.chars().count() > 1 {
+                let tail = current.pop().unwrap_or_default();
+                lines.push(std::mem::take(&mut current));
+                current.push(tail);
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    let limit = max_lines.max(1);
+    let mut cut = false;
+    if lines.len() > limit {
+        cut = true;
+        lines.truncate(limit);
+        if let Some(last) = lines.last_mut() {
+            let mut trimmed = last.clone();
+            while !trimmed.is_empty() && !fits(&format!("{trimmed}...")) {
+                trimmed.pop();
+            }
+            if !trimmed.is_empty() {
+                *last = format!("{trimmed}...");
+            }
+        }
+    }
+    (lines, cut)
+}
+
+/// Geometry of the legend box at one font size.
+struct LegendBox {
+    fs: f64,
+    title_fs: f64,
+    labels: Vec<Vec<String>>,
+    col_w: f64,
+    row_h: f64,
+    row_heights: Vec<f64>,
+    title_lines: Vec<String>,
+    title_line_h: f64,
+    title_h: f64,
+    box_w: f64,
+    box_h: f64,
+    cut: bool,
+}
+
+/// Height of each legend row, wide enough for the tallest label in it.
+fn row_heights_for(labels: &[Vec<String>], rows: usize, row_h: f64) -> Vec<f64> {
+    let mut heights = vec![row_h; rows.max(1)];
+    for (i, lines) in labels.iter().enumerate() {
+        let row = i % heights.len();
+        heights[row] = heights[row].max(lines.len() as f64 * row_h);
+    }
+    heights
+}
+
+/// Lay the legend out at `fs`, with the box kept inside `rect` (width, height).
+/// `row_scale` sets the line spacing as a multiple of the font size.
+fn legend_box(
+    entries: &[LegendEntry],
+    opts: &Legend,
+    rect: (f64, f64),
+    fs: f64,
+    row_scale: f64,
+) -> LegendBox {
+    let (rect_w, rect_h) = rect;
+    let ratio = opts.title_fontsize.max(6.0) / opts.fontsize.max(6.0);
+    let title_fs = (fs * ratio).max(6.0);
+    let cols = opts.ncol.max(1);
+    let rows = entries.len().div_ceil(cols).max(1);
+    let row_h = fs * row_scale;
+    // Size the box to the widest label, then shrink it to the axes rectangle:
+    // a box wider than its panel cannot be placed inside it.
+    let label_w = entries
+        .iter()
+        .map(|e| crate::fonts::text_width(&e.label, fs))
+        .fold(0.0, f64::max);
+    let box_w = ((label_w + 36.0) * cols as f64 + 8.0).min(rect_w);
+    let col_w = ((box_w - 8.0) / cols as f64).max(1.0);
+    let text_w = (col_w - 36.0).max(0.0);
+    let (title_lines, mut cut) = if opts.title.is_empty() {
+        (Vec::new(), false)
+    } else {
+        wrap_label(&opts.title, (box_w - 8.0).max(0.0), title_fs, 2)
+    };
+    let title_line_h = title_fs * 1.5;
+    let title_h = title_lines.len() as f64 * title_line_h;
+    // Wrap each label into the width it has. A label only loses text when the
+    // rectangle is too short for the lines it needs at this spacing.
+    let wrap = |cap: usize| -> (Vec<Vec<String>>, bool) {
+        let mut collected: Vec<Vec<String>> = Vec::with_capacity(entries.len());
+        let mut lost = false;
+        for entry in entries {
+            let (lines, cropped) = wrap_label(&entry.label, text_w, fs, cap);
+            lost = lost || cropped;
+            collected.push(lines);
+        }
+        (collected, lost)
+    };
+    let (first, width_cut) = wrap(usize::MAX);
+    cut = cut || width_cut;
+    let mut labels = first;
+    let mut row_heights = row_heights_for(&labels, rows, row_h);
+    let heights = |heights: &[f64]| title_h + heights.iter().sum::<f64>() + 8.0;
+    if heights(&row_heights) > rect_h {
+        let room = (rect_h - title_h - 8.0).max(row_h);
+        let cap = ((room / (rows as f64 * row_h)).floor() as usize).max(1);
+        let (tight, lost) = wrap(cap);
+        labels = tight;
+        cut = cut || lost;
+        row_heights = row_heights_for(&labels, rows, row_h);
+    }
+    let box_h = heights(&row_heights).min(rect_h);
+    LegendBox {
+        fs,
+        title_fs,
+        labels,
+        col_w,
+        row_h,
+        row_heights,
+        title_lines,
+        title_line_h,
+        title_h,
+        box_w,
+        box_h,
+        cut,
+    }
+}
+
 /// Draw the legend myself so placement, columns, title and frame options all
 /// work; plotters' built-in legend only supports a single column.
 fn draw_legend<DB: DrawingBackend>(
@@ -240,23 +400,42 @@ where
     if entries.is_empty() {
         return Ok(());
     }
+    let (rect_w, rect_h) = ((rect.2 - rect.0) as f64, (rect.3 - rect.1) as f64);
     let fs = text_px(opts.fontsize.max(6.0), dpi);
-    let title_fs = text_px(opts.title_fontsize.max(6.0), dpi);
-    let cols = opts.ncol.max(1);
-    let rows = entries.len().div_ceil(cols);
-    let col_w = entries
-        .iter()
-        .map(|e| crate::fonts::text_width(&e.label, fs))
-        .fold(0.0, f64::max)
-        + 36.0;
-    let row_h = fs * 1.6;
-    let title_h = if opts.title.is_empty() {
-        0.0
-    } else {
-        title_fs * 1.5
-    };
-    let box_w = col_w * cols as f64 + 8.0;
-    let box_h = rows as f64 * row_h + title_h + 8.0;
+    let mut laid = legend_box(entries, opts, (rect_w, rect_h), fs, 1.6);
+    if laid.cut {
+        // Tighter line spacing keeps a label whole before it has to be cut.
+        laid = legend_box(entries, opts, (rect_w, rect_h), fs, 1.35);
+    }
+    if laid.cut {
+        // Last resort: step the text down a point at a time so the labels fit
+        // whole. A smaller legend still reads better than a cut one.
+        let max_pt = opts.fontsize.max(6.0).round() as u32;
+        for pt in (6..max_pt).rev() {
+            let candidate =
+                legend_box(entries, opts, (rect_w, rect_h), text_px(pt as f64, dpi), 1.35);
+            let fits = !candidate.cut;
+            laid = candidate;
+            if fits {
+                break;
+            }
+        }
+    }
+    let LegendBox {
+        fs,
+        title_fs,
+        labels,
+        col_w,
+        row_h,
+        row_heights,
+        title_lines,
+        title_line_h,
+        title_h,
+        box_w,
+        box_h,
+        ..
+    } = laid;
+    let rows = row_heights.len().max(1);
     let loc = opts.loc.as_str();
     let (x, y) = if let Some((ax, ay)) = opts.anchor {
         anchored_legend_pos(ax, ay, loc, box_w, box_h, rect)
@@ -275,21 +454,25 @@ where
             legend_corner_radius(fs),
         )?;
     }
-    if !opts.title.is_empty() {
-        let style = (opts.family.as_str(), title_fs.round() as u32)
-            .into_font()
-            .color(&text);
+    let title_style = (opts.family.as_str(), title_fs.round() as u32)
+        .into_font()
+        .color(&text);
+    for (i, line) in title_lines.iter().enumerate() {
         area.draw(&Text::new(
-            opts.title.clone(),
-            ((x + box_w / 2.0) as i32, (y + title_h / 2.0) as i32),
-            style.pos(Pos::new(HPos::Center, VPos::Center)),
+            line.clone(),
+            (
+                (x + box_w / 2.0) as i32,
+                (y + title_line_h * (i as f64 + 0.5)) as i32,
+            ),
+            title_style.clone().pos(Pos::new(HPos::Center, VPos::Center)),
         ))?;
     }
     for (i, entry) in entries.iter().enumerate() {
-        let col = i / rows.max(1);
-        let row = i % rows.max(1);
+        let col = i / rows;
+        let row = i % rows;
         let cx = x + 6.0 + col as f64 * col_w;
-        let cy = y + title_h + 4.0 + row as f64 * row_h + row_h / 2.0;
+        let top = y + title_h + 4.0 + row_heights[..row].iter().sum::<f64>();
+        let cy = top + row_h / 2.0;
         match &entry.swatch {
             LegendSwatch::Line(c, w) => area.draw(&PathElement::new(
                 vec![(cx as i32, cy as i32), ((cx + 20.0) as i32, cy as i32)],
@@ -335,11 +518,16 @@ where
         let style = (opts.family.as_str(), fs.round() as u32)
             .into_font()
             .color(&text);
-        area.draw(&Text::new(
-            entry.label.clone(),
-            ((cx + 28.0) as i32, cy as i32),
-            style.pos(Pos::new(HPos::Left, VPos::Center)),
-        ))?;
+        for (k, line) in labels[i].iter().enumerate() {
+            area.draw(&Text::new(
+                line.clone(),
+                (
+                    (cx + 28.0) as i32,
+                    (top + row_h * (k as f64 + 0.5)) as i32,
+                ),
+                style.clone().pos(Pos::new(HPos::Left, VPos::Center)),
+            ))?;
+        }
     }
     Ok(())
 }
@@ -389,6 +577,23 @@ where
             entry.label = label.clone();
         }
     }
+    // A plotters legend keeps the full width of its labels and cannot wrap, so
+    // a wide label runs past the panel edge. Use the manual renderer whenever
+    // the natural box would not fit the axes rectangle it must stay in.
+    let legend_fs = text_px(p.legend.fontsize.max(6.0), dpi);
+    let widest = entries
+        .iter()
+        .map(|e| crate::fonts::text_width(&e.label, legend_fs))
+        .fold(0.0, f64::max);
+    let natural_w = (widest + 36.0) * p.legend.ncol.max(1) as f64 + 8.0;
+    let area_rect = {
+        let base = area.get_base_pixel();
+        let pa = chart.plotting_area();
+        let tl = pa.map_coordinate(&(x0, y1));
+        let br = pa.map_coordinate(&(x1, y0));
+        (tl.0 - base.0, tl.1 - base.1, br.0 - base.0, br.1 - base.1)
+    };
+    let custom_legend = custom_legend || natural_w > (area_rect.2 - area_rect.0) as f64;
     let legend_obstacles = if custom_legend && p.legend.loc == "best" {
         let pa = chart.plotting_area();
         let base = area.get_base_pixel();
@@ -499,13 +704,9 @@ where
         LegendObstacles::default()
     };
     if p.legend.show && custom_legend {
-        let base = area.get_base_pixel();
-        let pa = chart.plotting_area();
-        let tl = pa.map_coordinate(&(x0, y1));
-        let br = pa.map_coordinate(&(x1, y0));
         draw_legend(
             area,
-            (tl.0 - base.0, tl.1 - base.1, br.0 - base.0, br.1 - base.1),
+            area_rect,
             entries,
             &p.legend,
             &legend_obstacles,

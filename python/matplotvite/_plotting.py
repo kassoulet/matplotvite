@@ -168,6 +168,9 @@ _late_bind(_plot_helpers, "ContourSet", _images.ContourSet)
 from . import _figure
 
 
+from . import _joint
+
+
 from . import _pyplot
 _late_bind(_axes, "_ScalarFormatter", _pyplot._ScalarFormatter)
 
@@ -226,6 +229,7 @@ _MODULES = (
     _plot_helpers,
     _images,
     _figure,
+    _joint,
     _pyplot,
     _config,
     _cm,
@@ -543,6 +547,11 @@ from ._figure import (
     _SubFigure,
     _figures,
     _subfigure_array,
+)
+
+from ._joint import (
+    JointGrid,
+    jointplot,
 )
 
 from ._pyplot import (

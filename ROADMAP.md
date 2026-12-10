@@ -253,8 +253,8 @@
 > examples want each capability (`python tools/harvest_seaborn.py` re-ranks them).
 
 ### Joint & marginal axes (6 examples)
-- [ ] `jointplot` / `JointGrid` layout — a main axes plus top/right marginal axes sharing the limits, with axes-level `kind=` presets (scatter, hist, kde, reg, hex)
-- [ ] Marginal histograms and KDE curves, including the shared tick grid and the space reserved for a figure-level legend
+- [ ] `jointplot` / `JointGrid` layout — a main axes plus top/right marginal axes sharing the limits, with axes-level `kind=` presets (scatter, hist, kde, reg, hex). The layout and the `scatter`/`hist` kinds are in place; `kde`, `reg` and `hex` are still to do
+- [x] Marginal histograms and KDE curves, including the shared tick grid and the space reserved for a figure-level legend — histogram bars, `_kde`-based curves, the shared tick grid and the empty `ax_legend` cell above the right marginal; `hue=` colours the joint points by group and fills that cell with one entry per group
 
 ### Multi-axes grids (6 examples)
 - [ ] `FacetGrid` / `PairGrid` over `subplots` — row/col variables, shared or independent axes, per-facet titles and figure-level legend
