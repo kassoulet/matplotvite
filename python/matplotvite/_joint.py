@@ -3,7 +3,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from ._helpers import _as_f64
+from ._helpers import _as_f64, _norm_color, get_cmap
 from ._plot_helpers import _kde
 
 # Kinds this module draws today. `reg` and `hex` are roadmap items.
@@ -73,6 +73,18 @@ def _hue_groups(hue: Any) -> Any:
     return [(key, masks[key]) for key in order]
 
 
+def _palette_colours(palette: Any, count: int) -> Any:
+    """`count` colours spread evenly across a named colormap, as hex."""
+    cmap = get_cmap(palette)
+    rows = np.atleast_2d(np.asarray(cmap(np.linspace(0.0, 1.0, count))))
+    colours = []
+    for row in rows:
+        colour = _norm_color(tuple(float(channel) for channel in row))
+        # Drop the alpha channel: every group is fully opaque.
+        colours.append((colour or "#000000")[:7])
+    return colours
+
+
 def _check_kind(kind: Any, allowed: Any = _KINDS) -> Any:
     if kind not in allowed:
         raise ValueError(
@@ -112,7 +124,8 @@ class JointGrid:
     longer spans the full marginal range. Every panel still draws.
 
     A `hue` column splits the points by group: each group takes the next
-    colour of the axes cycle and gets one legend entry in the room.
+    colour of the axes cycle, or a colour of the `palette` colormap, and gets
+    one legend entry in the room.
 
     The empty cell above the right marginal is the room reserved for a
     figure-level legend, `ax_legend`. It draws no frame or ticks, so a legend
@@ -124,10 +137,14 @@ class JointGrid:
     def __init__(self, x: Any = None, y: Any = None, data: Any = None, *,
                  fig: Any = None, height: Any = 6.0, ratio: Any = 4.0,
                  space: Any = 0.2, xlim: Any = None, ylim: Any = None,
-                 marginal_ticks: Any = False, hue: Any = None) -> None:
+                 marginal_ticks: Any = False, hue: Any = None,
+                 palette: Any = None) -> None:
         self.x = _column(x, data)
         self.y = _column(y, data)
         self.hue = _column(hue, data, numeric=False)
+        if palette is not None and self.hue is None:
+            raise ValueError("palette needs hue: the colours label the groups")
+        self.palette = palette
         if self.x is not None and self.y is not None:
             if self.x.size != self.y.size:
                 raise ValueError("x and y must have the same length")
@@ -231,9 +248,9 @@ class JointGrid:
         kwargs.pop("c", None)
         kwargs.pop("label", None)
         marker = str(kwargs.get("marker", "o"))
+        colours = self._group_colours(len(groups))
         entries = []
-        for key, mask in groups:
-            colour = self.ax_joint._next_color(patch=True)
+        for (key, mask), colour in zip(groups, colours):
             entries.append((_group_name(key), colour))
             self.ax_joint.scatter(self.x[mask], self.y[mask], c=colour,
                                   label=_group_name(key), **kwargs)
@@ -273,6 +290,12 @@ class JointGrid:
         self.ax_marg_y._ytick_source = self.ax_joint
         return self
 
+    def _group_colours(self, count: int) -> Any:
+        """One colour per hue group: from `palette`, else the axes cycle."""
+        if self.palette is not None:
+            return _palette_colours(self.palette, count)
+        return [self.ax_joint._next_color(patch=True) for _ in range(count)]
+
     def set_axis_labels(self, xlabel: Any = "", ylabel: Any = "") -> "JointGrid":
         """Label the joint axes; the marginals borrow their data axis."""
         self.ax_joint.set_xlabel(xlabel)
@@ -287,7 +310,8 @@ class JointGrid:
 def jointplot(x: Any, y: Any, data: Any = None, kind: Any = "scatter", *,
               marginal_kind: Any = "hist", height: Any = 6.0, ratio: Any = 4.0,
               space: Any = 0.2, xlim: Any = None, ylim: Any = None,
-              marginal_ticks: Any = False, hue: Any = None, joint_kws: Any = None,
+              marginal_ticks: Any = False, hue: Any = None,
+              palette: Any = None, joint_kws: Any = None,
               marginal_kws: Any = None, **kwargs: Any) -> JointGrid:
     """Draw a joint plot: a main axes plus top and right marginals.
 
@@ -298,13 +322,14 @@ def jointplot(x: Any, y: Any, data: Any = None, kind: Any = "scatter", *,
 
     `hue` splits the points by one more column: each group takes the next
     colour of the axes cycle and gets one legend entry in the reserved room.
-    The marginals still show every point, pooled.
+    `palette` names a colormap instead, and its colours are spread evenly over
+    the groups. The marginals still show every point, pooled.
     """
     _check_kind(kind)
     _check_kind(marginal_kind, _MARGINAL_KINDS)
     grid = JointGrid(x, y, data, height=height, ratio=ratio, space=space,
                      xlim=xlim, ylim=ylim, marginal_ticks=marginal_ticks,
-                     hue=hue, **kwargs)
+                     hue=hue, palette=palette, **kwargs)
     grid.plot_joint(kind, **dict(joint_kws or {}))
     grid.plot_marginals(marginal_kind, **dict(marginal_kws or {}))
     return grid

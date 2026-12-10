@@ -18,7 +18,8 @@ Before 1.0, a minor release may contain a breaking change; see
   joint, so their grid lines up with it. The empty cell above the right
   marginal is the room reserved for a figure-level legend, `ax_legend`.
   `hue=` splits the points by one more column: each group takes the next
-  colour of the axes cycle and gets one legend entry in that room. The `kde`,
+  colour of the axes cycle and gets one legend entry in that room, or the
+  colours of a `palette=` colormap spread evenly over the groups. The `kde`,
   `reg` and `hex` joint kinds are not supported yet and raise `ValueError`.
 
 ### Changed

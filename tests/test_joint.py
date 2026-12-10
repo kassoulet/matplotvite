@@ -187,6 +187,34 @@ def test_jointplot_reads_the_hue_column():
     assert sum(len(group["x"]) for group in grid.ax_joint.scatter_pts) == 60
 
 
+def test_hue_palette_takes_the_group_colours_from_a_colormap():
+    x, y = _data()
+    hue = np.array(["a"] * 20 + ["b"] * 20 + ["c"] * 20)
+    grid = plt.jointplot(x, y, hue=hue, palette="viridis")
+    colours = [group["colors"][0] for group in grid.ax_joint.scatter_pts]
+    # The ends and the middle of viridis, one per group, in group order.
+    assert colours == ["#440154", "#21918c", "#fde725"]
+    assert [line["color"] for line in grid.ax_legend.lines] == colours
+
+
+def test_palette_leaves_the_colour_cycle_alone():
+    x, y = _data()
+    hue = np.array(["a"] * 30 + ["b"] * 30)
+    grid = plt.jointplot(x, y, hue=hue, palette="viridis")
+    # A later plain plot still starts at the first cycle colour.
+    line = grid.ax_joint.plot([0, 1], [0, 1])[0]
+    assert line["color"] == plt.rcParams["axes.prop_cycle"].by_key()["color"][0]
+
+
+def test_palette_rejects_an_unknown_name_and_needs_hue():
+    x, y = _data()
+    hue = np.array(["a"] * 30 + ["b"] * 30)
+    with pytest.raises(ValueError, match="colormap"):
+        plt.jointplot(x, y, hue=hue, palette="not-a-colormap")
+    with pytest.raises(ValueError, match="palette needs hue"):
+        plt.jointplot(x, y, palette="viridis")
+
+
 def test_numeric_hue_labels_stay_compact():
     x, y = _data()
     hue = np.array([1.0] * 30 + [2.0] * 30)
