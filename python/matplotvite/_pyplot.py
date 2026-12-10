@@ -628,8 +628,16 @@ def draw_all(*args: Any, **kwargs: Any) -> Any:
 
 
 def show(*args: Any, **kwargs: Any) -> Any:
-    """Display figures; Matplotvite has no window backend, so this is a no-op."""
-    pass
+    """Display every open figure in a window, blocking until they all close.
+
+    Each figure goes through `Figure.show()`, so a build without the GPUI
+    window backend warns and draws nothing. `block` and other arguments are
+    accepted for compatibility and ignored.
+    """
+    with _figure_lock:
+        figures = [_figures[number] for number in sorted(_figures)]
+    for fig in figures:
+        fig.show()
 
 def draw(*args: Any, **kwargs: Any) -> Any:
     """Flush pending drawing work; Matplotvite writes on save, so this is a no-op."""

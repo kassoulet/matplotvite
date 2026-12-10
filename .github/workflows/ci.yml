@@ -40,6 +40,16 @@ jobs:
           cargo clippy -p matplotvite-core --no-default-features --all-targets -- -D warnings
       - name: Build the fuzz target
         run: cargo check --manifest-path fuzz/Cargo.toml
+      # The window backend is optional, so the default build never sees it.
+      # GPUI's Linux window stack needs fontconfig headers at build time.
+      - name: Install the GPUI window dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev
+      - name: Build the optional GPUI backend for show()
+        run: |
+          cargo check -p matplotvite --features gpui
+          cargo check -p matplotvite-py --features gpui
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -104,7 +114,9 @@ jobs:
           toolchain: "1.88.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check the minimum supported Rust version
-        run: cargo check --locked --all-targets --all-features
+        # The 1.88 promise covers the default feature set. The optional `gpui`
+        # window backend follows GPUI's own MSRV, so `--all-features` is out.
+        run: cargo check --locked --all-targets
 
   cargo-deny:
     name: cargo-deny

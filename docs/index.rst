@@ -22,8 +22,9 @@ tools and CI jobs: anywhere matplotlib is used only to write images to files.
   There is no matplotlib, Pillow, Cairo or fontconfig to install.
 - **Outputs.** PNG, SVG, vector PDF, lossless WebP and EPS.
 
-Matplotvite is experimental. It does not open interactive windows, it does
-not draw true 3-D plots, and its API may change between releases.
+Matplotvite is experimental. Its API may change between releases, it does not
+draw true 3-D plots, and ``show()`` opens a window only in a source build with
+the ``gpui`` feature (``maturin develop --release --features gpui``).
 
 Architecture
 ------------

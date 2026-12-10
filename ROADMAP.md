@@ -119,7 +119,7 @@
 - [x] `axline(xy1, xy2=, slope=)` — infinite line clipped to the axes, excluded from the data limits
 - [x] `rcParams` subset that actually changes output: `lines.linewidth`, `lines.markersize`, `lines.markerlinewidth`, `axes.labelsize`, `axes.titlesize`, `font.size`, `legend.fontsize`, `figure.dpi`
 - [x] Color cycle customization (`set_prop_cycle`) — lines, scatter, bars and fills consume the cycle
-- [x] `plt.show()` as a silent no-op (compatibility)
+- [x] `plt.show()` accepted for compatibility: a build with the GPUI backend opens a window, and other builds warn and draw nothing
 - [x] `plt.draw()` as a no-op (compatibility)
 - [x] `plt.axes()` / `plt.pause()` / `plt.ion()` / `plt.ioff()` compatibility shims
 
@@ -285,12 +285,43 @@
 > Planned after 0.6: an optional interactive window built on GPUI. The static
 > renderer and the default wheel stay headless and dependency-free.
 
-- [ ] Separate, feature-gated crate (for example `matplotvite-gpui`) so the base wheel never links a GUI toolkit
+- [x] Feature-gated backend (the `gpui` feature in `matplotvite-core`, forwarded by `matplotvite` and `matplotvite-py`) so the base wheel never links a GUI toolkit
 - [ ] GPUI window with panning, zooming, hover readouts and legend toggles
 - [ ] Incremental redraws from the Rust drawing model without rebuilding Python state
 - [ ] Reuse the panel layout, colour and marker code; only the presentation backend changes
 - [ ] GPU-backed preview for large series, with `savefig` remaining the source of truth for output
-- [ ] `plt.show()` opens the GPUI window when it is installed and stays a no-op otherwise
+- [x] `plt.show()` and `Figure.show()` open the GPUI window in a build with the `gpui` feature, and warn otherwise
+
+### Window interaction plan (pan, zoom, hover)
+
+> A window is worth a second wheel only when it shows what a saved PNG cannot:
+> the data under the pointer, and a view you can change without editing code.
+> The first version adds pan, zoom and a hover readout; legend toggles, box zoom
+> and 3D rotation wait for later.
+
+- **A session, not a picture.** The window keeps the figure's panels, not just
+  the finished PNG, and re-renders from them. Limit changes are the only state.
+- **Pan and zoom move limits.** Wheel zoom is 1.2× per notch about the pointer,
+  so the data point under the pointer does not move; Shift zooms x only, Ctrl
+  zooms y only. Drag pans; double-click, Home or `r` returns to autoscale;
+  `q` or Esc closes the window. Log axes zoom in log space. Twin and shared axes
+  move together, and a fixed aspect keeps its ratio.
+- **Hover never re-renders.** The window finds the nearest sample within 12 px in
+  the arrays it already owns, then draws a crosshair and a small box with the
+  series name, colour, and x and y. Image and contour panels also show z. The
+  overlay is drawn by GPUI over the image.
+- **Fast enough to feel direct.** Render off the UI thread, keep the last frame
+  until the new one arrives, render at half size during a gesture and once at
+  full size after 100 ms of no input. Pan renders 15% overscan, so a drag never
+  shows blank edges.
+- **First step: a Rust-only spike.** In the native builder window, add scroll
+  zoom on one axes that re-renders the figure in place, with no Python or
+  packaging change. Measure the wheel-to-frame time on a line plot, a 2×2 grid
+  and the slowest benchmark case. If the 95th percentile is above 50 ms at half
+  size, add the low-resolution and overscan paths before anything else.
+- **Acceptance:** a zoomed frame matches `savefig` at the same limits, the
+  nearest-sample search picks the expected point, and a headless run returns the
+  "no display server" error without hanging.
 
 ---
 

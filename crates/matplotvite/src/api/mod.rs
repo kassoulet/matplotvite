@@ -275,6 +275,22 @@ impl Figure {
         let bytes = self.to_bytes(format)?;
         std::fs::write(path, bytes).map_err(|error| ApiError::Io(error.to_string()))
     }
+
+    /// Render the figure and show it in a window.
+    ///
+    /// The window is the same PNG that `savefig` writes, sized to the figure
+    /// and capped to fit a typical screen. The call blocks until the window
+    /// closes and needs a display server.
+    ///
+    /// The window backend is GPUI, behind the `gpui` feature. Without the
+    /// feature this returns [`ApiError::Render`] with a message that says the
+    /// build has no window backend, because the default build links no GUI
+    /// toolkit.
+    pub fn show(&self) -> Result<(), ApiError> {
+        let png = self.to_bytes("png")?;
+        matplotvite_core::backend::show_png(self.size.0, self.size.1, &png)
+            .map_err(|error| ApiError::Render(error.to_string()))
+    }
 }
 
 /// A mutable handle to one panel while a figure is being built.
@@ -720,5 +736,15 @@ mod tests {
             axes.plot(&[0.0, 1.0], &[0.0]),
             Err(ApiError::InvalidArgument(_))
         ));
+    }
+
+    #[cfg(not(feature = "gpui"))]
+    #[test]
+    fn show_reports_the_missing_window_backend() {
+        let figure = Figure::new(320, 240);
+        match figure.show() {
+            Err(ApiError::Render(message)) => assert!(message.contains("--features gpui")),
+            other => panic!("expected a missing-backend error, got {other:?}"),
+        }
     }
 }

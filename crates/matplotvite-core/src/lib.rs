@@ -1,5 +1,6 @@
 #![cfg_attr(not(feature = "python"), allow(dead_code))]
 
+pub mod backend;
 #[doc(hidden)]
 pub mod bench;
 pub mod cmap_data;

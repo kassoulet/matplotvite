@@ -39,8 +39,11 @@ everything underneath:
 
 ### What it is not
 
-- **Not interactive.** `show()` draws nothing. Interactive display is planned
-  for a later, GPUI-based version.
+- **Not interactive by default.** `show()` opens a GPUI window only in a build
+  with the `gpui` feature; other builds warn and draw nothing. No wheel has the
+  feature yet, so build the extension from a source checkout with
+  `maturin develop --release --features gpui`. Panning, zooming and hover
+  readouts are still planned.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -121,6 +124,11 @@ maturin develop --release
 
 The build needs Rust 1.88+ (the MSRV), `maturin`, and CPython with development
 headers.
+
+Add `--features gpui` to build the window backend, so `show()` opens a window
+instead of warning: `maturin develop --release --features gpui`. On Linux that
+build also needs the fontconfig headers (`libfontconfig1-dev` on Debian and
+Ubuntu).
 
 ### Python support
 

@@ -219,6 +219,23 @@ fn violin_outline_py<'py>(
     ))
 }
 
+/// Display PNG bytes in a window; blocks until the window closes.
+#[pyfunction]
+#[pyo3(name = "show_png", signature = (width, height, png))]
+fn show_png_py(py: Python<'_>, width: u32, height: u32, png: Vec<u8>) -> PyResult<()> {
+    // The window loop owns the main thread until the window closes, so drop
+    // the GIL while it runs.
+    py.detach(move || matplotvite_core::backend::show_png(width, height, &png))
+        .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+}
+
+/// Whether this build can open a window for `show()`.
+#[pyfunction]
+#[pyo3(name = "has_window_backend")]
+fn has_window_backend_py() -> bool {
+    matplotvite_core::backend::has_window_backend()
+}
+
 /// Padding for one autoscaled axis: a fraction of the data span.
 #[pyfunction]
 #[pyo3(name = "margin_pad")]
@@ -244,6 +261,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(asinh_inverse_py, m)?)?;
     m.add_function(wrap_pyfunction!(violin_outline_py, m)?)?;
     m.add_function(wrap_pyfunction!(margin_pad_py, m)?)?;
+    m.add_function(wrap_pyfunction!(show_png_py, m)?)?;
+    m.add_function(wrap_pyfunction!(has_window_backend_py, m)?)?;
     m.add_class::<Colormap>()?;
     m.add_class::<crate::norms::Normalize>()?;
     m.add_class::<crate::norms::LogNorm>()?;

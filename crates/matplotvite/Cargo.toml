@@ -8,8 +8,14 @@ license.workspace = true
 repository.workspace = true
 readme = "../../README.md"
 keywords = ["matplotlib", "plotting", "charts", "svg"]
-categories = ["visualization"]
+categories = ["visualization", "gui"]
 publish = false
+
+[features]
+default = []
+# `Figure::show()` opens the GPUI window from `matplotvite-core`. Off by
+# default so the default build links no GUI toolkit.
+gpui = ["matplotvite-core/gpui"]
 
 [dependencies]
 # The version requirement keeps the path dependency out of cargo-deny's

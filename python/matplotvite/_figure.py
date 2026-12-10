@@ -2,6 +2,7 @@
 import hashlib as _hashlib
 import math as _math
 import os
+import warnings
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -421,7 +422,27 @@ class Figure:
             self.patch.set_edgecolor(self.edgecolor)
         return self
 
-    show = _noop_method("show", 'self, warn=True')
+    def show(self, warn: Any = True) -> None:
+        """Display this figure in a window and block until the window closes.
+
+        The window backend is the GPUI one. A build without it draws nothing
+        and warns, as matplotlib's non-interactive Agg backend does; pass
+        `warn=False` to silence the warning.
+        """
+        from . import _core
+
+        if not _core.has_window_backend():
+            if warn:
+                warnings.warn(
+                    "matplotvite was built without the gpui window backend, so "
+                    "show() draws nothing; build the extension with "
+                    "`maturin develop --release --features gpui` to open a window",
+                    UserWarning, stacklevel=2)
+            return None
+        dpi = self.dpi or DPI
+        size = _canvas_pixels(self.figsize, dpi)
+        _core.show_png(size[0], size[1], self.savefig(format="png"))
+        return None
 
     waitforbuttonpress = _noop_method("waitforbuttonpress", 'self, timeout=-1')
 

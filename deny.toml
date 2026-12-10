@@ -55,6 +55,7 @@ deny = [
 ]
 skip-tree = [
     { crate = "svg2pdf@0.13.0", reason = "its documented older usvg/pdf-writer stack is intentionally pinned" },
+    { crate = "gpui@0.3.0", reason = "the optional window backend for show() pins its own resvg/usvg 0.49 and image stack next to the core renderer's resvg 0.50; the `gpui` feature is off by default and the window only displays the rendered PNG" },
 ]
 
 [sources]

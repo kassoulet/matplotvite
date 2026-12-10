@@ -22,6 +22,10 @@ maturin develop --release
 `maturin develop --release` must be rerun after Rust changes. Python-only
 changes take effect from the source tree immediately.
 
+To let `show()` open a window, build with the `gpui` feature:
+`maturin develop --release --features gpui`. On Linux this build also needs the
+fontconfig headers (`libfontconfig1-dev` on Debian and Ubuntu).
+
 ## Checks
 
 Run the checks that cover your change before opening a pull request:

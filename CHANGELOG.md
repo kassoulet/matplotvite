@@ -11,6 +11,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Added
 
+- `matplotvite::Figure::show()` displays the figure in a window through an
+  optional GPUI backend: it renders the same PNG that `savefig` writes and
+  blocks until the window closes. The backend sits behind the `gpui` feature so
+  the default build still links no GUI toolkit; without the feature `show()`
+  returns an error that names the missing backend. Python `plt.show()` and
+  `Figure.show()` call the same backend; a build without it warns and draws
+  nothing, as matplotlib's non-interactive Agg backend does, and
+  `Figure.show(warn=False)` stays silent.
 - `jointplot` and `JointGrid` draw a main axes with a top and a right
   marginal axes that share its limits, with the `scatter` and `hist` kinds and
   marginal histogram bars or KDE curves (`marginal_kind="kde"`, built from the

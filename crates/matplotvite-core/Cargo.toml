@@ -14,9 +14,23 @@ publish = false
 # only to derive the PyO3 extraction traits used at the FFI boundary.
 default = []
 python = ["dep:pyo3", "dep:numpy"]
+# `show()` opens a GPUI window. Off by default so the default build links no
+# GUI toolkit; the Python extension forwards this feature the same way.
+gpui = [
+    "dep:gpui",
+    "dep:gpui_platform_linux",
+    "dep:gpui_platform_macos",
+    "dep:gpui_platform_windows",
+]
 
 [dependencies]
 pyo3 = { workspace = true, optional = true }
+# Window backend for `show()`; optional so the static build stays headless
+# (see `src/backend/gpui.rs`).
+# `default-features = false` drops the `windows-manifest` feature, whose
+# build-time `embed-resource` dependency forces a newer `toml_parser` on every
+# target. The platform crates below choose the window backends.
+gpui = { version = "0.3", optional = true, default-features = false }
 numpy = { workspace = true, optional = true }
 ndarray = { workspace = true }
 png = "0.18"
@@ -30,6 +44,22 @@ pdf-writer = "0.12"
 webp = "0.3"
 rayon = "1.10"
 ab_glyph = "0.2"
+
+# Platform crates are picked per target rather than through the `gpui_platform`
+# selector: that selector also pulls `gpui_platform_web`, whose
+# `unicode-properties =0.1.3` pin would downgrade the default build (the wasm
+# backend cannot build here anyway). See `src/backend/gpui.rs`.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+gpui_platform_linux = { version = "0.3", optional = true, default-features = false, features = [
+    "wayland",
+    "x11",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform_macos = { version = "0.3", optional = true, default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+gpui_platform_windows = { version = "0.3", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"] }
