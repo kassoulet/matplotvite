@@ -12,14 +12,14 @@ pub(super) fn marker_radius(area: f64) -> f64 {
 
 /// Marker geometry in matplotlib's normalized unit square (y up): filled
 /// outlines as polygons, stroked markers as line subpaths, circles by radius.
-enum MarkerShape {
+pub(super) enum MarkerShape {
     Polygon(Vec<(f64, f64)>),
     Strokes(Vec<((f64, f64), (f64, f64))>),
     Circle(f64),
 }
 
 /// matplotlib's marker paths, so markers we draw match its shapes exactly.
-fn marker_shape(marker: Marker) -> MarkerShape {
+pub(super) fn marker_shape(marker: Marker) -> MarkerShape {
     let poly = |pts: &[(f64, f64)]| MarkerShape::Polygon(pts.to_vec());
     match marker {
         Marker::Square => poly(&[(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]),

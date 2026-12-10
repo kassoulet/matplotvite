@@ -1,9 +1,12 @@
 //! Legend obstacle collection and placement.
 
-use super::markers::draw_marker;
+use super::markers::{draw_marker, marker_shape, MarkerShape};
 use super::*;
 
 use crate::model::Legend;
+
+use plotters::element::{Drawable, PointCollection};
+use plotters_backend::{BackendCoord, DrawingErrorKind};
 
 /// Candidate axes-fraction placements for `loc="best"`, in matplotlib's
 /// preference order (`AnchoredOffsetbox.codes`). Ties keep the earlier entry.
@@ -549,6 +552,150 @@ where
     Ok(())
 }
 
+/// Length of a swatch line in pixels, matching `draw_line_swatch`.
+const SWATCH_LEN: f64 = 20.0;
+
+/// One pixel part of a plotters-managed legend swatch, relative to the left
+/// end of the line. The plotters legend hands its draw closure a backend and a
+/// pixel, not a drawing area, so that fallback cannot call `draw_line_swatch`
+/// or `draw_marker`; it draws these parts instead and keeps the dash pattern
+/// and the marker shape the entry carries.
+#[derive(Clone)]
+enum SwatchPart {
+    Line {
+        from: (i32, i32),
+        to: (i32, i32),
+        color: RGBAColor,
+        width: u32,
+    },
+    Polygon {
+        points: Vec<(i32, i32)>,
+        color: RGBAColor,
+    },
+    Disc {
+        center: (i32, i32),
+        radius: u32,
+        color: RGBAColor,
+    },
+}
+
+/// A swatch the plotters legend can draw, translated to the pixel it asks for.
+struct SwatchElement {
+    parts: Vec<SwatchPart>,
+    at: (i32, i32),
+}
+
+impl<'a> PointCollection<'a, (i32, i32)> for &'a SwatchElement {
+    type Point = &'a (i32, i32);
+    type IntoIter = std::iter::Once<&'a (i32, i32)>;
+    fn point_iter(self) -> Self::IntoIter {
+        std::iter::once(&self.at)
+    }
+}
+
+impl<DB: DrawingBackend> Drawable<DB> for SwatchElement {
+    fn draw<I: Iterator<Item = BackendCoord>>(
+        &self,
+        mut pos: I,
+        backend: &mut DB,
+        _parent_dim: (u32, u32),
+    ) -> Result<(), DrawingErrorKind<DB::ErrorType>> {
+        let (dx, dy) = pos.next().unwrap_or(self.at);
+        for part in &self.parts {
+            match part {
+                SwatchPart::Line {
+                    from,
+                    to,
+                    color,
+                    width,
+                } => backend.draw_line(
+                    (dx + from.0, dy + from.1),
+                    (dx + to.0, dy + to.1),
+                    &color.stroke_width(*width),
+                )?,
+                SwatchPart::Polygon { points, color } => backend
+                    .draw_path(points.iter().map(|p| (dx + p.0, dy + p.1)), &color.filled())?,
+                SwatchPart::Disc {
+                    center,
+                    radius,
+                    color,
+                } => backend.draw_circle(
+                    (dx + center.0, dy + center.1),
+                    *radius,
+                    &color.filled(),
+                    true,
+                )?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The parts of one entry's swatch: the line with its dash pattern, then the
+/// marker shape. The marker keeps the 4px drop the fallback always used, so it
+/// sits where it did before.
+fn swatch_parts(swatch: &LegendSwatch) -> Vec<SwatchPart> {
+    let mut parts = Vec::new();
+    let (color, width, dash, marker) = match *swatch {
+        LegendSwatch::Line(c, w, d) => (c, w, d, None),
+        LegendSwatch::LineMarker(c, w, d, m) => (c, w, d, Some(m)),
+        LegendSwatch::Marker(c, m) => (c, 0, None, Some(m)),
+        LegendSwatch::Rect(_) | LegendSwatch::Collection(_) => return parts,
+    };
+    if let Some((dash, gap)) = dash {
+        let mut start = 0.0;
+        while start < SWATCH_LEN {
+            let end = (start + dash.max(1.0)).min(SWATCH_LEN);
+            parts.push(SwatchPart::Line {
+                from: (start.round() as i32, 0),
+                to: (end.round() as i32, 0),
+                color,
+                width,
+            });
+            start = end + gap.max(0.0);
+        }
+    } else if width > 0 {
+        parts.push(SwatchPart::Line {
+            from: (0, 0),
+            to: (SWATCH_LEN as i32, 0),
+            color,
+            width,
+        });
+    }
+    if let Some(marker) = marker {
+        let center = (10, 4);
+        let span = 8.0;
+        let map = |(vx, vy): (f64, f64)| {
+            (
+                (center.0 as f64 + vx * span).round() as i32,
+                (center.1 as f64 - vy * span).round() as i32,
+            )
+        };
+        match marker_shape(marker) {
+            MarkerShape::Polygon(verts) => parts.push(SwatchPart::Polygon {
+                points: verts.iter().map(|v| map(*v)).collect(),
+                color,
+            }),
+            MarkerShape::Strokes(segs) => {
+                for (a, b) in segs {
+                    parts.push(SwatchPart::Line {
+                        from: map(a),
+                        to: map(b),
+                        color,
+                        width: 1,
+                    });
+                }
+            }
+            MarkerShape::Circle(frac) => parts.push(SwatchPart::Disc {
+                center,
+                radius: (4.0 * frac + 0.5).round().max(1.0) as u32,
+                color,
+            }),
+        }
+    }
+    parts
+}
+
 /// Collect the pixel geometry of drawn artists, then place the custom or
 /// plotters-managed legend. Keeping this together guarantees `loc="best"` sees
 /// exactly the layers that were already drawn.
@@ -753,28 +900,22 @@ where
             };
             let label = entry.label.as_str();
             match entry.swatch.clone() {
-                // The plotters legend cannot dash a swatch, so this fallback
-                // draws every line entry solid.
-                LegendSwatch::Line(c, w, _) | LegendSwatch::LineMarker(c, w, _, _) => {
-                    chart
-                        .draw_series(blank())?
-                        .label(label)
-                        .legend(move |(x, y)| {
-                            PathElement::new(vec![(x, y), (x + 20, y)], c.stroke_width(w))
-                        });
-                }
-                LegendSwatch::Marker(c, _) => {
-                    chart
-                        .draw_series(blank())?
-                        .label(label)
-                        .legend(move |(x, y)| Circle::new((x + 10, y + 4), 4, c.filled()));
-                }
                 LegendSwatch::Rect(c) | LegendSwatch::Collection(c) => {
                     chart
                         .draw_series(blank())?
                         .label(label)
                         .legend(move |(x, y)| {
                             Rectangle::new([(x, y - 3), (x + 20, y + 7)], c.filled())
+                        });
+                }
+                swatch => {
+                    let parts = swatch_parts(&swatch);
+                    chart
+                        .draw_series(blank())?
+                        .label(label)
+                        .legend(move |at| SwatchElement {
+                            parts: parts.clone(),
+                            at,
                         });
                 }
             }
