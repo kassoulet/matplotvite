@@ -164,8 +164,7 @@ impl Figure {
         // The check is scheduled by the first move of a burst, so a burst of
         // gestures keeps one check instead of one per event.
         let checked = self.settle.replace(Instant::now()).is_some();
-        self.frames.ask(Detail::Preview);
-        let mut task = self.working();
+        let mut task = self.redraw(Detail::Preview);
         if !checked {
             task = Task::batch([task, settle_task()]);
         }
@@ -174,10 +173,10 @@ impl Figure {
 
     /// A drag was released, so the full frame can come now.
     fn settle_now(&mut self) -> Task<Message> {
-        if self.settle.take().is_some() {
-            self.frames.ask(Detail::Full);
+        if self.settle.take().is_none() {
+            return Task::none();
         }
-        self.working()
+        self.redraw(Detail::Full)
     }
 
     /// Ask for the full frame once the gesture has stopped, or wait a little
@@ -190,8 +189,7 @@ impl Figure {
             return settle_task();
         }
         self.settle = None;
-        self.frames.ask(Detail::Full);
-        self.working()
+        self.redraw(Detail::Full)
     }
 
     /// A job drew a frame: show it, then start the newest request.
@@ -204,6 +202,12 @@ impl Figure {
         if let Some(frame) = frame {
             self.image = image_handle(frame);
         }
+        self.working()
+    }
+
+    /// Ask for a frame and start it, unless a job draws one already.
+    fn redraw(&mut self, detail: Detail) -> Task<Message> {
+        self.frames.ask(detail);
         self.working()
     }
 
@@ -230,8 +234,7 @@ impl Figure {
             .saturating_sub(pixels(BAR_HEIGHT))
             .max(1);
         if self.session.resize(width, height) {
-            self.frames.ask(Detail::Full);
-            return self.working();
+            return self.redraw(Detail::Full);
         }
         Task::none()
     }
@@ -273,8 +276,7 @@ impl Figure {
     /// Reset every panel to autoscale.
     fn home(&mut self) -> Task<Message> {
         if self.session.reset() {
-            self.frames.ask(Detail::Full);
-            return self.working();
+            return self.redraw(Detail::Full);
         }
         Task::none()
     }

@@ -59,16 +59,6 @@ pub enum Detail {
     Preview,
 }
 
-impl Detail {
-    /// The most samples per axis this detail may take.
-    fn samples(self) -> u32 {
-        match self {
-            Self::Full => OVERSAMPLE,
-            Self::Preview => 2,
-        }
-    }
-}
-
 /// Reject a canvas that is empty, too large or has an unusable dpi.
 ///
 /// The limits defend against integer overflow and unconstrained allocations.
@@ -138,7 +128,13 @@ pub fn render_rgba(
         let background = background.ok_or_else(|| {
             RenderError::Render("direct PNG requires an opaque background".into())
         })?;
-        let pixmap = render_png(size, grid, panels, background, detail.samples())?;
+        // The most samples per axis this frame may take: a full frame three,
+        // a preview two.
+        let samples = match detail {
+            Detail::Full => OVERSAMPLE,
+            Detail::Preview => 2,
+        };
+        let pixmap = render_png(size, grid, panels, background, samples)?;
         return Ok((pixmap.width(), pixmap.height(), pixmap.data().to_vec()));
     }
     let output = RenderOutput {
