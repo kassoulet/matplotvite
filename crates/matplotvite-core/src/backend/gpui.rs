@@ -704,17 +704,18 @@ fn wait_for_resize(
 /// The press point stays inside the right panel after the resize, so the drag
 /// still pans. The pointer was at 450 px, past the new 400 px edge, and the view
 /// clamps it there. A move back to 400 px is then a zero-length move and must
-/// not draw a new frame; without the clamp it would pan by the 50 px gap.
+/// not draw a new frame; without the clamp it would pan by the 50 px gap. A
+/// further step, this time inside the window, must pan again.
 fn after_resize(view: Entity<SessionView>, window: &mut Window, cx: &mut App, dir: PathBuf) {
     // The frame drawn at the new size, before the drag moves again.
     write_png(&dir, "resize", &frame(&view, cx));
 
-    move_held(window, cx, point(px(400.0), px(290.0)));
+    move_held(window, cx, point(px(400.0), px(150.0)));
     write_png(&dir, "drag-hold", &frame(&view, cx));
 
     // A real step still pans, so the equality above is the clamp and not a drag
-    // that stopped working.
-    let step = point(px(410.0), px(290.0));
+    // that stopped working. The step stays inside the 400 px window.
+    let step = point(px(380.0), px(150.0));
     move_held(window, cx, step);
     write_png(&dir, "drag-step", &frame(&view, cx));
     release(window, cx, step);
@@ -848,11 +849,12 @@ fn drive_test_gestures(view: Entity<SessionView>, window: &mut Window, cx: &mut 
         write_png(dir, name, bytes);
     }
 
-    // Start a drag on the right panel and hold it through the resize. The press
-    // point stays inside that panel after the shrink; the pointer does not, so
-    // the view clamps it to the new edge.
-    press(window, cx, point(px(350.0), px(290.0)), 1);
-    move_held(window, cx, point(px(450.0), px(290.0)));
+    // Start a drag inside the right panel's axes box and hold it through the
+    // resize. The press point stays inside that box after the shrink; the
+    // pointer does not, so the view clamps it to the new edge. The pointer must
+    // stay inside the window, because the platform drops a move that is not.
+    press(window, cx, point(px(300.0), px(150.0)), 1);
+    move_held(window, cx, point(px(450.0), px(150.0)));
 
     // The figure follows the window: the next frames are drawn at the new size.
     let (width, height) = TEST_RESIZE;
