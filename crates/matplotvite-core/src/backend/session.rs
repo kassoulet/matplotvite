@@ -33,16 +33,16 @@ pub struct Session {
     panels: Vec<Panel>,
     options: RenderOptions,
     cells: Vec<Option<PanelRect>>,
-    /// Axes boxes, measured on the first gesture that needs them. Opening a
-    /// window only draws a frame, so the measuring pass is not paid for someone
-    /// who just looks at the figure.
+    /// Axes boxes, measured when a gesture needs them. A gesture that changes
+    /// the limits drops them, because wider tick labels can move the box and
+    /// the next gesture must measure the frame that is on screen.
     areas: Option<Vec<Option<PlotArea>>>,
 }
 
 impl Session {
-    /// Keep `panels` for interactive rendering. The layout is measured once, on
-    /// the first gesture: margins only move by the width of a tick label as the
-    /// limits change, so a frame drawn later maps through the same boxes.
+    /// Keep `panels` for interactive rendering. The axes boxes are measured on
+    /// demand, because a change to the limits can change the width of a tick
+    /// label and move the box.
     pub fn new(
         size: (u32, u32),
         grid: (usize, usize),
@@ -70,12 +70,21 @@ impl Session {
         }
     }
 
-    /// Measure the axes boxes the first time a gesture needs them.
+    /// Measure the axes boxes when no measurement matches the limits on screen.
     fn ensure_areas(&mut self) {
         if self.areas.is_none() {
             let areas = self.measure_areas();
             self.areas = Some(areas);
         }
+    }
+
+    /// Drop the measured axes boxes after the limits move.
+    ///
+    /// A deeper zoom can widen the tick labels, which narrows the axes box. The
+    /// old box then points at the wrong data, so the next gesture measures the
+    /// frame it is pointing at.
+    fn forget_areas(&mut self) {
+        self.areas = None;
     }
 
     /// One layout pass per panel, with the dpi the renderer will use.
@@ -100,6 +109,27 @@ impl Session {
     /// The figure's pixel size.
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Follow the window's own size: later frames draw at `width` × `height`.
+    ///
+    /// The panel cells depend on the size and the axes boxes were measured for
+    /// the old one, so the boxes are measured again on the next gesture.
+    /// Returns false when the size did not change. A zero size is clamped to one
+    /// pixel, because a window reports it while it is minimised.
+    pub fn resize(&mut self, width: u32, height: u32) -> bool {
+        let size = (width.max(1), height.max(1));
+        if size == self.size {
+            return false;
+        }
+        self.size = size;
+        self.cells = self
+            .panels
+            .iter()
+            .map(|panel| panel_rect(size, self.grid, panel))
+            .collect();
+        self.forget_areas();
+        true
     }
 
     /// Render the figure at its current limits.
@@ -159,6 +189,7 @@ impl Session {
                 from_axis(&panel.y, ny1, base),
             ));
         }
+        self.forget_areas();
         true
     }
 
@@ -194,6 +225,7 @@ impl Session {
             from_axis(&panel.y, ty0 - sy, base),
             from_axis(&panel.y, ty1 - sy, base),
         ));
+        self.forget_areas();
         true
     }
 
@@ -206,6 +238,9 @@ impl Session {
         let changed = panel.x.lim.is_some() || panel.y.lim.is_some();
         panel.x.lim = None;
         panel.y.lim = None;
+        if changed {
+            self.forget_areas();
+        }
         changed
     }
 
@@ -216,6 +251,9 @@ impl Session {
             changed |= panel.x.lim.is_some() || panel.y.lim.is_some();
             panel.x.lim = None;
             panel.y.lim = None;
+        }
+        if changed {
+            self.forget_areas();
         }
         changed
     }
@@ -392,13 +430,16 @@ impl DrawingBackend for NullBackend {
 #[cfg(test)]
 mod tests {
     use super::{zoom_range, Axes, Session};
-    use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
+    use crate::fonts::SANS_FAMILY;
+    use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions, Series};
     use crate::raster::PanelRect;
 
     /// A 640x480 session with one panel whose axes box covers 10%..90%.
     fn session() -> Session {
         let panel = Panel {
             dpi: 100.0,
+            // An empty family fails the layout pass, and then no box is kept.
+            font_family: SANS_FAMILY.to_string(),
             x: AxisSpec {
                 lim: Some((0.0, 100.0)),
                 ..Default::default()
@@ -407,6 +448,13 @@ mod tests {
                 lim: Some((0.0, 200.0)),
                 ..Default::default()
             },
+            // A real layout pass needs something to draw, so measuring the
+            // axes box gives a box instead of nothing.
+            series: vec![Series {
+                x: vec![0.0, 1.0, 2.0].into(),
+                y: vec![0.0, 1.0, 0.0].into(),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         Session {
@@ -475,6 +523,59 @@ mod tests {
         assert!(!session.pan(320.0, 240.0, 0.0, 0.0));
         assert_eq!(session.panels[0].x.lim, Some((0.0, 100.0)));
         assert_eq!(session.panels[0].y.lim, Some((0.0, 200.0)));
+    }
+
+    #[test]
+    fn a_limit_change_measures_the_axes_boxes_again() {
+        let mut session = session();
+        assert!(session.zoom(320.0, 240.0, 2.0));
+        // Wider tick labels can move the axes box, so the old box is dropped.
+        assert!(session.areas.is_none());
+        session.ensure_areas();
+        assert!(session.pan(320.0, 240.0, 10.0, 0.0));
+        assert!(session.areas.is_none());
+        session.ensure_areas();
+        assert!(session.reset_at(320.0, 240.0));
+        assert!(session.areas.is_none());
+        session.ensure_areas();
+        // Nothing moved, so the measurement still matches the frame.
+        assert!(!session.reset());
+        assert!(session.areas.is_some());
+        // A pointer outside every panel changes nothing and keeps the boxes.
+        assert!(!session.zoom(-1.0, -1.0, 2.0));
+        assert!(!session.pan(-1.0, -1.0, 10.0, 0.0));
+        assert!(session.areas.is_some());
+    }
+
+    #[test]
+    fn long_tick_labels_narrow_the_axes_box() {
+        let mut session = session();
+        session.forget_areas();
+        session.ensure_areas();
+        let short_labels = session.areas.as_ref().unwrap()[0].unwrap().w;
+        session.panels[0].x.lim = Some((12_345.0, 12_346.0));
+        session.panels[0].y.lim = Some((12_345.0, 12_346.0));
+        session.forget_areas();
+        session.ensure_areas();
+        let long_labels = session.areas.as_ref().unwrap()[0].unwrap().w;
+        assert!(long_labels < short_labels, "{long_labels} < {short_labels}");
+    }
+
+    #[test]
+    fn resize_follows_the_window_size() {
+        let mut session = session();
+        assert!(session.resize(800, 600));
+        assert_eq!(session.size(), (800, 600));
+        let cell = session.cells[0].expect("one cell");
+        assert_eq!((cell.x, cell.y, cell.w, cell.h), (0, 0, 800, 600));
+        // The axes box was measured for the old size, so it is measured again.
+        assert!(session.areas.is_none());
+        session.ensure_areas();
+        assert!(session.areas.is_some());
+        assert!(!session.resize(800, 600));
+        // A minimised window reports zero; the session keeps a drawable size.
+        assert!(session.resize(0, 0));
+        assert_eq!(session.size(), (1, 1));
     }
 
     #[test]

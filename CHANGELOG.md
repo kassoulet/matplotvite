@@ -21,8 +21,13 @@ Before 1.0, a minor release may contain a breaking change; see
   `Figure.show(warn=False)` stays silent.
 - `show()` keeps the figure interactive: drag to pan, a double-click or `Home`
   resets both axes to autoscale, and the wheel zooms about the pointer (Shift
-  or Ctrl limits the wheel to the x or y axis). Each gesture redraws the same
-  figure that `savefig` writes, and a two-axis zoom moves both axes or neither.
+  or Ctrl limits the wheel to the x or y axis). The arrow keys pan and the plus
+  and minus keys zoom, so the figure can be explored without a wheel, and the
+  keys act on the panel under the pointer. Ctrl+S, or Cmd+S on macOS, saves the
+  frame at the current limits to `matplotvite-figure.png` in the working
+  directory, and a taken name gets a number instead. Each gesture redraws the
+  same figure that `savefig` writes, and a two-axis zoom moves both axes or
+  neither.
 - `jointplot` and `JointGrid` draw a main axes with a top and a right
   marginal axes that share its limits, with the `scatter` and `hist` kinds and
   marginal histogram bars or KDE curves (`marginal_kind="kde"`, built from the
@@ -47,8 +52,10 @@ Before 1.0, a minor release may contain a breaking change; see
 
 - `show()` used to draw one PNG and wait for the window to close. It now keeps
   the figure and redraws it after each pan, reset or zoom, so the window stays
-  interactive; the axes boxes are measured at the first gesture rather than at
-  open, and a build without the backend no longer copies the panels.
+  interactive; the axes boxes are measured when a gesture needs them and
+  measured again after the limits change, so wider tick labels at deep zoom do
+  not move the anchor under the pointer, and a build without the backend no
+  longer copies the panels.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps
