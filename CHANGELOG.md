@@ -19,8 +19,8 @@ Before 1.0, a minor release may contain a breaking change; see
   `Figure.show()` call the same backend; a build without it warns and draws
   nothing, as matplotlib's non-interactive Agg backend does, and
   `Figure.show(warn=False)` stays silent.
-- `show()` keeps the figure interactive: drag to pan, a double-click or `Home`
-  resets both axes to autoscale, and the wheel zooms about the pointer (Shift
+- `show()` keeps the figure interactive: drag to pan, `Home` resets both axes
+  to autoscale, and the wheel zooms about the pointer (Shift
   or Ctrl limits the wheel to the x or y axis). The arrow keys pan and the plus
   and minus keys zoom, so the figure can be explored without a wheel, and the
   keys act on the panel under the pointer. Ctrl+S, or Cmd+S on macOS, writes
@@ -63,6 +63,17 @@ Before 1.0, a minor release may contain a breaking change; see
   measured again after the limits change, so wider tick labels at deep zoom do
   not move the anchor under the pointer, and a build without the backend no
   longer copies the panels.
+- The PNG renderer samples each panel three times per axis instead of two, so a
+  curve or a thin stroke has about ten coverage levels and no visible steps. A
+  figure too large for that keeps two samples per axis, and one beyond the
+  canvas budget keeps one.
+- The window draws the figure at the screen's pixel density, so a high-density
+  screen shows the figure sharp instead of stretching a smaller image. The
+  factor is read when the window opens, because a window that opens on such a
+  screen reports no change.
+- A window bigger than its screen is cut down to the screen's size, so a large
+  figure opens inside the display instead of asking for a window that no
+  display holds.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps

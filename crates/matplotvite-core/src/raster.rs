@@ -11,9 +11,10 @@ use crate::draw::draw_panel;
 use crate::model::Panel;
 use crate::scale::ScaleBackend;
 
-/// Oversampling factor. Two samples per axis gives anti-aliased text and thin
-/// strokes at a fraction of the memory and time of 3x/4x.
-const OVERSAMPLE: u32 = 2;
+/// Oversampling factor. Three samples per axis give a curve edge about ten
+/// coverage levels, which is smooth at 100% and costs about two thirds of four
+/// samples; two samples left visible steps along a shallow curve.
+const OVERSAMPLE: u32 = 3;
 
 /// Match the figure-canvas budget in `lib.rs`.
 const MAX_CANVAS_AREA: u64 = 67_108_864;
@@ -75,11 +76,14 @@ pub(crate) fn panel_rect(size: (u32, u32), grid: (usize, usize), p: &Panel) -> O
 
 fn oversample_scale(size: (u32, u32)) -> u32 {
     let area = size.0 as u64 * size.1 as u64;
-    if area.saturating_mul((OVERSAMPLE * OVERSAMPLE) as u64) <= MAX_CANVAS_AREA {
-        OVERSAMPLE
-    } else {
-        1
+    // A figure too large for three samples per axis keeps two, so the figure
+    // stays under the canvas budget. The same factor serves every panel.
+    for scale in [OVERSAMPLE, 2] {
+        if area.saturating_mul(u64::from(scale * scale)) <= MAX_CANVAS_AREA {
+            return scale;
+        }
     }
+    1
 }
 
 fn downsample(
@@ -333,7 +337,15 @@ pub fn render_png(
 
 #[cfg(test)]
 mod tests {
-    use super::downsample;
+    use super::{downsample, oversample_scale, OVERSAMPLE};
+
+    #[test]
+    fn a_large_figure_keeps_fewer_samples() {
+        assert_eq!(oversample_scale((960, 400)), OVERSAMPLE);
+        // Over the four-sample budget, inside the two-sample one.
+        assert_eq!(oversample_scale((4096, 4096)), 2);
+        assert_eq!(oversample_scale((8192, 8192)), 1);
+    }
 
     #[test]
     fn downsample_2x2_reads_the_correct_source_rows() {

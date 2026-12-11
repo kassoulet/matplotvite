@@ -108,7 +108,7 @@ data values under the pointer. The same actions work as gestures:
    * - Pan
      - drag, or an arrow key
    * - Reset every panel
-     - a double-click, ``Home``, or the ``Home`` button
+     - ``Home``, or the ``Home`` button
    * - Save the figure
      - ``Ctrl+S``, ``Cmd+S`` on macOS, or the ``Save`` button
 

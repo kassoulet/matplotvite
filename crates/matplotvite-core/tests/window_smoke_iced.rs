@@ -132,9 +132,13 @@ mod iced_window {
         ] {
             assert!(bytes.starts_with(b"\x89PNG"), "{name} is a PNG");
         }
+        // The window draws at the screen's pixels, so every frame doubles on a
+        // 2x screen. The checks take the scale from the first frame.
+        let (width, height) = png_size(&before);
+        let scale = width / 640;
         assert_eq!(
-            png_size(&before),
-            (640, 300),
+            (width, height),
+            (640 * scale, 300 * scale),
             "the figure starts at its size, without the bar"
         );
         assert_ne!(
@@ -153,13 +157,13 @@ mod iced_window {
         assert_ne!(key_panned, key_zoomed, "the plus key must zoom the view");
         assert_eq!(
             png_size(&resized),
-            (400, 278),
+            (400 * scale, 278 * scale),
             "a resize must draw the figure at the window's new size, under the 22 px bar"
         );
         let saved = read("matplotvite-figure.png");
         assert_eq!(
             png_size(&saved),
-            (640, 300),
+            (640 * scale, 300 * scale),
             "Ctrl+S must save the figure at its own size, not the window's"
         );
         assert_eq!(

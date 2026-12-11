@@ -18,7 +18,7 @@ Then use the bar above the figure (Home and Save) or these gestures:
 - wheel: zoom about the pointer (Shift limits it to x, Ctrl to y)
 - the bar shows the data under the pointer as it moves
 - drag: pan the panel under the pointer
-- double-click or Home: reset every panel to autoscale
+- Home: reset every panel to autoscale
 - arrow keys: pan; plus and minus: zoom
 - Ctrl+S (Cmd+S on macOS): save the figure as matplotvite-figure.png
 """

@@ -18,10 +18,6 @@ use crate::raster::{direct_eligible, panel_rect, PanelRect};
 use crate::render::{render_figure, RenderError};
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
-/// The smallest part of an axes box a zoom rectangle may cover. A smaller
-/// rectangle is a click that slipped, not a zoom.
-const MIN_ZOOM_FRACTION: f64 = 0.02;
-
 /// Which axes a gesture moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axes {
@@ -258,21 +254,6 @@ impl Session {
         true
     }
 
-    /// Return the panel under the pointer to autoscale.
-    pub fn reset_at(&mut self, x: f64, y: f64) -> bool {
-        let Some(index) = self.panel_at(x, y) else {
-            return false;
-        };
-        let panel = &mut self.panels[index];
-        let changed = panel.x.lim.is_some() || panel.y.lim.is_some();
-        panel.x.lim = None;
-        panel.y.lim = None;
-        if changed {
-            self.forget_areas();
-        }
-        changed
-    }
-
     /// Return every panel to autoscale.
     pub fn reset(&mut self) -> bool {
         let mut changed = false;
@@ -325,55 +306,6 @@ impl Session {
             from_axis(&panel.x, tx0 + fx * (tx1 - tx0), base),
             from_axis(&panel.y, ty0 + (1.0 - fy) * (ty1 - ty0), base),
         ))
-    }
-
-    /// Zoom the panel under the press point to the dragged rectangle.
-    ///
-    /// `(x0, y0)` is the press point and `(x1, y1)` the pointer, in figure
-    /// pixels. A rectangle thinner than [`MIN_ZOOM_FRACTION`] of the box is a
-    /// click, not a zoom. The drag may leave the box or the panel; the corners
-    /// are clamped to the visible area.
-    pub fn zoom_rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
-        if ![x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
-            return false;
-        }
-        let Some(index) = self.panel_at(x0, y0) else {
-            return false;
-        };
-        self.ensure_areas();
-        let (Some((fx0, fy0)), Some((fx1, fy1))) = (
-            self.plot_fraction(index, x0, y0),
-            self.plot_fraction(index, x1, y1),
-        ) else {
-            return false;
-        };
-        let (lo_x, hi_x) = (fx0.min(fx1), fx0.max(fx1));
-        let (lo_y, hi_y) = (fy0.min(fy1), fy0.max(fy1));
-        if hi_x - lo_x < MIN_ZOOM_FRACTION || hi_y - lo_y < MIN_ZOOM_FRACTION {
-            return false;
-        }
-        let panel = &mut self.panels[index];
-        let base = log_base(panel);
-        let ((tx0, tx1), (ty0, ty1)) = axis_limits(panel);
-        let (span_x, span_y) = (tx1 - tx0, ty1 - ty0);
-        let (nx0, nx1) = (tx0 + lo_x * span_x, tx0 + hi_x * span_x);
-        let (ny0, ny1) = (ty0 + lo_y * span_y, ty0 + hi_y * span_y);
-        // A rectangle that covers the whole box is a zoom to the same limits,
-        // and one too thin would divide the span down to nothing.
-        let too_thin = |span: f64, visible: f64| !visible.is_finite() || visible < span * 1e-9;
-        if too_thin(span_x, nx1 - nx0) || too_thin(span_y, ny1 - ny0) {
-            return false;
-        }
-        panel.x.lim = Some((
-            from_axis(&panel.x, nx0, base),
-            from_axis(&panel.x, nx1, base),
-        ));
-        panel.y.lim = Some((
-            from_axis(&panel.y, ny0, base),
-            from_axis(&panel.y, ny1, base),
-        ));
-        self.forget_areas();
-        true
     }
 
     /// The last panel (twin axes excluded) whose cell holds `(x, y)`.
@@ -641,7 +573,7 @@ mod tests {
         assert!(session.pan(320.0, 240.0, 10.0, 0.0));
         assert!(session.areas.is_none());
         session.ensure_areas();
-        assert!(session.reset_at(320.0, 240.0));
+        assert!(session.reset());
         assert!(session.areas.is_none());
         session.ensure_areas();
         // Nothing moved, so the measurement still matches the frame.
@@ -783,7 +715,8 @@ mod tests {
     #[test]
     fn reset_returns_to_autoscale() {
         let mut session = session();
-        assert!(session.reset_at(320.0, 240.0));
+        assert!(session.zoom(320.0, 240.0, 2.0));
+        assert!(session.reset());
         assert_eq!(session.panels[0].x.lim, None);
         assert_eq!(session.panels[0].y.lim, None);
         assert!(!session.reset());
@@ -843,30 +776,6 @@ mod tests {
         let (y0, y1) = at_top.panels[0].y.lim.expect("the new y limits");
         assert!((y0 - 100.0).abs() < 1e-6, "{y0}");
         assert!((y1 - 200.0).abs() < 1e-6, "{y1}");
-    }
-
-    #[test]
-    fn a_zoom_rectangle_frames_the_dragged_corners() {
-        let mut session = session();
-        let (ax, ay) = session.data_at(200.0, 100.0).expect("a value at the press");
-        let (bx, by) = session
-            .data_at(400.0, 300.0)
-            .expect("a value at the pointer");
-        assert!(session.zoom_rect(200.0, 100.0, 400.0, 300.0));
-        let (x0, x1) = session.panels[0].x.lim.expect("the new x limits");
-        assert!(
-            (x0 - ax).abs() < 1e-9 && (x1 - bx).abs() < 1e-9,
-            "{x0}..{x1}"
-        );
-        let (y0, y1) = session.panels[0].y.lim.expect("the new y limits");
-        assert!(
-            (y0 - by).abs() < 1e-9 && (y1 - ay).abs() < 1e-9,
-            "{y0}..{y1}"
-        );
-        // A tiny rectangle is a click that slipped, not a zoom.
-        assert!(!session.zoom_rect(300.0, 200.0, 301.0, 201.0));
-        // A press outside every panel zooms nothing.
-        assert!(!session.zoom_rect(-10.0, -10.0, 100.0, 100.0));
     }
 
     #[test]

@@ -119,7 +119,7 @@ plt.show()
 ```
 
 `show()` needs a build with the `iced` feature and a display server. The wheel
-zooms about the pointer, a drag pans, a double-click or `Home` resets, the
+zooms about the pointer, a drag pans, `Home` resets, the
 arrow keys pan and `+`/`-` zoom. `Ctrl+S` (`Cmd+S` on macOS) writes
 `matplotvite-figure.png` in the working directory and shows the path it wrote.
 A bar at the top, above the figure, has Home and Save buttons and shows the
@@ -225,7 +225,7 @@ has the full matrix and the methodology.
   in batches. As a result, the slow paths scale with output resolution, not
   with input size.
 - Opaque PNG figures with several panels, or with at least 1,000 plotted
-  primitives, render through a 2× oversampled bitmap backend that skips SVG
+  primitives, render through a 3× oversampled bitmap backend that skips SVG
   generation and resvg. Small single-panel plots, marker-heavy panels,
   transparent output, embedded images, WebP, SVG and PDF use the vector path.
 - Subplot panels render in parallel with Rayon. Calling `savefig()` again on an

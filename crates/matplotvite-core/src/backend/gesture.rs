@@ -1,8 +1,7 @@
-//! Gesture math the window backends share.
+//! Gesture math the window uses.
 //!
-//! Both windows turn a wheel, a key or a drag into a `Session` call. The math
-//! that maps a gesture to that call lives here, so the two windows cannot drift
-//! apart.
+//! The window turns a wheel, a key or a drag into a `Session` call. The math
+//! that maps a gesture to that call lives here, apart from the drawing code.
 
 use super::{Axes, Session};
 
@@ -46,7 +45,7 @@ pub(super) fn wheel_axes(shift: bool, control: bool) -> Axes {
 /// How far a key press pans the view, in figure pixels; none for other keys.
 ///
 /// The arrows move the view in their own direction, so Right shows the data to
-/// the right. `key` is the lower-case key name both backends use.
+/// the right. `key` is the lower-case key name the window uses.
 pub(super) fn key_pan(key: &str, width: u32, height: u32) -> Option<(f64, f64)> {
     let (dx, dy) = match key {
         "right" => (-1.0, 0.0),

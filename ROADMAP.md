@@ -206,7 +206,7 @@
 > Target: no workload below 4× matplotlib and a tracked gallery pixel-diff budget.
 
 ### Performance
-- [x] Render PNG panels directly instead of building and re-parsing an SVG (2× oversampled bitmap for multi-panel/large figures; WebP, transparent, and image output still use the vector path)
+- [x] Render PNG panels directly instead of building and re-parsing an SVG (3× oversampled bitmap for multi-panel/large figures; WebP, transparent, and image output still use the vector path)
 - [x] Extend raster marker layers to every marker source (series markers, error bars, collections)
 - [x] Merge filled-contour interiors into runs and clip only boundary cells
 - [x] Share cached panel fragments across figures with identical content
@@ -296,15 +296,15 @@
 
 > A window is worth a second wheel only when it shows what a saved PNG cannot:
 > the data under the pointer, and a view you can change without editing code.
-> The first version adds pan, zoom and a hover readout; legend toggles, box zoom
-> and 3D rotation wait for later.
+> The first version adds pan, zoom and a hover readout; legend toggles and 3D
+> rotation wait for later.
 
 - **A session, not a picture.** The window keeps the figure's panels, not just
   the finished PNG, and re-renders from them. Limit changes are the only state.
 - **Pan and zoom move limits.** Wheel zoom is 1.2× per notch about the pointer,
   so the data point under the pointer does not move; Shift zooms x only, Ctrl
-  zooms y only. Drag pans; double-click, Home or `r` returns to autoscale;
-  `q` or Esc closes the window. Log axes zoom in log space. Twin and shared axes
+  zooms y only. Drag pans and Home returns to autoscale; a double-click reset
+  and `q` or Esc to close are still open. Log axes zoom in log space. Twin and shared axes
   move together, and a fixed aspect keeps its ratio.
 - **Hover never re-renders.** The window finds the nearest sample within 12 px in
   the arrays it already owns, then draws a crosshair and a small box with the

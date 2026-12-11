@@ -32,6 +32,37 @@ fn save_frames(session: &Session, dir: &Path, name: &str) {
     }
 }
 
+/// The window size to ask for when the figure is bigger than the screen the
+/// window sits on, or `None` when it fits.
+///
+/// Iced reports the monitor in logical pixels, the same unit as the window
+/// size, so a window of this size covers the screen's physical pixels once the
+/// scale factor is applied.
+fn fit_window(size: Size, screen: Size) -> Option<Size> {
+    if size.width <= screen.width && size.height <= screen.height {
+        return None;
+    }
+    Some(Size::new(
+        size.width.min(screen.width).max(1.0),
+        size.height.min(screen.height).max(1.0),
+    ))
+}
+
+/// Read the window's scale factor and its screen's size when the window opens.
+///
+/// A window that opens on a high-density screen reports no scale change, so the
+/// factor is read here instead of waiting for an event. Both values travel in
+/// one message, so the figure is drawn at the screen's pixels before it is
+/// first shown, never stretched from a smaller image.
+fn screen_task() -> Task<Message> {
+    window::latest().then(|id| match id {
+        Some(id) => window::scale_factor(id).then(move |scale| {
+            window::monitor_size(id).map(move |screen| Message::Screen(id, screen, scale))
+        }),
+        None => Task::done(Message::Screen(window::Id::unique(), None, 1.0)),
+    })
+}
+
 /// A drag in progress, in figure pixels.
 #[derive(Clone, Copy)]
 struct Drag {
@@ -56,6 +87,13 @@ struct Figure {
     readout: String,
     /// The last save's path or error, as the bar shows it.
     status: String,
+    /// Pixels the window draws per logical pixel, so a high-density screen
+    /// gets a sharp figure instead of a stretched one.
+    scale: f32,
+    /// The window's size in logical pixels, as the last resize reported it.
+    /// The figure keeps the size the window ends up with, so a clamp can set
+    /// it before the window reports the new size.
+    size: Size,
     /// The directory of the test hook, when it runs.
     test: Option<PathBuf>,
 }
@@ -72,6 +110,8 @@ impl Figure {
             modifiers: Modifiers::default(),
             readout: String::new(),
             status: String::new(),
+            scale: 1.0,
+            size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
             test: test_window_dir(),
         }
     }
@@ -84,11 +124,53 @@ impl Figure {
     }
 
     /// Follow the window's new size: the bar keeps its height.
+    ///
+    /// The figure is drawn at the window's physical pixels, so a high-density
+    /// screen shows it sharp instead of stretching a smaller image.
     fn resize(&mut self, size: Size) {
-        let width = size.width.max(1.0).round() as u32;
-        let height = (size.height - BAR_HEIGHT).max(1.0).round() as u32;
+        self.size = size;
+        // The bar keeps its height on screen, so the figure takes the rows the
+        // window has left, in the window's own pixels.
+        let pixels = |length: f32| (length * self.scale).round().max(1.0) as u32;
+        let width = pixels(size.width);
+        let height = pixels(size.height)
+            .saturating_sub(pixels(BAR_HEIGHT))
+            .max(1);
         if self.session.resize(width, height) {
             self.refresh();
+        }
+    }
+
+    /// Follow the window's scale factor: the same logical size now covers more
+    /// physical pixels, so the figure is drawn again at the new resolution.
+    fn rescale(&mut self, scale: f32) {
+        // One rule for the whole window: a pixel is never smaller than a
+        // logical pixel, so the pointer math and the figure agree.
+        let scale = scale.max(1.0);
+        if (scale - self.scale).abs() < f32::EPSILON {
+            return;
+        }
+        self.scale = scale;
+        self.resize(self.size);
+    }
+
+    /// Take the window's id, screen size and scale when the window opens.
+    ///
+    /// A 1440x900 figure on a 2x screen must not ask for a 2880x1800 window
+    /// that no display holds, so the window is cut to the screen first; the
+    /// figure is then drawn once, at the size it ends up with.
+    fn opened(&mut self, id: window::Id, screen: Option<Size>, scale: f32) -> Task<Message> {
+        let fitted = screen.and_then(|screen| fit_window(self.size, screen));
+        if let Some(size) = fitted {
+            self.size = size;
+        }
+        self.rescale(scale);
+        // The scale may be the one the figure already had, so the new size is
+        // applied here; a second call with the same size renders nothing.
+        self.resize(self.size);
+        match fitted {
+            Some(size) => window::resize(id, size),
+            None => Task::none(),
         }
     }
 
@@ -101,7 +183,7 @@ impl Figure {
 
     /// Follow the window pointer: the bar takes the top, the figure the rest.
     fn follow(&mut self, position: Point) {
-        let y = f64::from(position.y) - f64::from(BAR_HEIGHT);
+        let y = (f64::from(position.y) - f64::from(BAR_HEIGHT)) * f64::from(self.scale);
         self.on_bar = y < 0.0;
         if self.on_bar {
             // The bar holds no data, and a drag pauses while the pointer is on
@@ -110,7 +192,7 @@ impl Figure {
             self.readout.clear();
             return;
         }
-        self.moved(f64::from(position.x), y);
+        self.moved(f64::from(position.x) * f64::from(self.scale), y);
     }
 
     /// Track a figure pixel, and pan while a drag is held.
@@ -267,6 +349,9 @@ enum Message {
     Save,
     /// One step of the headless test hook.
     Test(usize),
+    /// The window's id, its screen's size in logical pixels, and the pixels it
+    /// draws per logical pixel, read when the window opens.
+    Screen(window::Id, Option<Size>, f32),
 }
 
 fn update(state: &mut Figure, message: Message) -> Task<Message> {
@@ -286,9 +371,11 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
         }
         Message::Event(Event::Mouse(mouse::Event::WheelScrolled { delta })) => state.wheel(delta),
         Message::Event(Event::Window(window::Event::Resized(size))) => state.resize(size),
+        Message::Event(Event::Window(window::Event::Rescaled(scale))) => state.rescale(scale),
         Message::Home => state.home(),
         Message::Save => state.save(),
         Message::Test(step) => return state.test_step(step),
+        Message::Screen(id, screen, scale) => return state.opened(id, screen, scale),
         _ => {}
     }
     Task::none()
@@ -331,8 +418,9 @@ fn subscription(_state: &Figure) -> Subscription<Message> {
 /// Show an interactive session in an Iced window, and block until it closes.
 ///
 /// The window starts at the figure's size plus the bar, capped to fit a typical
-/// screen. A resize lays the figure out again at the window's size, so the
-/// image is never stretched.
+/// screen, and is then capped again to the screen it opened on, in that
+/// screen's own pixels. A resize lays the figure out again at the window's
+/// size, so the image is never stretched.
 pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     require_display()?;
     let (width, height) = session.size();
@@ -356,11 +444,12 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
                 .expect("the figure slot is not poisoned")
                 .take()
                 .expect("iced boots the application once");
-            let task = if figure.test.is_some() {
-                Task::done(Message::Test(0))
-            } else {
-                Task::none()
-            };
+            let mut task = screen_task();
+            if figure.test.is_some() {
+                // The first frame of the test must be at the scale the window
+                // opened with, so the test starts after the screen read.
+                task = task.then(|_| Task::done(Message::Test(0)));
+            }
             (figure, task)
         }
     };
@@ -450,6 +539,45 @@ mod tests {
             "a resize must draw a 400x278 figure"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A window bigger than its screen is cut down to the screen, so a figure
+    /// on a high-density screen still opens inside the display.
+    #[test]
+    fn a_window_bigger_than_its_screen_is_clamped() {
+        // 1440x900 plus the bar, on a screen that shows 960x540 logical pixels.
+        let asked = Size::new(1440.0, 900.0 + BAR_HEIGHT);
+        assert_eq!(
+            fit_window(asked, Size::new(960.0, 540.0)),
+            Some(Size::new(960.0, 540.0))
+        );
+        // One axis too wide is enough to clamp.
+        assert_eq!(
+            fit_window(asked, Size::new(1920.0, 540.0)),
+            Some(Size::new(1440.0, 540.0))
+        );
+        // A window that fits is left alone.
+        assert_eq!(fit_window(asked, Size::new(1440.0, 922.0)), None);
+        assert_eq!(fit_window(asked, Size::new(1920.0, 1080.0)), None);
+    }
+
+    /// A high-density screen draws the figure at its own pixels, so the window
+    /// never stretches a smaller image.
+    #[test]
+    fn a_high_density_screen_draws_the_figure_at_its_own_pixels() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.resize(Size::new(640.0, 300.0 + BAR_HEIGHT));
+        assert_eq!(figure.session.size(), (640, 300));
+        figure.rescale(2.0);
+        assert_eq!(figure.session.size(), (1280, 600));
+        // The pointer is logical and the figure is physical, so the pointer
+        // lands on the pixel it points at.
+        figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
+        assert_eq!(figure.cursor, (640.0, 300.0));
+        figure.rescale(1.0);
+        assert_eq!(figure.session.size(), (640, 300));
+        figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
+        assert_eq!(figure.cursor, (320.0, 150.0));
     }
 
     /// A drag that crosses the bar must not move the view: the bar is not the
