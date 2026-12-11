@@ -43,8 +43,7 @@ everything underneath:
   the `gpui` or the `iced` feature; other builds warn and draw nothing. No wheel
   has either feature yet, so build the extension from a source checkout with
   `maturin develop --release --features gpui` (or `--features iced`). The window shows a small
-  toolbar with Home, Save, Pan and Zoom buttons and a readout of the cursor's x
-  and y values.
+  bar with Home and Save buttons and a readout of the cursor's x and y values.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -124,8 +123,8 @@ server. The wheel
 zooms about the pointer, a drag pans, a double-click or `Home` resets, the
 arrow keys pan, `+`/`-` zoom and `Ctrl+S` (`Cmd+S` on macOS) asks for a file
 name: the extension picks PNG, SVG, PDF, WebP or EPS, the figure is written at
-its own size, and the window shows the saved path. A toolbar at the top has
-the same Home, Save, Pan and Zoom actions and shows the cursor's x and y
+its own size, and the window shows the saved path. A bar at the top, above the
+figure, has Home and Save buttons and shows the cursor's x and y
 values. See
 [`examples/show.py`](examples/show.py).
 

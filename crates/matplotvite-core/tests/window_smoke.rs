@@ -94,8 +94,7 @@ fn the_window_gestures_change_and_restore_the_image() {
         std::fs::read(dir.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
     };
     let before = read("before.png");
-    let tool_zoomed = read("toolbar-zoom.png");
-    let tool_home = read("toolbar-home.png");
+    let button_home = read("button-home.png");
     let zoomed = read("zoom.png");
     let panned = read("pan.png");
     let reset = read("reset.png");
@@ -113,8 +112,7 @@ fn the_window_gestures_change_and_restore_the_image() {
     let drag_step = read("drag-step.png");
     for (name, bytes) in [
         ("before", &before),
-        ("toolbar-zoom", &tool_zoomed),
-        ("toolbar-home", &tool_home),
+        ("button-home", &button_home),
         ("zoom", &zoomed),
         ("pan", &panned),
         ("reset", &reset),
@@ -138,13 +136,9 @@ fn the_window_gestures_change_and_restore_the_image() {
         (640, 300),
         "the figure starts at its size"
     );
-    assert_ne!(
-        tool_zoomed, before,
-        "the Zoom button must turn a drag into a zoom to the box"
-    );
     assert_eq!(
-        tool_home, before,
-        "the Home button must restore every panel"
+        button_home, before,
+        "the Home button on the bar must restore every panel"
     );
     assert_ne!(
         before, zoomed,
