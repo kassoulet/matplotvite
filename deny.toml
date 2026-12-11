@@ -30,12 +30,27 @@ allow = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
     "MIT",
     "OFL-1.1",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
 ]
+# MPL-2.0 is file-level copyleft: it reaches the files of the crate itself,
+# not the code that calls it. These three crates are not part of the library
+# we ship, so the exception stays per crate instead of allowing the licence for
+# every dependency.
+#   cbindgen: build-time header generator for the Apple window platform.
+#   dwrote: Windows-only font matching inside the optional GPUI renderer.
+#   option-ext: Option helpers used by the optional GPUI font finder.
+exceptions = [
+    { crate = "cbindgen", allow = ["MPL-2.0"] },
+    { crate = "dwrote", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+]
+
 confidence-threshold = 0.9
 # The bundled font licences are intentionally listed even though cargo-deny
 # only sees Cargo packages.
@@ -56,6 +71,11 @@ deny = [
 skip-tree = [
     { crate = "svg2pdf@0.13.0", reason = "its documented older usvg/pdf-writer stack is intentionally pinned" },
     { crate = "gpui@0.3.0", reason = "the optional window backend for show() pins its own resvg/usvg 0.49 and image stack next to the core renderer's resvg 0.50; the `gpui` feature is off by default and the window only displays the rendered PNG" },
+    { crate = "iced@0.14.0", reason = "the second optional window backend pins its own winit, Wayland, font and windowing stack next to GPUI's and the core renderer's; the `iced` feature is off by default and the window only displays the rendered PNG" },
+    # The `gpui` feature takes these crates directly, so skipping `gpui` alone
+    # leaves their own Wayland/accesskit and wgpu duplicates in the check.
+    { crate = "gpui_platform_linux@0.3.0", reason = "the optional GPUI window stack pins its own Wayland and accesskit versions" },
+    { crate = "gpui_renderer_wgpu@0.3.0", reason = "the optional GPUI renderer pins its own wgpu and font versions" },
 ]
 
 [sources]
