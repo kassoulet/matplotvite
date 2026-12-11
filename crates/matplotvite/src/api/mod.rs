@@ -282,15 +282,22 @@ impl Figure {
     /// The window starts at the same PNG that `savefig` writes, sized to the
     /// figure and capped to fit a typical screen. The wheel zooms about the
     /// pointer and the figure is drawn again inside the window. The arrow keys
-    /// pan and plus and minus zoom, on the panel under the pointer. Ctrl+S
-    /// (Cmd+S on macOS) saves the figure at its own size, at the current limits,
-    /// to `matplotvite-figure.png` in the working directory. The call blocks until
-    /// the window closes and needs a display server.
+    /// pan and plus and minus zoom, on the panel under the pointer. A bar at the
+    /// top has Home, Save, Pan and Zoom buttons, and shows the data values under
+    /// the pointer; the Pan and Zoom buttons choose whether a left drag moves the
+    /// view or zooms to the dragged box. Ctrl+S (Cmd+S on macOS) asks where to
+    /// save: the name's extension picks PNG, SVG, PDF, WebP or EPS, and the
+    /// figure is written at its own size, at the current limits, with the saved
+    /// path shown in the window. The call blocks until the window closes and
+    /// needs a display server.
     ///
-    /// The window backend is GPUI, behind the `gpui` feature. Without the
-    /// feature this returns [`ApiError::Render`] with a message that says the
-    /// build has no window backend, because the default build links no GUI
-    /// toolkit.
+    /// The window backend is GPUI, behind the `gpui` feature, or Iced, behind
+    /// the `iced` feature; a build with both uses GPUI. Without either this
+    /// returns [`ApiError::Render`] with a message that says the build has no
+    /// window backend, because the default build links no GUI toolkit. The Iced
+    /// window has the same gestures and Home and Save buttons, but no file
+    /// dialog, so Ctrl+S writes `matplotvite-figure.png` in the working
+    /// directory.
     pub fn show(&self) -> Result<(), ApiError> {
         let options = RenderOptions {
             format: "png".to_string(),

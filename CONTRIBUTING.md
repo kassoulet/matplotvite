@@ -23,8 +23,24 @@ maturin develop --release
 changes take effect from the source tree immediately.
 
 To let `show()` open a window, build with the `gpui` feature:
-`maturin develop --release --features gpui`. On Linux this build also needs the
-fontconfig headers (`libfontconfig1-dev` on Debian and Ubuntu).
+`maturin develop --release --features gpui`. On Linux this build needs the
+window, font and X11 development packages, and a Vulkan driver draws the
+window:
+
+```bash
+sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
+  libvulkan1 mesa-vulkan-drivers
+```
+
+`RUST_FONTCONFIG_DLOPEN=1` before the build drops the need for the fontconfig
+headers, because the window then loads libfontconfig when it starts. The other
+packages are linked during the build and have no such switch. The `window` job
+in CI installs this same list and runs both window tests under Xvfb:
+`cargo test -p matplotvite-core --features gpui --test window_smoke` and
+`cargo test -p matplotvite-core --features iced --test window_smoke_iced`. The
+Iced test needs no build-time packages, so it also runs with Xvfb alone.
 
 ## Checks
 

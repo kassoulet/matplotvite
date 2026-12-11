@@ -3,9 +3,9 @@
 //! The window opens through the GPUI backend, so the test needs a display. CI
 //! runs it under Xvfb; a machine without one skips it. The backend's test hook
 //! (`MATPLOTVITE_TEST_WINDOW`) sends a wheel step, a drag, Ctrl+S, a
-//! double-click, Home, an arrow key and the plus key, resizes the window, presses
-//! Ctrl+S again, saves the frame after each one and closes the window, so `show`
-//! returns on its own.
+//! double-click, Home, Shift and Ctrl wheel steps, the arrow keys and plus and
+//! minus, resizes the window with a drag still held, presses Ctrl+S again, saves
+//! the frame after each step and closes the window, so `show` returns on its own.
 
 #![cfg(feature = "gpui")]
 
@@ -94,22 +94,42 @@ fn the_window_gestures_change_and_restore_the_image() {
         std::fs::read(dir.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
     };
     let before = read("before.png");
+    let tool_zoomed = read("toolbar-zoom.png");
+    let tool_home = read("toolbar-home.png");
     let zoomed = read("zoom.png");
     let panned = read("pan.png");
     let reset = read("reset.png");
     let home = read("home.png");
+    let shift_zoomed = read("shift-zoom.png");
+    let ctrl_zoomed = read("ctrl-zoom.png");
     let key_panned = read("key-pan.png");
     let key_zoomed = read("key-zoom.png");
+    let key_unzoomed = read("key-unzoom.png");
+    let key_left = read("key-left.png");
+    let key_up = read("key-up.png");
+    let key_downed = read("key-down.png");
     let resized = read("resize.png");
+    let drag_hold = read("drag-hold.png");
+    let drag_step = read("drag-step.png");
     for (name, bytes) in [
         ("before", &before),
+        ("toolbar-zoom", &tool_zoomed),
+        ("toolbar-home", &tool_home),
         ("zoom", &zoomed),
         ("pan", &panned),
         ("reset", &reset),
         ("home", &home),
+        ("shift-zoom", &shift_zoomed),
+        ("ctrl-zoom", &ctrl_zoomed),
         ("key-pan", &key_panned),
         ("key-zoom", &key_zoomed),
+        ("key-unzoom", &key_unzoomed),
+        ("key-left", &key_left),
+        ("key-up", &key_up),
+        ("key-down", &key_downed),
         ("resize", &resized),
+        ("drag-hold", &drag_hold),
+        ("drag-step", &drag_step),
     ] {
         assert!(bytes.starts_with(b"\x89PNG"), "{name} is a PNG");
     }
@@ -117,6 +137,14 @@ fn the_window_gestures_change_and_restore_the_image() {
         png_size(&before),
         (640, 300),
         "the figure starts at its size"
+    );
+    assert_ne!(
+        tool_zoomed, before,
+        "the Zoom button must turn a drag into a zoom to the box"
+    );
+    assert_eq!(
+        tool_home, before,
+        "the Home button must restore every panel"
     );
     assert_ne!(
         before, zoomed,
@@ -134,20 +162,46 @@ fn the_window_gestures_change_and_restore_the_image() {
         home, before,
         "Home must restore every panel after a zoom and a pan"
     );
+    assert_ne!(
+        shift_zoomed, before,
+        "Shift and the wheel must zoom the left panel's x axis"
+    );
+    assert_ne!(
+        ctrl_zoomed, before,
+        "Ctrl and the wheel must zoom the left panel's y axis"
+    );
+    assert_ne!(
+        ctrl_zoomed, shift_zoomed,
+        "each modifier must move a different axis"
+    );
     assert_ne!(home, key_panned, "an arrow key must pan the view");
     assert_ne!(key_panned, key_zoomed, "the plus key must zoom the view");
+    assert_ne!(key_zoomed, key_unzoomed, "the minus key must zoom out");
+    assert_ne!(key_unzoomed, key_left, "the left key must pan the view");
+    assert_ne!(key_left, key_up, "the up key must pan the view");
+    assert_ne!(key_up, key_downed, "the down key must pan the view");
     assert_eq!(
         png_size(&resized),
         (400, 300),
         "a resize must draw the figure at the window's new size"
+    );
+    // The pointer was held past the new right edge, so the view clamps it
+    // there: moving back to that edge is a zero-length move and draws nothing.
+    assert_eq!(
+        drag_hold, resized,
+        "a drag held through a resize must not jump"
+    );
+    assert_ne!(
+        drag_step, resized,
+        "the held drag must still pan after the resize"
     );
     let saved = read("matplotvite-figure.png");
     assert_eq!(
         saved, panned,
         "Ctrl+S must save the frame at the current limits"
     );
-    // The hook presses Ctrl+S a second time, after the window shrank, so the
-    // save must still write the whole figure with the zoomed limits.
+    // The hook presses Ctrl+S a second time, after the window shrank and Home
+    // reset every panel, so the save must write the whole figure at autoscale.
     let saved_after_resize = read("matplotvite-figure-1.png");
     assert_eq!(
         png_size(&saved_after_resize),
@@ -155,7 +209,7 @@ fn the_window_gestures_change_and_restore_the_image() {
         "Ctrl+S must save the figure at its own size, not the window's"
     );
     assert_eq!(
-        saved_after_resize, key_zoomed,
+        saved_after_resize, before,
         "the saved figure must show the limits on screen"
     );
     let _ = std::fs::remove_dir_all(&dir);

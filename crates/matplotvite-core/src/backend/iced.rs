@@ -1,0 +1,438 @@
+//! Iced backend: the same figure in an Iced window.
+//!
+//! Iced draws the PNG the renderer writes and hands the same gestures to a
+//! `Session`, so both window backends move the same view. Iced has no file
+//! dialog, so Ctrl+S writes `matplotvite-figure.png` in the working directory,
+//! with a number when the name is taken.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use iced::keyboard::{self, key::Named, Key, Modifiers};
+use iced::mouse::{self, Button, ScrollDelta};
+use iced::widget::{button, column, row, text};
+use iced::{window, Element, Event, Length, Size, Subscription, Task};
+
+use super::save::{self, save_frame, working_dir};
+use super::{gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError};
+
+/// Window title shown by the platform.
+const TITLE: &str = "Matplotvite";
+
+/// Height of the bar under the figure, in logical pixels.
+const BAR_HEIGHT: f32 = 28.0;
+
+/// How long the test hook waits between two gestures, so the window can draw.
+const TEST_STEP: Duration = Duration::from_millis(100);
+
+/// Save the frame the window shows now as `name.png` in `dir`.
+fn save_frames(session: &Session, dir: &Path, name: &str) {
+    if let Ok(png) = session.frame() {
+        let _ = std::fs::write(dir.join(format!("{name}.png")), png);
+    }
+}
+
+/// A drag in progress, in figure pixels.
+#[derive(Clone, Copy)]
+struct Drag {
+    /// Where the button went down, so the panel is chosen at the press point.
+    start: (f64, f64),
+    /// The previous pointer position, for the next step's delta.
+    last: (f64, f64),
+}
+
+/// One figure kept open, with the pointer and the last report.
+struct Figure {
+    session: Session,
+    image: iced::widget::image::Handle,
+    /// The last pointer position, in figure pixels.
+    cursor: (f64, f64),
+    drag: Option<Drag>,
+    /// The modifiers held down, which pick the wheel's axis.
+    modifiers: Modifiers,
+    /// The data under the pointer, as the bar shows it.
+    readout: String,
+    /// The last save's path or error, as the bar shows it.
+    status: String,
+    /// The directory of the test hook, when it runs.
+    test: Option<PathBuf>,
+}
+
+impl Figure {
+    fn new(session: Session, png: Vec<u8>) -> Self {
+        let (width, height) = session.size();
+        Self {
+            session,
+            image: iced::widget::image::Handle::from_bytes(png),
+            cursor: (f64::from(width) / 2.0, f64::from(height) / 2.0),
+            drag: None,
+            modifiers: Modifiers::default(),
+            readout: String::new(),
+            status: String::new(),
+            test: test_window_dir(),
+        }
+    }
+
+    /// The figure's size, which is the area above the bar.
+    fn height(&self) -> f64 {
+        f64::from(self.session.size().1)
+    }
+
+    /// Draw the figure again at its current limits and swap the image.
+    fn refresh(&mut self) {
+        if let Ok(png) = self.session.frame() {
+            self.image = iced::widget::image::Handle::from_bytes(png);
+        }
+    }
+
+    /// Follow the window's new size: the bar keeps its height.
+    fn resize(&mut self, size: Size) {
+        let width = size.width.max(1.0).round() as u32;
+        let height = (size.height - BAR_HEIGHT).max(1.0).round() as u32;
+        if self.session.resize(width, height) {
+            self.refresh();
+        }
+    }
+
+    /// Reset every panel to autoscale.
+    fn home(&mut self) {
+        if self.session.reset() {
+            self.refresh();
+        }
+    }
+
+    /// Track the pointer, and pan while a drag is held.
+    fn moved(&mut self, x: f64, y: f64) {
+        self.cursor = (x, y);
+        if let Some(mut drag) = self.drag {
+            let (dx, dy) = (x - drag.last.0, y - drag.last.1);
+            drag.last = (x, y);
+            self.drag = Some(drag);
+            // Across a panel gap the drag keeps moving the panel it started
+            // on, because the lookup uses the press point.
+            if self.session.pan(drag.start.0, drag.start.1, dx, dy) {
+                self.refresh();
+            }
+        }
+        // The bar sits under the figure, so a pointer past its foot is on the
+        // bar and has no data under it.
+        self.readout = if y > self.height() {
+            String::new()
+        } else {
+            gesture::readout(&mut self.session, x, y)
+        };
+    }
+
+    /// Start a drag on the figure. A press on the bar does nothing.
+    fn press(&mut self) {
+        let (x, y) = self.cursor;
+        if y <= self.height() {
+            self.drag = Some(Drag {
+                start: (x, y),
+                last: (x, y),
+            });
+        }
+    }
+
+    /// Zoom about the pointer, on the axes the modifiers pick.
+    fn wheel(&mut self, delta: ScrollDelta) {
+        let notches = match delta {
+            ScrollDelta::Lines { y, .. } => f64::from(y),
+            ScrollDelta::Pixels { y, .. } => gesture::notches(y),
+        };
+        if notches == 0.0 {
+            return;
+        }
+        let (x, y) = self.cursor;
+        let axes = gesture::wheel_axes(self.modifiers.shift(), self.modifiers.control());
+        if self
+            .session
+            .zoom_axes(x, y, gesture::notch_factor(notches), axes)
+        {
+            self.refresh();
+        }
+    }
+
+    /// Zoom about the pointer by the same step as one wheel notch.
+    fn zoom(&mut self, inward: bool) {
+        let (x, y) = self.cursor;
+        if self
+            .session
+            .zoom_axes(x, y, gesture::key_zoom(inward), Axes::Both)
+        {
+            self.refresh();
+        }
+    }
+
+    /// Move the view with a key, on the panel under the pointer.
+    fn key(&mut self, key: &Key, modifiers: Modifiers) {
+        let name = match key {
+            Key::Named(Named::ArrowLeft) => "left",
+            Key::Named(Named::ArrowRight) => "right",
+            Key::Named(Named::ArrowUp) => "up",
+            Key::Named(Named::ArrowDown) => "down",
+            _ => "",
+        };
+        let (x, y) = self.cursor;
+        let (width, height) = self.session.size();
+        if let Some((dx, dy)) = gesture::key_pan(name, width, height) {
+            if self.session.pan(x, y, dx, dy) {
+                self.refresh();
+            }
+            return;
+        }
+        match key {
+            Key::Named(Named::Home) => self.home(),
+            Key::Character(typed) => match typed.as_str() {
+                "s" if modifiers.control() => self.save(),
+                "+" | "=" => self.zoom(true),
+                "-" | "_" => self.zoom(false),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// Play one step of the test hook, then ask for the next one.
+    ///
+    /// The hook sends the same messages the window sends, saves the frame
+    /// after each gesture and closes the window, so a headless test can compare
+    /// the images without a pointer of its own.
+    fn test_step(&mut self, step: usize) -> Task<Message> {
+        let Some(dir) = self.test.clone() else {
+            return Task::none();
+        };
+        match step {
+            0 => {
+                save_frames(&self.session, &dir, "before");
+                // One wheel notch on the left panel zooms both of its axes.
+                self.moved(160.0, 150.0);
+                self.wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 });
+                save_frames(&self.session, &dir, "zoom");
+            }
+            1 => {
+                // A 40 px drag on the right panel moves its content.
+                self.moved(480.0, 150.0);
+                self.press();
+                self.moved(520.0, 150.0);
+                self.drag = None;
+                save_frames(&self.session, &dir, "pan");
+            }
+            2 => {
+                self.home();
+                save_frames(&self.session, &dir, "home");
+            }
+            3 => {
+                self.key(&Key::Named(Named::ArrowRight), Modifiers::default());
+                save_frames(&self.session, &dir, "key-pan");
+                self.key(&Key::Character("+".into()), Modifiers::default());
+                save_frames(&self.session, &dir, "key-zoom");
+            }
+            4 => {
+                // Ctrl+S writes the figure at its own size.
+                self.key(&Key::Character("s".into()), Modifiers::CTRL);
+            }
+            5 => {
+                self.resize(Size::new(400.0, 300.0));
+                save_frames(&self.session, &dir, "resize");
+            }
+            _ => return iced::exit(),
+        }
+        // Let the window draw between two steps, so the run is a window run and
+        // not just a state run.
+        Task::perform(async { std::thread::sleep(TEST_STEP) }, move |()| {
+            Message::Test(step + 1)
+        })
+    }
+
+    /// Save the figure at its own size, at the limits on screen.
+    fn save(&mut self) {
+        let dir = working_dir();
+        self.status = save::report(save_frame(&self.session, &dir)).0;
+    }
+}
+
+/// What the window sends back to the figure.
+#[derive(Debug, Clone)]
+enum Message {
+    Event(Event),
+    Home,
+    Save,
+    /// One step of the headless test hook.
+    Test(usize),
+}
+
+fn update(state: &mut Figure, message: Message) -> Task<Message> {
+    match message {
+        Message::Event(Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })) => {
+            state.key(&key, modifiers)
+        }
+        Message::Event(Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers))) => {
+            state.modifiers = modifiers;
+        }
+        Message::Event(Event::Mouse(mouse::Event::CursorMoved { position })) => {
+            state.moved(f64::from(position.x), f64::from(position.y));
+        }
+        Message::Event(Event::Mouse(mouse::Event::ButtonPressed(Button::Left))) => state.press(),
+        Message::Event(Event::Mouse(mouse::Event::ButtonReleased(Button::Left))) => {
+            state.drag = None;
+        }
+        Message::Event(Event::Mouse(mouse::Event::WheelScrolled { delta })) => state.wheel(delta),
+        Message::Event(Event::Window(window::Event::Resized(size))) => state.resize(size),
+        Message::Home => state.home(),
+        Message::Save => state.save(),
+        Message::Test(step) => return state.test_step(step),
+        _ => {}
+    }
+    Task::none()
+}
+
+fn view(state: &Figure) -> Element<'_, Message> {
+    let bar = row![
+        button("Home").on_press(Message::Home),
+        button("Save").on_press(Message::Save),
+        text(&state.readout).size(13),
+        text(&state.status).size(13),
+    ]
+    .spacing(8)
+    .padding(3)
+    .height(Length::Fixed(BAR_HEIGHT));
+    column![
+        iced::widget::image(state.image.clone())
+            .width(Length::Fill)
+            .height(Length::Fill),
+        bar,
+    ]
+    .spacing(0)
+    .into()
+}
+
+fn subscription(_state: &Figure) -> Subscription<Message> {
+    iced::event::listen().map(Message::Event)
+}
+
+/// Show an interactive session in an Iced window, and block until it closes.
+///
+/// The window starts at the figure's size plus the bar, capped to fit a typical
+/// screen. A resize lays the figure out again at the window's size, so the
+/// image is never stretched.
+pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
+    require_display()?;
+    let (width, height) = session.size();
+    let (width, height) = window_size(width, height);
+    // The figure fills the area above the bar.
+    session.resize(width, height);
+    // Draw the first frame before the window exists, so a render error is
+    // reported instead of an empty window.
+    let png = session
+        .frame()
+        .map_err(|error| ShowError::Window(error.into_message()))?;
+    let slot = Arc::new(Mutex::new(Some(Figure::new(session, png))));
+    // Iced boots the application once and the slot holds the figure once, so
+    // the take only fails if that contract changes.
+    #[allow(clippy::expect_used)]
+    let boot = {
+        let slot = Arc::clone(&slot);
+        move || {
+            let figure = slot
+                .lock()
+                .expect("the figure slot is not poisoned")
+                .take()
+                .expect("iced boots the application once");
+            let task = if figure.test.is_some() {
+                Task::done(Message::Test(0))
+            } else {
+                Task::none()
+            };
+            (figure, task)
+        }
+    };
+    iced::application(boot, update, view)
+        .title(TITLE)
+        .subscription(subscription)
+        .window(window::Settings {
+            size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
+            ..window::Settings::default()
+        })
+        .run()
+        .map_err(|error| ShowError::Window(format!("could not open the figure window: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fonts::SANS_FAMILY;
+    use crate::model::{Panel, RenderOptions, Series};
+
+    /// A 640x300 two-panel figure whose hook writes into `dir`.
+    fn figure(dir: PathBuf) -> Figure {
+        let panel = |pos: usize| Panel {
+            pos,
+            dpi: 100.0,
+            font_family: SANS_FAMILY.to_string(),
+            series: vec![Series {
+                x: vec![0.0, 1.0, 2.0].into(),
+                y: vec![0.0, 1.0, 0.0].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let options = RenderOptions {
+            format: "png".to_string(),
+            dpi: 100.0,
+            ..RenderOptions::default()
+        };
+        let session = Session::new((640, 300), (1, 2), vec![panel(0), panel(1)], options);
+        let first = match session.frame() {
+            Ok(png) => png,
+            Err(error) => panic!("the first frame: {}", error.into_message()),
+        };
+        let mut figure = Figure::new(session, first);
+        figure.test = Some(dir);
+        figure
+    }
+
+    /// The hook's script must move the frame and put it back, so a failure in
+    /// the Xvfb test points at the gestures and not at the script.
+    #[test]
+    fn the_test_hook_moves_and_restores_the_frame() {
+        let dir =
+            std::env::temp_dir().join(format!("matplotvite-iced-hook-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let Ok(()) = std::fs::create_dir_all(&dir) else {
+            panic!("cannot make {}", dir.display());
+        };
+        let mut figure = figure(dir.clone());
+        // Steps 0 to 3 and 5; step 4 is Ctrl+S, which writes to the working
+        // directory and so belongs to the window test.
+        for step in [0, 1, 2, 3, 5] {
+            let _ = figure.test_step(step);
+        }
+        let read = |name: &str| match std::fs::read(dir.join(name)) {
+            Ok(bytes) => bytes,
+            Err(error) => panic!("{name}: {error}"),
+        };
+        let before = read("before.png");
+        assert_ne!(before, read("zoom.png"), "the wheel must zoom");
+        assert_ne!(read("zoom.png"), read("pan.png"), "the drag must pan");
+        assert_eq!(read("home.png"), before, "Home must restore every panel");
+        assert_ne!(
+            read("home.png"),
+            read("key-pan.png"),
+            "an arrow key must pan"
+        );
+        assert_ne!(
+            read("key-pan.png"),
+            read("key-zoom.png"),
+            "the plus key must zoom"
+        );
+        // The window grows by the bar, so this resize leaves a 272 px figure.
+        assert_eq!(
+            &read("resize.png")[16..24],
+            &[0, 0, 1, 144, 0, 0, 1, 16],
+            "a resize must draw a 400x272 figure"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -22,6 +22,8 @@ gpui = [
     "dep:gpui_platform_macos",
     "dep:gpui_platform_windows",
 ]
+# A second window backend. `gpui` wins when both features are on.
+iced = ["dep:iced"]
 
 [dependencies]
 pyo3 = { workspace = true, optional = true }
@@ -31,6 +33,15 @@ pyo3 = { workspace = true, optional = true }
 # build-time `embed-resource` dependency forces a newer `toml_parser` on every
 # target. The platform crates below choose the window backends.
 gpui = { version = "0.3", optional = true, default-features = false }
+# The Iced backend draws with tiny-skia on the CPU, so it needs no GPU driver.
+# X11 and Wayland are both kept, as for GPUI, so the window opens on either.
+iced = { version = "0.14", optional = true, default-features = false, features = [
+    "tiny-skia",
+    "x11",
+    "wayland",
+    "image-without-codecs",
+    "thread-pool",
+] }
 numpy = { workspace = true, optional = true }
 ndarray = { workspace = true }
 png = "0.18"

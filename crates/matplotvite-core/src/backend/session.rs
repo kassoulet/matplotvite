@@ -18,6 +18,10 @@ use crate::raster::{direct_eligible, panel_rect, PanelRect};
 use crate::render::{render_figure, RenderError};
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
+/// The smallest part of an axes box a zoom rectangle may cover. A smaller
+/// rectangle is a click that slipped, not a zoom.
+const MIN_ZOOM_FRACTION: f64 = 0.02;
+
 /// Which axes a gesture moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axes {
@@ -148,12 +152,16 @@ impl Session {
     /// of a zoomed detail. The figure keeps its detail and the save still shows
     /// the limits the user chose.
     pub fn saved_frame(&self) -> Result<Vec<u8>, RenderError> {
-        render_figure(
-            self.figure_size,
-            self.grid,
-            &self.panels,
-            self.options.clone(),
-        )
+        self.saved_frame_as(&self.options.format)
+    }
+
+    /// Render the save frame in `format`: `png`, `svg`, `pdf`, `webp` or
+    /// `eps`. The window asks for the format with the name it is given, so a
+    /// save can write a vector file instead of a PNG.
+    pub fn saved_frame_as(&self, format: &str) -> Result<Vec<u8>, RenderError> {
+        let mut options = self.options.clone();
+        options.format = format.to_string();
+        render_figure(self.figure_size, self.grid, &self.panels, options)
     }
 
     /// Zoom the panel under the figure pixel `(x, y)`.
@@ -236,13 +244,15 @@ impl Session {
         if !sx.is_finite() || !sy.is_finite() {
             return false;
         }
+        // The content follows the pointer: a drag to the right shows the data
+        // to the left, and y counts upward while the drag counts down.
         panel.x.lim = Some((
             from_axis(&panel.x, tx0 - sx, base),
             from_axis(&panel.x, tx1 - sx, base),
         ));
         panel.y.lim = Some((
-            from_axis(&panel.y, ty0 - sy, base),
-            from_axis(&panel.y, ty1 - sy, base),
+            from_axis(&panel.y, ty0 + sy, base),
+            from_axis(&panel.y, ty1 + sy, base),
         ));
         self.forget_areas();
         true
@@ -282,12 +292,88 @@ impl Session {
         Some((self.cells[index]?, self.areas.as_ref()?[index]?))
     }
 
-    /// Where a figure pixel falls inside a panel's axes box, as 0..1 on each axis.
+    /// Where a figure pixel falls inside a panel's axes box, as 0..1 on each
+    /// axis, both measured from the box's bottom-left corner.
+    ///
+    /// The renderer draws larger y values higher up, so the fraction counts up
+    /// from the foot of the box and a zoom keeps the data under the pointer.
     fn plot_fraction(&self, index: usize, x: f64, y: f64) -> Option<(f64, f64)> {
         let (cell, plot) = self.plot_area(index)?;
         let fx = ((x - cell.x as f64) / cell.w as f64 - plot.x) / plot.w;
         let fy = ((y - cell.y as f64) / cell.h as f64 - plot.y) / plot.h;
-        Some((fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0)))
+        Some((fx.clamp(0.0, 1.0), (1.0 - fy).clamp(0.0, 1.0)))
+    }
+
+    /// The data values under the figure pixel `(x, y)`, for the hover readout.
+    ///
+    /// The axes boxes are measured on demand, so the values match the frame on
+    /// screen. Returns `None` on a panel's margin, in a gap between panels or
+    /// outside the figure, because no data sits under the pointer there.
+    pub fn data_at(&mut self, x: f64, y: f64) -> Option<(f64, f64)> {
+        let index = self.panel_at(x, y)?;
+        self.ensure_areas();
+        let (cell, plot) = self.plot_area(index)?;
+        let fx = ((x - cell.x as f64) / cell.w as f64 - plot.x) / plot.w;
+        let fy = ((y - cell.y as f64) / cell.h as f64 - plot.y) / plot.h;
+        if !(0.0..=1.0).contains(&fx) || !(0.0..=1.0).contains(&fy) {
+            return None;
+        }
+        let panel = &self.panels[index];
+        let base = log_base(panel);
+        let ((tx0, tx1), (ty0, ty1)) = axis_limits(panel);
+        Some((
+            from_axis(&panel.x, tx0 + fx * (tx1 - tx0), base),
+            from_axis(&panel.y, ty0 + (1.0 - fy) * (ty1 - ty0), base),
+        ))
+    }
+
+    /// Zoom the panel under the press point to the dragged rectangle.
+    ///
+    /// `(x0, y0)` is the press point and `(x1, y1)` the pointer, in figure
+    /// pixels. A rectangle thinner than [`MIN_ZOOM_FRACTION`] of the box is a
+    /// click, not a zoom. The drag may leave the box or the panel; the corners
+    /// are clamped to the visible area.
+    pub fn zoom_rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        if ![x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
+            return false;
+        }
+        let Some(index) = self.panel_at(x0, y0) else {
+            return false;
+        };
+        self.ensure_areas();
+        let (Some((fx0, fy0)), Some((fx1, fy1))) = (
+            self.plot_fraction(index, x0, y0),
+            self.plot_fraction(index, x1, y1),
+        ) else {
+            return false;
+        };
+        let (lo_x, hi_x) = (fx0.min(fx1), fx0.max(fx1));
+        let (lo_y, hi_y) = (fy0.min(fy1), fy0.max(fy1));
+        if hi_x - lo_x < MIN_ZOOM_FRACTION || hi_y - lo_y < MIN_ZOOM_FRACTION {
+            return false;
+        }
+        let panel = &mut self.panels[index];
+        let base = log_base(panel);
+        let ((tx0, tx1), (ty0, ty1)) = axis_limits(panel);
+        let (span_x, span_y) = (tx1 - tx0, ty1 - ty0);
+        let (nx0, nx1) = (tx0 + lo_x * span_x, tx0 + hi_x * span_x);
+        let (ny0, ny1) = (ty0 + lo_y * span_y, ty0 + hi_y * span_y);
+        // A rectangle that covers the whole box is a zoom to the same limits,
+        // and one too thin would divide the span down to nothing.
+        let too_thin = |span: f64, visible: f64| !visible.is_finite() || visible < span * 1e-9;
+        if too_thin(span_x, nx1 - nx0) || too_thin(span_y, ny1 - ny0) {
+            return false;
+        }
+        panel.x.lim = Some((
+            from_axis(&panel.x, nx0, base),
+            from_axis(&panel.x, nx1, base),
+        ));
+        panel.y.lim = Some((
+            from_axis(&panel.y, ny0, base),
+            from_axis(&panel.y, ny1, base),
+        ));
+        self.forget_areas();
+        true
     }
 
     /// The last panel (twin axes excluded) whose cell holds `(x, y)`.
@@ -615,6 +701,19 @@ mod tests {
         assert!(x0 > 0.0 && x1 < 100.0, "{x0}..{x1}");
     }
 
+    #[test]
+    fn a_save_writes_the_format_it_is_asked_for() {
+        let mut session = session();
+        // The fixture keeps default options, and a render needs a dpi.
+        session.options.dpi = 100.0;
+        let png = session.saved_frame_as("png").expect("render a PNG");
+        assert!(png.starts_with(b"\x89PNG"), "a PNG header");
+        let svg = session.saved_frame_as("svg").expect("render an SVG");
+        assert!(svg.starts_with(b"<svg"), "an SVG header");
+        let pdf = session.saved_frame_as("pdf").expect("render a PDF");
+        assert!(pdf.starts_with(b"%PDF"), "a PDF header");
+    }
+
     /// A 320x300 session with two autoscaled panels side by side.
     fn two_panels() -> Session {
         let panel = |pos: usize| Panel {
@@ -697,6 +796,77 @@ mod tests {
         // The anchor sits at 25, so the new span is 12.5..62.5.
         assert!((n0 - 12.5).abs() < 1e-9, "{n0}");
         assert!((n1 - 62.5).abs() < 1e-9, "{n1}");
+    }
+
+    #[test]
+    fn data_at_maps_the_axes_box_to_the_limits() {
+        let mut session = session();
+        // The box covers 10%..90% of the 640x480 cell, x is 0..100 and y 0..200.
+        let centre = session
+            .data_at(320.0, 240.0)
+            .expect("a value at the centre");
+        assert!((centre.0 - 50.0).abs() < 1e-9, "{}", centre.0);
+        assert!((centre.1 - 100.0).abs() < 1e-9, "{}", centre.1);
+        // The renderer draws larger y values higher up.
+        let top = session.data_at(320.0, 48.0).expect("a value at the top");
+        assert!((top.1 - 200.0).abs() < 1e-6, "{}", top.1);
+        let bottom = session.data_at(320.0, 432.0).expect("a value at the foot");
+        assert!(bottom.1.abs() < 1e-6, "{}", bottom.1);
+        // A pointer on the margin or outside the figure has no value.
+        assert_eq!(session.data_at(10.0, 240.0), None);
+        assert_eq!(session.data_at(-5.0, 240.0), None);
+    }
+
+    #[test]
+    fn a_downward_drag_moves_the_limits_up() {
+        let mut session = session();
+        // 48 px is an eighth of the 384 px box, so y moves by 25 of its 200.
+        assert!(session.pan(320.0, 240.0, 0.0, 48.0));
+        let (y0, y1) = session.panels[0].y.lim.expect("the new y limits");
+        // Dragging the content down shows the data above it, not below it.
+        assert!((y0 - 25.0).abs() < 1e-6, "{y0}");
+        assert!((y1 - 225.0).abs() < 1e-6, "{y1}");
+    }
+
+    #[test]
+    fn a_zoom_keeps_the_end_of_the_axis_the_pointer_is_on() {
+        // The foot of the box keeps the smaller y value and the top the larger
+        // one, so a zoom at either edge holds that edge in place.
+        let mut at_foot = session();
+        assert!(at_foot.zoom(320.0, 432.0, 2.0));
+        let (y0, y1) = at_foot.panels[0].y.lim.expect("the new y limits");
+        assert!(y0.abs() < 1e-6, "{y0}");
+        assert!((y1 - 100.0).abs() < 1e-6, "{y1}");
+
+        let mut at_top = session();
+        assert!(at_top.zoom(320.0, 48.0, 2.0));
+        let (y0, y1) = at_top.panels[0].y.lim.expect("the new y limits");
+        assert!((y0 - 100.0).abs() < 1e-6, "{y0}");
+        assert!((y1 - 200.0).abs() < 1e-6, "{y1}");
+    }
+
+    #[test]
+    fn a_zoom_rectangle_frames_the_dragged_corners() {
+        let mut session = session();
+        let (ax, ay) = session.data_at(200.0, 100.0).expect("a value at the press");
+        let (bx, by) = session
+            .data_at(400.0, 300.0)
+            .expect("a value at the pointer");
+        assert!(session.zoom_rect(200.0, 100.0, 400.0, 300.0));
+        let (x0, x1) = session.panels[0].x.lim.expect("the new x limits");
+        assert!(
+            (x0 - ax).abs() < 1e-9 && (x1 - bx).abs() < 1e-9,
+            "{x0}..{x1}"
+        );
+        let (y0, y1) = session.panels[0].y.lim.expect("the new y limits");
+        assert!(
+            (y0 - by).abs() < 1e-9 && (y1 - ay).abs() < 1e-9,
+            "{y0}..{y1}"
+        );
+        // A tiny rectangle is a click that slipped, not a zoom.
+        assert!(!session.zoom_rect(300.0, 200.0, 301.0, 201.0));
+        // A press outside every panel zooms nothing.
+        assert!(!session.zoom_rect(-10.0, -10.0, 100.0, 100.0));
     }
 
     #[test]

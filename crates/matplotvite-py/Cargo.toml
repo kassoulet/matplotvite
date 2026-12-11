@@ -19,6 +19,8 @@ python = []
 # `Figure.show()` in the Python facade opens a GPUI window. Off by default so
 # the default wheel links no GUI toolkit; build with `--features gpui` for it.
 gpui = ["matplotvite-core/gpui"]
+# The Iced window instead. `gpui` wins when both features are on.
+iced = ["matplotvite-core/iced"]
 
 [dependencies]
 matplotvite-core = { version = "0.7.0", path = "../matplotvite-core", features = ["python"] }

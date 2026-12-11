@@ -13,13 +13,14 @@ The window needs a display server and a build with the ``gpui`` feature:
     maturin develop --release --features gpui
     python examples/show.py
 
-Then use these gestures:
+Then use the bar at the top (Home, Save, Pan and Zoom) or these gestures:
 
 - wheel: zoom about the pointer (Shift limits it to x, Ctrl to y)
+- the bar shows the data under the pointer as it moves
 - drag: pan the panel under the pointer
 - double-click or Home: reset every panel to autoscale
 - arrow keys: pan; plus and minus: zoom
-- Ctrl+S (Cmd+S on macOS): save the figure at its own size
+- Ctrl+S (Cmd+S on macOS): choose a name and format, then save the figure
 """
 
 from __future__ import annotations

@@ -427,9 +427,15 @@ class Figure:
 
         The window backend is the GPUI one. The wheel zooms about the pointer
         and the figure is drawn again in the window. The arrow keys pan and
-        plus and minus zoom, on the panel under the pointer. Ctrl+S, or Cmd+S
-        on macOS, saves the figure at its own size, at the current limits, to
-        `matplotvite-figure.png` in the working directory. A build without the
+        plus and minus zoom, on the panel under the pointer. A bar at the top
+        has Home, Save, Pan and Zoom buttons, and shows the data values under
+        the pointer; Pan and Zoom choose whether a left drag moves the view or
+        zooms to the dragged box. Ctrl+S, or Cmd+S on macOS, asks where to save:
+        the name's extension picks PNG, SVG, PDF, WebP or EPS, the figure is
+        written at its own size and at the current limits, and the window shows
+        the saved path. A build with the `iced` feature shows the same window on
+        the Iced toolkit instead, without a file dialog, so Ctrl+S writes
+        `matplotvite-figure.png` in the working directory. A build without a
         backend draws nothing and warns, as matplotlib's non-interactive Agg
         backend does; pass `warn=False` to silence the warning.
         """

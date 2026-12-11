@@ -16,6 +16,8 @@ default = []
 # `Figure::show()` opens the GPUI window from `matplotvite-core`. Off by
 # default so the default build links no GUI toolkit.
 gpui = ["matplotvite-core/gpui"]
+# The Iced window instead. `gpui` wins when both features are on.
+iced = ["matplotvite-core/iced"]
 
 [dependencies]
 # The version requirement keeps the path dependency out of cargo-deny's

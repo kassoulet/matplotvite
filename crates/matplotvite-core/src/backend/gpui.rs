@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{Axes, Session, ShowError};
+use super::save::{self, save_frame, working_dir, write_frame, SAVE_NAME};
+use super::{gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, img, point, px, size, App, AppContext, Bounds, Context, Entity, FocusHandle, Image,
+    div, img, point, px, rgb, size, App, AppContext, Bounds, Context, Entity, FocusHandle, Image,
     ImageFormat, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, Modifiers, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Point,
     QuitMode, Render, ScrollDelta, ScrollEvent, ScrollSource, Styled, TouchPhase, Window,
-    WindowBounds, WindowOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions,
 };
 
 /// Window title shown by the platform.
@@ -27,7 +29,100 @@ const TEST_RESIZE: (u32, u32) = (400, 300);
 /// Frames the test hook waits for the platform to report the new window size.
 const TEST_RESIZE_FRAMES: u32 = 60;
 
+/// Height of the button bar at the top of the window, in figure pixels.
+const TOOLBAR_HEIGHT: f32 = 28.0;
+/// Left edge of the first button.
+const BUTTON_LEFT: f32 = 6.0;
+/// Distance from the left edge of one button to the left edge of the next.
+const BUTTON_WIDTH: f32 = 56.0;
+/// Gap between two buttons, which belongs to neither.
+const BUTTON_GAP: f32 = 4.0;
+/// Top edge and height of each button inside the bar.
+const BUTTON_TOP: f32 = 3.0;
+const BUTTON_HEIGHT: f32 = 22.0;
+/// Width of the close button at the right end of the bar.
+const CLOSE_WIDTH: f32 = 22.0;
+
+/// The left edge of the close button in a window `width` pixels wide.
+fn close_left(width: f64) -> f64 {
+    width - BUTTON_LEFT as f64 - CLOSE_WIDTH as f64
+}
+
+/// What a left drag does: move the view, or draw a box to zoom into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tool {
+    Pan,
+    Zoom,
+}
+
+/// The button bar's buttons, from left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ToolbarButton {
+    Home,
+    Save,
+    Pan,
+    Zoom,
+    Close,
+}
+
+/// The toolbar button at a figure pixel, or `None` for the figure itself.
+///
+/// The buttons sit at fixed places, so a test can click one without a layout
+/// pass, and a drag that starts on the bar never moves the figure.
+fn toolbar_button(x: f64, y: f64, width: f64) -> Option<ToolbarButton> {
+    if !(0.0..TOOLBAR_HEIGHT as f64).contains(&y) {
+        return None;
+    }
+    // The close button sits at the right end, so its place follows the width.
+    let close = close_left(width);
+    if (close..close + (CLOSE_WIDTH - BUTTON_GAP) as f64).contains(&x) {
+        return Some(ToolbarButton::Close);
+    }
+    let inside = x - BUTTON_LEFT as f64;
+    if inside < 0.0 {
+        return None;
+    }
+    let index = (inside / BUTTON_WIDTH as f64).floor() as usize;
+    // The gap after a button belongs to no button.
+    if inside - index as f64 * BUTTON_WIDTH as f64 > (BUTTON_WIDTH - BUTTON_GAP) as f64 {
+        return None;
+    }
+    match index {
+        0 => Some(ToolbarButton::Home),
+        1 => Some(ToolbarButton::Save),
+        2 => Some(ToolbarButton::Pan),
+        3 => Some(ToolbarButton::Zoom),
+        _ => None,
+    }
+}
+
+/// One toolbar button, drawn at the place [`toolbar_button`] tests for.
+fn button(index: usize, label: &str, active: bool) -> impl IntoElement {
+    div()
+        .absolute()
+        .left(px(BUTTON_LEFT + index as f32 * BUTTON_WIDTH))
+        .top(px(BUTTON_TOP))
+        .w(px(BUTTON_WIDTH - BUTTON_GAP))
+        .h(px(BUTTON_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .bg(if active { rgb(0x2563eb) } else { rgb(0x374151) })
+        .text_color(rgb(0xf9fafb))
+        .text_xs()
+        .child(label.to_string())
+}
+
+/// What the last save did: one line over the figure, red when it failed.
+#[derive(Clone)]
+struct Status {
+    text: String,
+    failed: bool,
+}
+
 /// A drag in progress, in figure pixels.
+#[derive(Clone, Copy)]
 struct Drag {
     /// Where the button went down, so the panel is chosen at the press point.
     start: (f64, f64),
@@ -49,6 +144,15 @@ struct SessionView {
     cursor: (f64, f64),
     focus: FocusHandle,
     drag: Option<Drag>,
+    /// What a left drag does now: pan or zoom to a box.
+    tool: Tool,
+    /// The box a zoom drag covers, in figure pixels: press and pointer.
+    zoom: Option<(f64, f64, f64, f64)>,
+    /// The text of the cursor readout, empty when no data sits under the
+    /// pointer. The window only repaints when this text changes.
+    readout: String,
+    /// The last save's path or error, cleared by the next gesture.
+    status: Option<Status>,
 }
 
 impl SessionView {
@@ -91,69 +195,177 @@ impl SessionView {
             return;
         };
         self.image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
+        // The view moved, so the save report is out of date.
+        self.status = None;
         cx.notify();
+    }
+
+    /// Ctrl+S: ask where to save, then write the figure there.
+    ///
+    /// The dialog suggests `matplotvite-figure.png` in the working directory,
+    /// and the name's extension picks the format: `png`, `svg`, `pdf`, `webp`
+    /// or `eps`. A desktop with no file dialog, and the headless test hook,
+    /// write that default name instead, so the key always saves and never
+    /// overwrites an earlier save. The window then shows the path it wrote.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let dir = working_dir();
+        // A headless test cannot answer a dialog, so it takes the default name.
+        if test_window_dir().is_some() {
+            let outcome = save_frame(&self.session, &dir);
+            self.write(outcome, cx);
+            return;
+        }
+        let picked = cx.prompt_for_new_path(&dir, Some(SAVE_NAME));
+        cx.spawn(async move |this, cx| {
+            let picked = picked.await;
+            let Some(view) = this.upgrade() else {
+                return;
+            };
+            view.update(cx, |view, cx| match picked {
+                Ok(Ok(Some(path))) => {
+                    let outcome = write_frame(&view.session, &path);
+                    view.write(outcome, cx);
+                }
+                Ok(Ok(None)) => view.show("Save cancelled", false, cx),
+                // No file dialog on this desktop, or the answer was lost: write
+                // the free default name, so the key still saves.
+                _ => {
+                    let outcome = save_frame(&view.session, &dir);
+                    view.write(outcome, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Report the outcome of a save over the figure.
+    fn write(&mut self, outcome: Result<PathBuf, String>, cx: &mut Context<Self>) {
+        let (text, failed) = save::report(outcome);
+        self.show(text, failed, cx);
+    }
+
+    /// Show one line over the figure until the next gesture.
+    fn show(&mut self, text: impl Into<String>, failed: bool, cx: &mut Context<Self>) {
+        self.status = Some(Status {
+            text: text.into(),
+            failed,
+        });
+        cx.notify();
+    }
+
+    /// The bar at the top: the buttons, the title and the close button.
+    ///
+    /// The bar doubles as a title bar, so the window can be moved and closed
+    /// when the desktop draws decorations on the client side.
+    fn toolbar(&self) -> impl IntoElement {
+        let width = self.session.size().0 as f64;
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(TOOLBAR_HEIGHT))
+            .bg(rgb(0x111827))
+            .child(button(0, "Home", false))
+            .child(button(1, "Save", false))
+            .child(button(2, "Pan", self.tool == Tool::Pan))
+            .child(button(3, "Zoom", self.tool == Tool::Zoom))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(BUTTON_LEFT + 4.0 * BUTTON_WIDTH + 8.0))
+                    .top(px(BUTTON_TOP))
+                    .h(px(BUTTON_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .text_color(rgb(0x9ca3af))
+                    .text_sm()
+                    .child(TITLE),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(BUTTON_LEFT + CLOSE_WIDTH))
+                    .top(px(BUTTON_TOP))
+                    .h(px(BUTTON_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .text_color(rgb(0xd1d5db))
+                    .text_sm()
+                    .child(self.readout.clone()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(close_left(width) as f32))
+                    .top(px(BUTTON_TOP))
+                    .w(px(CLOSE_WIDTH - BUTTON_GAP))
+                    .h(px(BUTTON_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .bg(rgb(0x374151))
+                    .text_color(rgb(0xf9fafb))
+                    .text_sm()
+                    .child("\u{00d7}"),
+            )
+    }
+
+    /// Run a toolbar button.
+    fn press(&mut self, button: ToolbarButton, window: &mut Window, cx: &mut Context<Self>) {
+        match button {
+            ToolbarButton::Home => {
+                if self.session.reset() {
+                    self.refresh(cx);
+                }
+            }
+            ToolbarButton::Save => self.save(cx),
+            ToolbarButton::Pan => self.set_tool(Tool::Pan, cx),
+            ToolbarButton::Zoom => self.set_tool(Tool::Zoom, cx),
+            ToolbarButton::Close => window.remove_window(),
+        }
+    }
+
+    /// Switch what a left drag does.
+    fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.tool = tool;
+        self.zoom = None;
+        cx.notify();
+    }
+
+    /// The rectangle a zoom drag covers, as left, top, width and height.
+    fn band(&self) -> Option<(f64, f64, f64, f64)> {
+        let (x0, y0, x1, y1) = self.zoom?;
+        Some((x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs()))
     }
 
     /// Pan or zoom with a key, about the panel under the pointer.
     ///
     /// The arrows move the view in their own direction, so Right shows the
-    /// data to the right. One press moves a tenth of the figure. Plus and
-    /// minus zoom about the pointer by the same step as one wheel notch.
+    /// data to the right. Plus and minus zoom about the pointer by the same
+    /// step as one wheel notch.
     fn key_gesture(&mut self, key: &str, cx: &mut Context<Self>) {
         let (x, y) = self.cursor;
-        let zoom = match key {
-            "+" | "=" | "add" => Some(1.2),
-            "-" | "_" | "subtract" => Some(1.0 / 1.2),
-            _ => None,
-        };
-        if let Some(factor) = zoom {
-            if self.session.zoom_axes(x, y, factor, Axes::Both) {
+        let (width, height) = self.session.size();
+        if let Some((dx, dy)) = gesture::key_pan(key, width, height) {
+            if self.session.pan(x, y, dx, dy) {
                 self.refresh(cx);
             }
             return;
         }
-        let (width, height) = self.session.size();
-        let (step_x, step_y) = (width as f64 * 0.1, height as f64 * 0.1);
-        let (dx, dy) = match key {
-            // The view moves with the arrow, not the content.
-            "right" => (-step_x, 0.0),
-            "left" => (step_x, 0.0),
-            "up" => (0.0, -step_y),
-            "down" => (0.0, step_y),
+        let inward = match key {
+            "+" | "=" | "add" => true,
+            "-" | "_" | "subtract" => false,
             _ => return,
         };
-        if self.session.pan(x, y, dx, dy) {
+        if self
+            .session
+            .zoom_axes(x, y, gesture::key_zoom(inward), Axes::Both)
+        {
             self.refresh(cx);
         }
     }
-}
-
-/// Save the figure at its own size and the session's current limits, and return
-/// the path.
-///
-/// The window follows its size, so saving the window's frame would cut a zoomed
-/// detail down with it. The figure keeps its detail. The window has no file
-/// dialog, so the frame goes to the working directory as
-/// `matplotvite-figure.png`; a taken name gets a number instead, so an earlier
-/// save is never overwritten.
-fn save_frame(session: &Session, dir: &Path) -> Result<PathBuf, String> {
-    let png = session
-        .saved_frame()
-        .map_err(|error| error.into_message())?;
-    let path = free_save_path(dir);
-    std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(path)
-}
-
-/// `matplotvite-figure.png` in `dir`, or the first free `-N` name.
-fn free_save_path(dir: &Path) -> PathBuf {
-    let mut path = dir.join("matplotvite-figure.png");
-    let mut number = 1;
-    while path.exists() {
-        path = dir.join(format!("matplotvite-figure-{number}.png"));
-        number += 1;
-    }
-    path
 }
 
 impl Render for SessionView {
@@ -161,8 +373,11 @@ impl Render for SessionView {
         self.fit(window);
         div()
             .size_full()
+            // Opaque, so a frame that has not drawn its image yet never shows
+            // the desktop through it.
+            .bg(rgb(0xffffff))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                 let keystroke = &event.keystroke;
                 if keystroke.key.eq_ignore_ascii_case("home") {
                     if this.session.reset() {
@@ -172,15 +387,7 @@ impl Render for SessionView {
                     && keystroke.modifiers.secondary(cx)
                 {
                     // Ctrl+S saves on Linux and Windows, Cmd+S on macOS.
-                    let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-                    match save_frame(&this.session, &dir) {
-                        Ok(path) => {
-                            window.set_window_title(&format!("{TITLE} — saved {}", path.display()));
-                        }
-                        Err(error) => {
-                            window.set_window_title(&format!("{TITLE} — could not save: {error}"));
-                        }
-                    }
+                    this.save(cx);
                 } else if !keystroke.modifiers.control
                     && !keystroke.modifiers.platform
                     && !keystroke.modifiers.alt
@@ -191,13 +398,27 @@ impl Render for SessionView {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     let (x, y) = this.point(event.position);
                     this.cursor = (x, y);
+                    let width = this.session.size().0 as f64;
+                    // The bar takes the click, so a press on it never moves the
+                    // figure.
+                    if let Some(button) = toolbar_button(x, y, width) {
+                        this.press(button, window, cx);
+                        return;
+                    }
+                    if y < TOOLBAR_HEIGHT as f64 {
+                        // The free part of the bar drags the window, as a title
+                        // bar does, and never starts a pan on the figure below.
+                        window.start_window_move();
+                        return;
+                    }
                     // A double-click is also a mouse-down; reset instead of
                     // starting a drag.
                     if event.click_count >= 2 {
                         this.drag = None;
+                        this.zoom = None;
                         if this.session.reset_at(x, y) {
                             this.refresh(cx);
                         }
@@ -207,11 +428,31 @@ impl Render for SessionView {
                         start: (x, y),
                         last: (x, y),
                     });
+                    this.zoom = None;
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
                 let (x, y) = this.point(event.position);
                 this.cursor = (x, y);
+                // The readout shows the data under the pointer, and nothing on
+                // the bar itself. Only a changed text repaints the window, so a
+                // pointer that stays inside one value does not redraw.
+                let text = if y < TOOLBAR_HEIGHT as f64 {
+                    String::new()
+                } else {
+                    gesture::readout(&mut this.session, x, y)
+                };
+                if text != this.readout {
+                    this.readout = text;
+                    cx.notify();
+                }
+                let Some(drag) = this.drag else {
+                    return;
+                };
+                if this.tool == Tool::Zoom {
+                    this.zoom = Some((drag.start.0, drag.start.1, x, y));
+                    return;
+                }
                 let Some(drag) = this.drag.as_mut() else {
                     return;
                 };
@@ -226,42 +467,73 @@ impl Render for SessionView {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _event: &MouseUpEvent, _window, _cx| {
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    let Some(band) = this.zoom.take() else {
+                        this.drag = None;
+                        return;
+                    };
                     this.drag = None;
+                    let (x0, y0, x1, y1) = band;
+                    if this.session.zoom_rect(x0, y0, x1, y1) {
+                        this.refresh(cx);
+                    } else {
+                        cx.notify();
+                    }
                 }),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 // A wheel notch arrives as lines on some platforms and pixels on
-                // others; 40 px of travel is one notch either way.
-                let delta = f32::from(event.delta.pixel_delta(px(40.0)).y) / 40.0;
-                if delta == 0.0 {
+                // others; the shared step counts 40 px as one notch.
+                let notches = gesture::notches(f32::from(event.delta.pixel_delta(px(40.0)).y));
+                if notches == 0.0 {
                     return;
                 }
-                let factor = 1.2f64.powf(delta as f64);
                 let (x, y) = this.point(event.position);
                 this.cursor = (x, y);
-                let axes = if event.modifiers.shift {
-                    Axes::X
-                } else if event.modifiers.control {
-                    Axes::Y
-                } else {
-                    Axes::Both
-                };
-                if this.session.zoom_axes(x, y, factor, axes) {
+                let axes = gesture::wheel_axes(event.modifiers.shift, event.modifiers.control);
+                if this
+                    .session
+                    .zoom_axes(x, y, gesture::notch_factor(notches), axes)
+                {
                     this.refresh(cx);
                 }
             }))
             .child(img(self.image.clone()).size_full())
+            .child(self.toolbar())
+            .when_some(self.band(), |this, (x, y, w, h)| {
+                this.child(
+                    div()
+                        .absolute()
+                        .left(px(x as f32))
+                        .top(px(y as f32))
+                        .w(px(w as f32))
+                        .h(px(h as f32))
+                        .border_1()
+                        .border_color(rgb(0x60a5fa)),
+                )
+            })
+            .when_some(self.status.clone(), |this, status| {
+                this.child(
+                    div()
+                        // The line covers the foot of the figure instead of
+                        // moving it, so a gesture still maps to the same pixel.
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .px_2()
+                        .py_1()
+                        .bg(if status.failed {
+                            rgb(0x7f1d1d)
+                        } else {
+                            rgb(0x1f2933)
+                        })
+                        .text_color(rgb(0xffffff))
+                        .text_sm()
+                        .child(status.text),
+                )
+            })
     }
-}
-
-/// Whether a display server is reachable, so `show` fails fast instead of
-/// waiting for a window that can never open (a headless server or CI job).
-/// Linux can run without one; macOS and Windows always have a window session.
-fn has_display() -> bool {
-    !cfg!(target_os = "linux")
-        || std::env::var_os("WAYLAND_DISPLAY").is_some()
-        || std::env::var_os("DISPLAY").is_some()
 }
 
 /// Build the app on the platform crate for this target. The `gpui_platform`
@@ -289,12 +561,71 @@ fn application() -> Result<gpui::Application, ShowError> {
     Ok(gpui::Application::with_platform(Rc::new(platform)))
 }
 
-/// Test hook: when `MATPLOTVITE_TEST_WINDOW` names a directory, the window saves
-/// the frame after each gesture (a wheel step, a drag, a double-click, Home, an
-/// arrow key and the plus key), resizes itself, presses Ctrl+S again and closes,
-/// so a headless test can compare the images.
-fn test_window_dir() -> Option<PathBuf> {
-    std::env::var_os("MATPLOTVITE_TEST_WINDOW").map(PathBuf::from)
+/// Press the left button at `at`; `clicks` counts a double-click.
+fn press(window: &mut Window, cx: &mut App, at: Point<Pixels>, clicks: usize) {
+    window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: clicks,
+            first_mouse: false,
+        }),
+        cx,
+    );
+}
+
+/// Move the pointer with the left button held.
+fn move_held(window: &mut Window, cx: &mut App, at: Point<Pixels>) {
+    window.dispatch_event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: at,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::none(),
+        }),
+        cx,
+    );
+}
+
+/// Release the left button at `at`.
+fn release(window: &mut Window, cx: &mut App, at: Point<Pixels>) {
+    window.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        }),
+        cx,
+    );
+}
+
+/// Drag with the left button from `from` to `to`.
+fn drag(window: &mut Window, cx: &mut App, from: Point<Pixels>, to: Point<Pixels>) {
+    press(window, cx, from, 1);
+    move_held(window, cx, to);
+    release(window, cx, to);
+}
+
+/// Click a toolbar button by its index, as a pointer would.
+fn click_toolbar(window: &mut Window, cx: &mut App, index: usize) {
+    let at = point(
+        px(BUTTON_LEFT + index as f32 * BUTTON_WIDTH + (BUTTON_WIDTH - BUTTON_GAP) / 2.0),
+        px(BUTTON_TOP + BUTTON_HEIGHT / 2.0),
+    );
+    press(window, cx, at, 1);
+    release(window, cx, at);
+}
+
+/// A wheel notch for the test hook at `position`, with the given modifiers.
+fn scroll(position: Point<Pixels>, notches: f32, modifiers: Modifiers) -> PlatformInput {
+    PlatformInput::Scroll(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(40.0 * notches))),
+        modifiers,
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    })
 }
 
 /// A key press for the test hook: the key name and its modifiers.
@@ -310,20 +641,32 @@ fn key_down(key: &str, modifiers: Modifiers) -> PlatformInput {
     })
 }
 
+/// A key press with Ctrl held, for Ctrl+S.
+fn ctrl_key(key: &str) -> PlatformInput {
+    key_down(
+        key,
+        Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    )
+}
+
 /// The frame the view shows now, as the bytes of its PNG.
 fn frame(view: &Entity<SessionView>, cx: &mut App) -> Vec<u8> {
     view.read(cx).image.bytes.clone()
 }
 
-/// Save the current frame as `name.png` and close the window.
-fn save_and_quit(view: &Entity<SessionView>, cx: &mut App, dir: &Path, name: &str) {
-    let png = frame(view, cx);
-    let _ = std::fs::write(dir.join(format!("{name}.png")), png);
-    cx.quit();
+/// Write `name.png` beside the frames the test reads.
+fn write_png(dir: &Path, name: &str, bytes: &[u8]) {
+    let _ = std::fs::write(dir.join(format!("{name}.png")), bytes);
 }
 
+/// The rest of the test, once the frame is drawn at the new window size.
+type AfterResize = fn(Entity<SessionView>, &mut Window, &mut App, PathBuf);
+
 /// Wait until the view holds the frame drawn at the window's new size, then
-/// press Ctrl+S and close the window.
+/// hand over to `next`.
 ///
 /// The platform reports a resize on a later event, so the number of frames is
 /// not fixed. Each frame checks the size the view drew at and asks for one more
@@ -334,32 +677,53 @@ fn wait_for_resize(
     cx: &mut App,
     dir: PathBuf,
     frames_left: u32,
+    next: AfterResize,
 ) {
     // A next-frame callback runs after a frame, so this is the size of the frame
     // the view shows now.
     let drew = view.read(cx).session.size();
     if drew == TEST_RESIZE {
-        // The save writes the figure's own size, not the window's.
-        window.dispatch_event(
-            key_down(
-                "s",
-                Modifiers {
-                    control: true,
-                    ..Modifiers::default()
-                },
-            ),
-            cx,
-        );
-        save_and_quit(&view, cx, &dir, "resize");
+        next(view, window, cx, dir);
         return;
     }
     if frames_left == 0 {
+        // The size check in the test reports the failure; the frames are still
+        // written so it can say which one is wrong.
         let (want_width, want_height) = TEST_RESIZE;
         eprintln!("the figure stayed at {drew:?}, not {want_width}x{want_height}");
-        save_and_quit(&view, cx, &dir, "resize");
+        next(view, window, cx, dir);
         return;
     }
-    window.on_next_frame(move |window, cx| wait_for_resize(view, window, cx, dir, frames_left - 1));
+    window.on_next_frame(move |window, cx| {
+        wait_for_resize(view, window, cx, dir, frames_left - 1, next)
+    });
+}
+
+/// Check a drag that is still held when the window shrank, then save and close.
+///
+/// The press point stays inside the right panel after the resize, so the drag
+/// still pans. The pointer was at 450 px, past the new 400 px edge, and the view
+/// clamps it there. A move back to 400 px is then a zero-length move and must
+/// not draw a new frame; without the clamp it would pan by the 50 px gap.
+fn after_resize(view: Entity<SessionView>, window: &mut Window, cx: &mut App, dir: PathBuf) {
+    // The frame drawn at the new size, before the drag moves again.
+    write_png(&dir, "resize", &frame(&view, cx));
+
+    move_held(window, cx, point(px(400.0), px(290.0)));
+    write_png(&dir, "drag-hold", &frame(&view, cx));
+
+    // A real step still pans, so the equality above is the clamp and not a drag
+    // that stopped working.
+    let step = point(px(410.0), px(290.0));
+    move_held(window, cx, step);
+    write_png(&dir, "drag-step", &frame(&view, cx));
+    release(window, cx, step);
+
+    // Home returns every panel to autoscale, so the save writes the frame the
+    // window opened with, at the figure's own size.
+    window.dispatch_event(key_down("home", Modifiers::none()), cx);
+    window.dispatch_event(ctrl_key("s"), cx);
+    cx.quit();
 }
 
 /// Play the test gestures on a window and record what each one drew.
@@ -368,8 +732,10 @@ fn wait_for_resize(
 /// must write the panned frame to the working directory, and the double-click
 /// must restore the panel under the pointer, because it returns that panel to
 /// autoscale. Home then restores every panel, so its frame equals the first
-/// one. An arrow key must pan and the plus key must zoom, with no wheel. The
-/// last frame must be drawn at the window's new size after a resize.
+/// one. Shift and Ctrl with the wheel must zoom one axis each, so their frames
+/// differ. Right pans, plus zooms, minus zooms out, and Left, Up and Down pan in
+/// their own directions, with no wheel. A drag held through a resize must not
+/// jump, and Home must reset every panel before the last save.
 fn drive_test_gestures(view: Entity<SessionView>, window: &mut Window, cx: &mut App, dir: &Path) {
     let viewport = window.viewport_size();
     let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
@@ -379,55 +745,64 @@ fn drive_test_gestures(view: Entity<SessionView>, window: &mut Window, cx: &mut 
     let right = point(px(width * 3.0 / 4.0), px(height / 2.0));
     let before = frame(&view, cx);
 
-    // One wheel notch on the left panel zooms both of its axes.
-    window.dispatch_event(
-        PlatformInput::Scroll(ScrollEvent {
-            position: left,
-            delta: ScrollDelta::Pixels(point(px(0.0), px(40.0))),
-            modifiers: Modifiers::none(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        }),
+    // The Zoom button turns a left drag into a zoom to the dragged box, and the
+    // Home button restores the view.
+    click_toolbar(window, cx, 3);
+    drag(
+        window,
         cx,
+        point(px(60.0), px(60.0)),
+        point(px(150.0), px(130.0)),
     );
+    let tool_zoomed = frame(&view, cx);
+    click_toolbar(window, cx, 0);
+    let tool_home = frame(&view, cx);
+    // Back to the pan tool, so the drags below move the view.
+    click_toolbar(window, cx, 2);
+
+    // One wheel notch on the left panel zooms both of its axes.
+    window.dispatch_event(scroll(left, 1.0, Modifiers::none()), cx);
     let zoomed = frame(&view, cx);
 
     // A 40 px drag on the right panel moves its content with the pointer.
-    let start = point(right.x - px(20.0), right.y);
-    let end = point(right.x + px(20.0), right.y);
-    window.dispatch_event(
-        PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
-            position: start,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-            first_mouse: false,
-        }),
+    drag(
+        window,
         cx,
-    );
-    window.dispatch_event(
-        PlatformInput::MouseMove(MouseMoveEvent {
-            position: end,
-            pressed_button: Some(MouseButton::Left),
-            modifiers: Modifiers::none(),
-        }),
-        cx,
-    );
-    window.dispatch_event(
-        PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Left,
-            position: end,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-        }),
-        cx,
+        point(right.x - px(20.0), right.y),
+        point(right.x + px(20.0), right.y),
     );
     let panned = frame(&view, cx);
 
     // Ctrl+S saves the figure at its own size with these limits.
+    window.dispatch_event(ctrl_key("s"), cx);
+
+    // A double-click on the left panel resets only that panel to autoscale.
+    press(window, cx, left, 2);
+    let reset = frame(&view, cx);
+
+    // Home restores every panel, so the frame returns to autoscale.
+    window.dispatch_event(key_down("home", Modifiers::none()), cx);
+    let home = frame(&view, cx);
+
+    // Shift limits the wheel to the x axis and Ctrl to the y axis, so the two
+    // modifiers must draw two different frames.
     window.dispatch_event(
-        key_down(
-            "s",
+        scroll(
+            left,
+            1.0,
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        ),
+        cx,
+    );
+    let shift_zoomed = frame(&view, cx);
+    window.dispatch_event(key_down("home", Modifiers::none()), cx);
+    window.dispatch_event(
+        scroll(
+            left,
+            1.0,
             Modifiers {
                 control: true,
                 ..Modifiers::default()
@@ -435,63 +810,61 @@ fn drive_test_gestures(view: Entity<SessionView>, window: &mut Window, cx: &mut 
         ),
         cx,
     );
+    let ctrl_zoomed = frame(&view, cx);
 
-    // A double-click on the left panel resets only that panel to autoscale.
-    window.dispatch_event(
-        PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
-            position: left,
-            modifiers: Modifiers::none(),
-            click_count: 2,
-            first_mouse: false,
-        }),
-        cx,
-    );
-    let reset = frame(&view, cx);
-
-    // Home restores every panel, so the frame returns to autoscale.
+    // The keyboard moves the view without a wheel: Right pans, plus zooms,
+    // minus zooms out, and Left, Up and Down pan in their own directions.
     window.dispatch_event(key_down("home", Modifiers::none()), cx);
-    let home = frame(&view, cx);
-
-    // The keyboard moves the view without a wheel: Right pans, plus zooms.
     window.dispatch_event(key_down("right", Modifiers::none()), cx);
     let key_panned = frame(&view, cx);
     window.dispatch_event(key_down("+", Modifiers::none()), cx);
     let key_zoomed = frame(&view, cx);
+    window.dispatch_event(key_down("-", Modifiers::none()), cx);
+    let key_unzoomed = frame(&view, cx);
+    window.dispatch_event(key_down("left", Modifiers::none()), cx);
+    let key_left = frame(&view, cx);
+    window.dispatch_event(key_down("up", Modifiers::none()), cx);
+    let key_up = frame(&view, cx);
+    window.dispatch_event(key_down("down", Modifiers::none()), cx);
+    let key_downed = frame(&view, cx);
 
     for (name, bytes) in [
         ("before", &before),
+        ("toolbar-zoom", &tool_zoomed),
+        ("toolbar-home", &tool_home),
         ("zoom", &zoomed),
         ("pan", &panned),
         ("reset", &reset),
         ("home", &home),
+        ("shift-zoom", &shift_zoomed),
+        ("ctrl-zoom", &ctrl_zoomed),
         ("key-pan", &key_panned),
         ("key-zoom", &key_zoomed),
+        ("key-unzoom", &key_unzoomed),
+        ("key-left", &key_left),
+        ("key-up", &key_up),
+        ("key-down", &key_downed),
     ] {
-        let _ = std::fs::write(dir.join(format!("{name}.png")), bytes);
+        write_png(dir, name, bytes);
     }
 
-    // The figure follows the window: the last frame is drawn at the new size.
+    // Start a drag on the right panel and hold it through the resize. The press
+    // point stays inside that panel after the shrink; the pointer does not, so
+    // the view clamps it to the new edge.
+    press(window, cx, point(px(350.0), px(290.0)), 1);
+    move_held(window, cx, point(px(450.0), px(290.0)));
+
+    // The figure follows the window: the next frames are drawn at the new size.
     let (width, height) = TEST_RESIZE;
     window.resize(size(px(width as f32), px(height as f32)));
-    wait_for_resize(view, window, cx, dir.to_path_buf(), TEST_RESIZE_FRAMES);
-}
-
-/// Fail fast when no display server can open a window (a headless server or
-/// CI job) instead of waiting for a window that can never open.
-fn require_display() -> Result<(), ShowError> {
-    if has_display() {
-        Ok(())
-    } else {
-        Err(ShowError::Window(
-            "no display server; set DISPLAY or WAYLAND_DISPLAY to open a figure window".to_string(),
-        ))
-    }
-}
-
-/// Window size for a figure, capped so a large figure still fits on screen.
-fn window_size(width: u32, height: u32) -> (f32, f32) {
-    (width.clamp(1, 1440) as f32, height.clamp(1, 900) as f32)
+    wait_for_resize(
+        view,
+        window,
+        cx,
+        dir.to_path_buf(),
+        TEST_RESIZE_FRAMES,
+        after_resize,
+    );
 }
 
 /// Open one window and block until it closes.
@@ -510,6 +883,12 @@ fn run_window<V: Render + 'static>(
             let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // Ask the window manager for a title bar and borders. A
+                // compositor that draws decorations on the client side falls
+                // back to the bar inside the window, which can move and close
+                // it.
+                window_decorations: Some(WindowDecorations::Server),
+                window_background: WindowBackgroundAppearance::Opaque,
                 ..Default::default()
             };
             let opened = cx.open_window(options, move |window, cx| {
@@ -542,8 +921,11 @@ fn run_window<V: Render + 'static>(
 /// blocks until it closes. The figure is drawn at the window's size, so a
 /// resize lays it out again instead of stretching it. The wheel zooms about
 /// the pointer and the figure is drawn again inside the running window; the
-/// arrow keys pan and plus and minus zoom. Ctrl+S (Cmd+S on macOS) saves the
-/// figure at its own size, at the current limits, to the working directory.
+/// arrow keys pan and plus and minus zoom. Ctrl+S (Cmd+S on macOS) asks where
+/// to save; the name's extension picks the format, and the figure is written at
+/// its own size, at the current limits. The window shows the saved path, and a
+/// desktop without a file dialog saves `matplotvite-figure.png` in the working
+/// directory instead.
 pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     require_display()?;
     let (width, height) = session.size();
@@ -551,35 +933,64 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     // The figure follows the window, so the first frame is drawn at the window's
     // size. It is drawn before the window exists so a render error is reported
     // instead of an empty window.
-    session.resize(window_width as u32, window_height as u32);
+    session.resize(window_width, window_height);
     let (cursor_x, cursor_y) = session.size();
     // A keyboard gesture starts at the centre, before the pointer moves.
     let cursor = (cursor_x as f64 / 2.0, cursor_y as f64 / 2.0);
     let png = session
         .frame()
         .map_err(|error| ShowError::Window(error.into_message()))?;
-    run_window(window_width, window_height, move |window, cx| {
-        let view = cx.new(|cx| SessionView {
-            image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
-            session,
-            cursor,
-            focus: cx.focus_handle(),
-            drag: None,
-        });
-        // Home resets the view, so the window needs the keyboard.
-        let focus = view.read(cx).focus.clone();
-        focus.focus(window, cx);
-        if let Some(dir) = test_window_dir() {
-            let view = view.clone();
-            // Two frames: the first draws the scene so the gestures can hit the
-            // figure, the second plays them and closes the window. The test
-            // hook closes the window itself, after the resize has been drawn.
-            window.on_next_frame(move |window, _cx| {
-                window.on_next_frame(move |window, cx| {
-                    drive_test_gestures(view, window, cx, &dir);
-                });
+    run_window(
+        window_width as f32,
+        window_height as f32,
+        move |window, cx| {
+            let view = cx.new(|cx| SessionView {
+                image: Arc::new(Image::from_bytes(ImageFormat::Png, png)),
+                session,
+                cursor,
+                focus: cx.focus_handle(),
+                drag: None,
+                tool: Tool::Pan,
+                zoom: None,
+                readout: String::new(),
+                status: None,
             });
-        }
-        view
-    })
+            // Home resets the view, so the window needs the keyboard.
+            let focus = view.read(cx).focus.clone();
+            focus.focus(window, cx);
+            if let Some(dir) = test_window_dir() {
+                let view = view.clone();
+                // Two frames: the first draws the scene so the gestures can hit the
+                // figure, the second plays them and closes the window. The test
+                // hook closes the window itself, after the resize has been drawn.
+                window.on_next_frame(move |window, _cx| {
+                    window.on_next_frame(move |window, cx| {
+                        drive_test_gestures(view, window, cx, &dir);
+                    });
+                });
+            }
+            view
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_toolbar_buttons_have_hit_boxes() {
+        use super::toolbar_button;
+        use super::ToolbarButton::*;
+        // The buttons start at 6 px and are 56 px apart, with a 4 px gap.
+        assert_eq!(toolbar_button(10.0, 14.0, 640.0), Some(Home));
+        assert_eq!(toolbar_button(66.0, 14.0, 640.0), Some(Save));
+        assert_eq!(toolbar_button(122.0, 14.0, 640.0), Some(Pan));
+        assert_eq!(toolbar_button(178.0, 14.0, 640.0), Some(Zoom));
+        // The close button sits at the right end.
+        assert_eq!(toolbar_button(620.0, 14.0, 640.0), Some(Close));
+        // The figure below the bar, the gap between two buttons and the empty
+        // middle of the bar belong to no button.
+        assert_eq!(toolbar_button(10.0, 40.0, 640.0), None);
+        assert_eq!(toolbar_button(61.0, 14.0, 640.0), None);
+        assert_eq!(toolbar_button(400.0, 14.0, 640.0), None);
+    }
 }

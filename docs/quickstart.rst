@@ -93,7 +93,11 @@ matplotlib program runs unchanged too:
    fig.show()
 
 The window follows its own size and draws the figure again on every change.
-The gestures replace the matplotlib toolbar:
+A bar at the top has ``Home``, ``Save``, ``Pan`` and ``Zoom`` buttons, the
+window title, the data values under the pointer and a close button. Drag the
+free part of the bar to move the window. The window asks the desktop for a
+title bar and borders; a desktop that draws them inside the window keeps this
+bar instead. The same actions work as gestures:
 
 .. list-table::
    :header-rows: 1
@@ -104,25 +108,38 @@ The gestures replace the matplotlib toolbar:
      - the wheel, or ``+`` and ``-``
    * - Zoom one axis
      - Shift and the wheel for x, Ctrl and the wheel for y
+   * - Zoom to a box
+     - the ``Zoom`` button, then drag a box
    * - Pan
      - drag, or an arrow key
    * - Reset every panel
-     - a double-click, or ``Home``
+     - a double-click, ``Home``, or the ``Home`` button
    * - Save the figure
-     - ``Ctrl+S``, or ``Cmd+S`` on macOS
+     - ``Ctrl+S``, ``Cmd+S`` on macOS, or the ``Save`` button
 
-``Ctrl+S`` writes ``matplotvite-figure.png`` in the working directory. A taken
-name gets a number instead. The file has the figure's own size, so a small
-window still saves the whole figure at the limits on screen. There is no file
-dialog and no toolbar.
+``Ctrl+S`` asks where to save, starting in the working directory with
+``matplotvite-figure.png``. The extension picks the format: ``png``, ``svg``,
+``pdf``, ``webp`` or ``eps``, and a name without one gets ``.png``. The file
+has the figure's own size, so a small window still saves the whole figure at
+the limits on screen. The window shows the path it wrote, or why it could not
+write it. A desktop without a file dialog saves ``matplotvite-figure.png`` in
+the working directory instead, and a taken name gets a number. The bar covers
+the top of the figure, so it hides the first few pixels of an image.
 
 .. note::
 
    ``show()`` needs a build with the ``gpui`` feature
-   (``maturin develop --release --features gpui``) and a display server. Other
-   builds warn and draw nothing, as matplotlib's Agg backend does. Matplotlib
-   shows every figure at once and draws hover readouts; matplotvite opens one
-   window per figure, closes it before the next, and has no hover readout.
+   (``maturin develop --release --features gpui``) or the ``iced`` feature
+   (``--features iced``), and a display server. The Iced window has the same
+   gestures and Home and Save buttons, draws on the CPU so it needs no GPU
+   driver, and saves ``matplotvite-figure.png`` in the working directory. On
+   Linux that build needs the fontconfig, xkbcommon and X11 development
+   packages, and a Vulkan driver to draw; the README lists the Debian and
+   Ubuntu names. ``RUST_FONTCONFIG_DLOPEN=1`` before the build drops the
+   fontconfig headers, and the window loads libfontconfig when it starts.
+   Other builds warn and draw nothing, as matplotlib's Agg backend does.
+   Matplotlib shows every figure at once; matplotvite opens one window per
+   figure and closes it before the next.
 
 Group by a column
 -----------------

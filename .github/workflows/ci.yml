@@ -50,6 +50,12 @@ jobs:
         run: |
           cargo check -p matplotvite --features gpui
           cargo check -p matplotvite-py --features gpui
+      # The Iced backend needs no system packages: it draws on the CPU and
+      # loads the display libraries when the window opens.
+      - name: Build the optional Iced backend for show()
+        run: |
+          cargo check -p matplotvite --features iced
+          cargo check -p matplotvite-py --features iced
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -95,6 +101,13 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x1024x24" \
             cargo test -p matplotvite-core --features gpui --test window_smoke -- --nocapture
+      # The Iced backend needs no GBM or Vulkan, so it opens its window on the
+      # same display and runs the same gestures through its own test hook.
+      - name: Run the Iced window test under Xvfb
+        timeout-minutes: 15
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            cargo test -p matplotvite-core --features iced --test window_smoke_iced -- --nocapture
 
   coverage:
     name: Rust coverage
