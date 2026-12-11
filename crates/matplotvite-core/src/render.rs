@@ -7,7 +7,7 @@ use crate::export::{
 };
 use crate::fonts::register_plotters_fonts;
 use crate::model::{Panel, PngCompression, RenderOptions, Suptitle};
-use crate::raster::{direct_eligible, render_png};
+use crate::raster::{direct_eligible, render_png, OVERSAMPLE};
 
 /// Why a figure could not be rendered.
 #[derive(Debug)]
@@ -45,6 +45,127 @@ impl From<String> for RenderError {
     }
 }
 
+/// The detail one window frame is drawn with.
+///
+/// A window draws a new frame for every step of a gesture. On a maximised
+/// window a full frame takes longer than the pointer takes to move, so the
+/// gesture draws a cheaper frame first and the full one when it stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    /// The frame a save writes, at three samples per axis.
+    Full,
+    /// A frame for a gesture in flight, at two samples per axis: about half
+    /// the pixel work of a full frame, and still smooth along a curve.
+    Preview,
+}
+
+impl Detail {
+    /// The most samples per axis this detail may take.
+    fn samples(self) -> u32 {
+        match self {
+            Self::Full => OVERSAMPLE,
+            Self::Preview => 2,
+        }
+    }
+}
+
+/// Reject a canvas that is empty, too large or has an unusable dpi.
+///
+/// The limits defend against integer overflow and unconstrained allocations.
+fn check_canvas(size: (u32, u32), dpi: f64) -> Result<(), RenderError> {
+    const MAX_CANVAS_DIM: u32 = 32768;
+    const MAX_CANVAS_AREA: u64 = 67_108_864; // 2^26 px (~256 MiB RGBA)
+    let (w, h) = size;
+    if w == 0 || h == 0 {
+        return Err(RenderError::InvalidSize(
+            "size dimensions must be at least 1x1".to_string(),
+        ));
+    }
+    if w > MAX_CANVAS_DIM || h > MAX_CANVAS_DIM {
+        return Err(RenderError::InvalidSize(format!(
+            "size {w}x{h} exceeds maximum dimension of {MAX_CANVAS_DIM}px"
+        )));
+    }
+    if (w as u64) * (h as u64) > MAX_CANVAS_AREA {
+        return Err(RenderError::InvalidSize(format!(
+            "total canvas area of {w}x{h} exceeds maximum allowed pixel count of {MAX_CANVAS_AREA}"
+        )));
+    }
+    if !dpi.is_finite() || dpi <= 0.0 {
+        return Err(RenderError::InvalidSize(
+            "dpi must be positive and finite".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Render a figure as raw RGBA pixels, for a window that draws them itself.
+///
+/// The window turns every step of a gesture into a new frame, so encoding a
+/// PNG here and decoding it in the window would cost two full-frame passes per
+/// frame. `detail` trades samples per axis for speed on the frames a gesture
+/// draws while it is still moving.
+pub fn render_rgba(
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: &[Panel],
+    options: &RenderOptions,
+    detail: Detail,
+) -> Result<(u32, u32, Vec<u8>), RenderError> {
+    check_canvas(size, options.dpi)?;
+    register_plotters_fonts();
+    let (w, h) = size;
+    let background = figure_background(options.transparent, options.facecolor.map(|c| c.rgba()));
+    let decorations = FigureDecorations {
+        suptitle: (!options.suptitle.is_empty()).then_some(Suptitle {
+            text: &options.suptitle,
+            family: &options.suptitle_family,
+            size: options.suptitle_size,
+            x: options.suptitle_x,
+            y: options.suptitle_y,
+        }),
+        texts: &options.figure_texts,
+        edgecolor: options.edgecolor.map(|c| c.rgba()),
+    };
+    // A window always draws pixels, so the direct bitmap path is chosen on the
+    // figure's content alone, not on the format the figure would save in.
+    let direct = !options.transparent
+        && decorations.is_empty()
+        && options.figure_images.is_empty()
+        && direct_eligible(panels);
+    if direct {
+        let background = background_pixel(background).map(|pixel| [pixel[0], pixel[1], pixel[2]]);
+        let background = background.ok_or_else(|| {
+            RenderError::Render("direct PNG requires an opaque background".into())
+        })?;
+        let pixmap = render_png(size, grid, panels, background, detail.samples())?;
+        return Ok((pixmap.width(), pixmap.height(), pixmap.data().to_vec()));
+    }
+    let output = RenderOutput {
+        dpi: options.dpi,
+        raster: true,
+        tight_bounds: false,
+    };
+    let (svg, _) = render_svg(
+        size,
+        grid,
+        panels,
+        &options.figure_images,
+        background,
+        decorations,
+        output,
+    )?;
+    let pixmap = rasterize(&svg, w, h, options.transparent)?;
+    // The direct path fills an opaque background, so its pixels are already
+    // straight-alpha; a transparent figure needs the conversion.
+    let pixels = if options.transparent {
+        crate::export::demultiply(&pixmap)
+    } else {
+        pixmap.data().to_vec()
+    };
+    Ok((pixmap.width(), pixmap.height(), pixels))
+}
+
 /// Render a figure and return its encoded bytes.
 ///
 /// The Python layer owns path handling and format inference; this function only
@@ -73,29 +194,7 @@ pub fn render_figure(
     } = options;
     register_plotters_fonts();
     let (w, h) = size;
-    // Defend against integer overflow and unconstrained allocations (DoS)
-    const MAX_CANVAS_DIM: u32 = 32768;
-    const MAX_CANVAS_AREA: u64 = 67_108_864; // 2^26 px (~256 MiB RGBA)
-    if w == 0 || h == 0 {
-        return Err(RenderError::InvalidSize(
-            "size dimensions must be at least 1x1".to_string(),
-        ));
-    }
-    if w > MAX_CANVAS_DIM || h > MAX_CANVAS_DIM {
-        return Err(RenderError::InvalidSize(format!(
-            "size {w}x{h} exceeds maximum dimension of {MAX_CANVAS_DIM}px"
-        )));
-    }
-    if (w as u64) * (h as u64) > MAX_CANVAS_AREA {
-        return Err(RenderError::InvalidSize(format!(
-            "total canvas area of {w}x{h} exceeds maximum allowed pixel count of {MAX_CANVAS_AREA}"
-        )));
-    }
-    if !dpi.is_finite() || dpi <= 0.0 {
-        return Err(RenderError::InvalidSize(
-            "dpi must be positive and finite".to_string(),
-        ));
-    }
+    check_canvas(size, dpi)?;
     let fmt = format.to_ascii_lowercase();
     if !matches!(fmt.as_str(), "png" | "svg" | "pdf" | "webp" | "eps") {
         return Err(RenderError::UnsupportedFormat(format!(
@@ -150,7 +249,7 @@ pub fn render_figure(
         let background = direct_background.ok_or_else(|| {
             RenderError::Render("direct PNG requires an opaque background".into())
         })?;
-        let pixmap = render_png(size, grid, panels, background)?;
+        let pixmap = render_png(size, grid, panels, background, OVERSAMPLE)?;
         let pixmap = match if tight {
             content_bbox(
                 &pixmap,
@@ -277,6 +376,32 @@ mod tests {
         let text = String::from_utf8(svg).expect("SVG is UTF-8");
         assert!(text.starts_with("<svg"));
         assert!(text.contains("Smoke"));
+    }
+
+    #[test]
+    fn a_preview_frame_has_the_same_size_and_fewer_details() {
+        // Two panels take the direct bitmap path, where the detail matters.
+        let panels = [smoke_panel(), smoke_panel()];
+        let options = smoke_options("png");
+        let full =
+            render_rgba((320, 240), (1, 2), &panels, &options, Detail::Full).expect("a full frame");
+        let preview = render_rgba((320, 240), (1, 2), &panels, &options, Detail::Preview)
+            .expect("a preview frame");
+        assert_eq!((full.0, full.1), (320, 240));
+        assert_eq!((preview.0, preview.1), (full.0, full.1));
+        assert_eq!(preview.2.len(), 320 * 240 * 4, "one RGBA pixel per point");
+        assert!(preview.2 != full.2, "the preview takes fewer samples");
+    }
+
+    #[test]
+    fn a_window_frame_is_opaque_and_needs_no_png() {
+        let options = smoke_options("png");
+        let (width, height, pixels) =
+            render_rgba((64, 48), (1, 1), &[smoke_panel()], &options, Detail::Full)
+                .expect("a window frame");
+        assert_eq!((width, height), (64, 48));
+        // The window draws every pixel, so no alpha may be left over.
+        assert!(pixels.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
     }
 
     #[test]

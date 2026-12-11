@@ -760,7 +760,7 @@ pub fn encode_png(
 /// Convert a premultiplied pixmap to straight-alpha RGBA in one allocation.
 /// `Pixmap::to_owned().take_demultiplied()` did the same conversion but first
 /// cloned the entire pixmap.
-fn demultiply(pixmap: &tiny_skia::Pixmap) -> Vec<u8> {
+pub(crate) fn demultiply(pixmap: &tiny_skia::Pixmap) -> Vec<u8> {
     let mut rgba = pixmap.data().to_vec();
     for px in rgba.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;

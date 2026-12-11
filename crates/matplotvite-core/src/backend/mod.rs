@@ -14,7 +14,7 @@ mod iced;
 mod save;
 mod session;
 
-pub use session::{Axes, Session};
+pub use session::{Axes, FrameJob, Frames, Session};
 
 /// A figure window wider or taller than this is capped, so a large figure
 /// still fits on a typical screen.

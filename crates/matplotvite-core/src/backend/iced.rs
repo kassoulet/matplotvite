@@ -1,13 +1,17 @@
 //! Iced backend: the same figure in an Iced window.
 //!
-//! Iced draws the PNG the renderer writes and hands the same gestures to a
-//! `Session`, so the window moves the same view the renderer draws. Iced has no
-//! file dialog, so Ctrl+S writes `matplotvite-figure.png` in the working
-//! directory, with a number when the name is taken.
+//! Iced draws the pixels the renderer writes and hands the same gestures to a
+//! `Session`, so the window moves the same view the renderer draws. Every frame
+//! is drawn in a background task, so the window keeps answering the pointer
+//! while a large figure is drawn; a gesture in flight asks for a cheaper frame,
+//! the full frame follows when it stops, and a frame the pointer has outrun is
+//! dropped instead of shown. Iced has no file dialog, so Ctrl+S writes
+//! `matplotvite-figure.png` in the working directory, with a number when the
+//! name is taken.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::mouse::{self, Button, ScrollDelta};
@@ -16,14 +20,40 @@ use iced::{window, Element, Event, Length, Point, Size, Subscription, Task};
 
 use super::save::{self, save_frame, working_dir};
 use super::{
-    gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError, BAR_HEIGHT,
+    gesture, require_display, test_window_dir, window_size, Axes, Frames, Session, ShowError,
+    BAR_HEIGHT,
 };
+use crate::render::Detail;
 
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
 
 /// How long the test hook waits between two gestures, so the window can draw.
 const TEST_STEP: Duration = Duration::from_millis(100);
+
+/// How long a gesture must rest before the window draws its full frame.
+///
+/// A drag sends a move event for every pixel the pointer travels, and a wheel
+/// arrives in bursts. Without this wait the window would draw a full frame per
+/// event, which is what made a maximised window lag behind the pointer.
+const SETTLE: Duration = Duration::from_millis(120);
+
+/// The pixels of one frame, as a background job drew them.
+type Pixels = (u32, u32, Vec<u8>);
+
+/// An image handle for one frame of the figure.
+///
+/// The renderer writes raw pixels, so a frame costs no PNG encode here and no
+/// PNG decode in the window's renderer.
+fn image_handle((width, height, pixels): Pixels) -> iced::widget::image::Handle {
+    iced::widget::image::Handle::from_rgba(width, height, pixels)
+}
+
+/// One sleep, then a settle check: the window draws its full frame when no
+/// gesture has come in since the last check.
+fn settle_task() -> Task<Message> {
+    Task::perform(async { std::thread::sleep(SETTLE) }, |()| Message::Settle)
+}
 
 /// Save the frame the window shows now as `name.png` in `dir`.
 fn save_frames(session: &Session, dir: &Path, name: &str) {
@@ -96,14 +126,19 @@ struct Figure {
     size: Size,
     /// The directory of the test hook, when it runs.
     test: Option<PathBuf>,
+    /// The frames the window wants and the one job that draws them.
+    frames: Frames,
+    /// When the view last moved, while a check waits to draw the full frame.
+    /// A burst of gestures keeps one check, not one per event.
+    settle: Option<Instant>,
 }
 
 impl Figure {
-    fn new(session: Session, png: Vec<u8>) -> Self {
+    fn new(session: Session, frame: Pixels) -> Self {
         let (width, height) = session.size();
         Self {
             session,
-            image: iced::widget::image::Handle::from_bytes(png),
+            image: image_handle(frame),
             cursor: (f64::from(width) / 2.0, f64::from(height) / 2.0),
             on_bar: false,
             drag: None,
@@ -113,21 +148,79 @@ impl Figure {
             scale: 1.0,
             size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
             test: test_window_dir(),
+            frames: Frames::default(),
+            settle: None,
         }
     }
 
-    /// Draw the figure again at its current limits and swap the image.
-    fn refresh(&mut self) {
-        if let Ok(png) = self.session.frame() {
-            self.image = iced::widget::image::Handle::from_bytes(png);
+    /// The view moved: ask for a cheap frame now and a full frame when the
+    /// gesture stops.
+    ///
+    /// The job draws off the UI thread, so a pointer that moves many times per
+    /// second is never held back by a frame, and a frame that arrives after the
+    /// view has moved on is dropped. Two samples per axis cost about half of a
+    /// full frame and stay smooth, which one sample did not.
+    fn moving(&mut self) -> Task<Message> {
+        // The check is scheduled by the first move of a burst, so a burst of
+        // gestures keeps one check instead of one per event.
+        let checked = self.settle.replace(Instant::now()).is_some();
+        self.frames.ask(Detail::Preview);
+        let mut task = self.working();
+        if !checked {
+            task = Task::batch([task, settle_task()]);
         }
+        task
+    }
+
+    /// A drag was released, so the full frame can come now.
+    fn settle_now(&mut self) -> Task<Message> {
+        if self.settle.take().is_some() {
+            self.frames.ask(Detail::Full);
+        }
+        self.working()
+    }
+
+    /// Ask for the full frame once the gesture has stopped, or wait a little
+    /// longer while it keeps moving.
+    fn settle(&mut self) -> Task<Message> {
+        let Some(at) = self.settle else {
+            return Task::none();
+        };
+        if at.elapsed() < SETTLE {
+            return settle_task();
+        }
+        self.settle = None;
+        self.frames.ask(Detail::Full);
+        self.working()
+    }
+
+    /// A job drew a frame: show it, then start the newest request.
+    ///
+    /// One job draws at a time and its frames arrive in order, so the one that
+    /// just finished is the freshest picture of the view; the next job takes
+    /// the view to where the pointer is now.
+    fn drew(&mut self, frame: Option<Pixels>) -> Task<Message> {
+        self.frames.done();
+        if let Some(frame) = frame {
+            self.image = image_handle(frame);
+        }
+        self.working()
+    }
+
+    /// Start the frame the window wants, unless a job is already drawing one.
+    fn working(&mut self) -> Task<Message> {
+        let Some(detail) = self.frames.start() else {
+            return Task::none();
+        };
+        let job = self.session.job(detail);
+        Task::perform(async move { job.render().ok() }, Message::Frame)
     }
 
     /// Follow the window's new size: the bar keeps its height.
     ///
     /// The figure is drawn at the window's physical pixels, so a high-density
     /// screen shows it sharp instead of stretching a smaller image.
-    fn resize(&mut self, size: Size) {
+    fn resize(&mut self, size: Size) -> Task<Message> {
         self.size = size;
         // The bar keeps its height on screen, so the figure takes the rows the
         // window has left, in the window's own pixels.
@@ -137,21 +230,23 @@ impl Figure {
             .saturating_sub(pixels(BAR_HEIGHT))
             .max(1);
         if self.session.resize(width, height) {
-            self.refresh();
+            self.frames.ask(Detail::Full);
+            return self.working();
         }
+        Task::none()
     }
 
     /// Follow the window's scale factor: the same logical size now covers more
     /// physical pixels, so the figure is drawn again at the new resolution.
-    fn rescale(&mut self, scale: f32) {
+    fn rescale(&mut self, scale: f32) -> Task<Message> {
         // One rule for the whole window: a pixel is never smaller than a
         // logical pixel, so the pointer math and the figure agree.
         let scale = scale.max(1.0);
         if (scale - self.scale).abs() < f32::EPSILON {
-            return;
+            return Task::none();
         }
         self.scale = scale;
-        self.resize(self.size);
+        self.resize(self.size)
     }
 
     /// Take the window's id, screen size and scale when the window opens.
@@ -164,25 +259,30 @@ impl Figure {
         if let Some(size) = fitted {
             self.size = size;
         }
-        self.rescale(scale);
+        let rescaled = self.rescale(scale);
         // The scale may be the one the figure already had, so the new size is
-        // applied here; a second call with the same size renders nothing.
-        self.resize(self.size);
-        match fitted {
-            Some(size) => window::resize(id, size),
-            None => Task::none(),
+        // applied here; a second call with the same size asks for no frame.
+        let drawn = self.resize(self.size);
+        let mut task = Task::batch([rescaled, drawn]);
+        if let Some(size) = fitted {
+            task = Task::batch([task, window::resize(id, size)]);
         }
+        task
     }
 
     /// Reset every panel to autoscale.
-    fn home(&mut self) {
+    fn home(&mut self) -> Task<Message> {
         if self.session.reset() {
-            self.refresh();
+            self.frames.ask(Detail::Full);
+            return self.working();
         }
+        Task::none()
     }
 
     /// Follow the window pointer: the bar takes the top, the figure the rest.
-    fn follow(&mut self, position: Point) {
+    ///
+    /// Returns true when the view moved, so the caller draws it again.
+    fn follow(&mut self, position: Point) -> bool {
         let y = (f64::from(position.y) - f64::from(BAR_HEIGHT)) * f64::from(self.scale);
         self.on_bar = y < 0.0;
         if self.on_bar {
@@ -190,25 +290,26 @@ impl Figure {
             // it: `drag.last` stays on the figure, so coming back moves the
             // view by the pointer's net motion and never jumps.
             self.readout.clear();
-            return;
+            return false;
         }
-        self.moved(f64::from(position.x) * f64::from(self.scale), y);
+        self.moved(f64::from(position.x) * f64::from(self.scale), y)
     }
 
-    /// Track a figure pixel, and pan while a drag is held.
-    fn moved(&mut self, x: f64, y: f64) {
+    /// Track a figure pixel, and pan while a drag is held. Returns true when
+    /// the drag moved the view.
+    fn moved(&mut self, x: f64, y: f64) -> bool {
         self.cursor = (x, y);
+        let mut moved = false;
         if let Some(mut drag) = self.drag {
             let (dx, dy) = (x - drag.last.0, y - drag.last.1);
             drag.last = (x, y);
             self.drag = Some(drag);
             // Across a panel gap the drag keeps moving the panel it started
             // on, because the lookup uses the press point.
-            if self.session.pan(drag.start.0, drag.start.1, dx, dy) {
-                self.refresh();
-            }
+            moved = self.session.pan(drag.start.0, drag.start.1, dx, dy);
         }
         self.readout = gesture::readout(&mut self.session, x, y);
+        moved
     }
 
     /// Start a drag on the figure. A press on the bar does nothing.
@@ -223,38 +324,32 @@ impl Figure {
         });
     }
 
-    /// Zoom about the pointer, on the axes the modifiers pick.
-    fn wheel(&mut self, delta: ScrollDelta) {
+    /// Zoom about the pointer, on the axes the modifiers pick. Returns true
+    /// when the wheel moved the view.
+    fn wheel(&mut self, delta: ScrollDelta) -> bool {
         let notches = match delta {
             ScrollDelta::Lines { y, .. } => f64::from(y),
             ScrollDelta::Pixels { y, .. } => gesture::notches(y),
         };
         if notches == 0.0 {
-            return;
+            return false;
         }
         let (x, y) = self.cursor;
         let axes = gesture::wheel_axes(self.modifiers.shift(), self.modifiers.control());
-        if self
-            .session
+        self.session
             .zoom_axes(x, y, gesture::notch_factor(notches), axes)
-        {
-            self.refresh();
-        }
     }
 
-    /// Zoom about the pointer by the same step as one wheel notch.
-    fn zoom(&mut self, inward: bool) {
+    /// Zoom about the pointer by the same step as one wheel notch. Returns true
+    /// when the key moved the view.
+    fn zoom(&mut self, inward: bool) -> bool {
         let (x, y) = self.cursor;
-        if self
-            .session
+        self.session
             .zoom_axes(x, y, gesture::key_zoom(inward), Axes::Both)
-        {
-            self.refresh();
-        }
     }
 
     /// Move the view with a key, on the panel under the pointer.
-    fn key(&mut self, key: &Key, modifiers: Modifiers) {
+    fn key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
         let name = match key {
             Key::Named(Named::ArrowLeft) => "left",
             Key::Named(Named::ArrowRight) => "right",
@@ -265,20 +360,24 @@ impl Figure {
         let (x, y) = self.cursor;
         let (width, height) = self.session.size();
         if let Some((dx, dy)) = gesture::key_pan(name, width, height) {
-            if self.session.pan(x, y, dx, dy) {
-                self.refresh();
-            }
-            return;
+            return if self.session.pan(x, y, dx, dy) {
+                self.moving()
+            } else {
+                Task::none()
+            };
         }
         match key {
             Key::Named(Named::Home) => self.home(),
             Key::Character(typed) => match typed.as_str() {
-                "s" if modifiers.control() => self.save(),
-                "+" | "=" => self.zoom(true),
-                "-" | "_" => self.zoom(false),
-                _ => {}
+                "s" if modifiers.control() => {
+                    self.save();
+                    Task::none()
+                }
+                "+" | "=" if self.zoom(true) => self.moving(),
+                "-" | "_" if self.zoom(false) => self.moving(),
+                _ => Task::none(),
             },
-            _ => {}
+            _ => Task::none(),
         }
     }
 
@@ -291,47 +390,60 @@ impl Figure {
         let Some(dir) = self.test.clone() else {
             return Task::none();
         };
+        let mut task = Task::none();
         match step {
             0 => {
                 save_frames(&self.session, &dir, "before");
                 // One wheel notch on the left panel zooms both of its axes.
                 self.moved(160.0, 150.0);
-                self.wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 });
+                if self.wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 }) {
+                    task = self.moving();
+                }
                 save_frames(&self.session, &dir, "zoom");
             }
             1 => {
                 // A 40 px drag on the right panel moves its content.
                 self.moved(480.0, 150.0);
                 self.press();
-                self.moved(520.0, 150.0);
+                let moved = self.moved(520.0, 150.0);
                 self.drag = None;
                 save_frames(&self.session, &dir, "pan");
+                if moved {
+                    task = self.settle_now();
+                }
             }
             2 => {
-                self.home();
+                task = self.home();
                 save_frames(&self.session, &dir, "home");
             }
             3 => {
-                self.key(&Key::Named(Named::ArrowRight), Modifiers::default());
+                task = self.key(&Key::Named(Named::ArrowRight), Modifiers::default());
                 save_frames(&self.session, &dir, "key-pan");
-                self.key(&Key::Character("+".into()), Modifiers::default());
+                task = Task::batch([
+                    task,
+                    self.key(&Key::Character("+".into()), Modifiers::default()),
+                ]);
                 save_frames(&self.session, &dir, "key-zoom");
             }
             4 => {
                 // Ctrl+S writes the figure at its own size.
-                self.key(&Key::Character("s".into()), Modifiers::CTRL);
+                task = self.key(&Key::Character("s".into()), Modifiers::CTRL);
             }
             5 => {
-                self.resize(Size::new(400.0, 300.0));
+                task = self.resize(Size::new(400.0, 300.0));
                 save_frames(&self.session, &dir, "resize");
             }
             _ => return iced::exit(),
         }
         // Let the window draw between two steps, so the run is a window run and
         // not just a state run.
-        Task::perform(async { std::thread::sleep(TEST_STEP) }, move |()| {
-            Message::Test(step + 1)
-        })
+        task = Task::batch([
+            task,
+            Task::perform(async { std::thread::sleep(TEST_STEP) }, move |()| {
+                Message::Test(step + 1)
+            }),
+        ]);
+        task
     }
 
     /// Save the figure at its own size, at the limits on screen.
@@ -342,7 +454,7 @@ impl Figure {
 }
 
 /// What the window sends back to the figure.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Message {
     Event(Event),
     Home,
@@ -352,6 +464,10 @@ enum Message {
     /// The window's id, its screen's size in logical pixels, and the pixels it
     /// draws per logical pixel, read when the window opens.
     Screen(window::Id, Option<Size>, f32),
+    /// The gesture may have stopped, so draw the full frame if it has.
+    Settle,
+    /// A job finished the frame it was asked for.
+    Frame(Option<Pixels>),
 }
 
 fn update(state: &mut Figure, message: Message) -> Task<Message> {
@@ -361,24 +477,45 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
         }
         Message::Event(Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers))) => {
             state.modifiers = modifiers;
+            Task::none()
         }
         Message::Event(Event::Mouse(mouse::Event::CursorMoved { position })) => {
-            state.follow(position);
+            if state.follow(position) {
+                state.moving()
+            } else {
+                Task::none()
+            }
         }
-        Message::Event(Event::Mouse(mouse::Event::ButtonPressed(Button::Left))) => state.press(),
+        Message::Event(Event::Mouse(mouse::Event::ButtonPressed(Button::Left))) => {
+            state.press();
+            Task::none()
+        }
         Message::Event(Event::Mouse(mouse::Event::ButtonReleased(Button::Left))) => {
             state.drag = None;
+            // The drag has ended, so the sharp frame can replace the preview
+            // at once instead of waiting for the settle check.
+            state.settle_now()
         }
-        Message::Event(Event::Mouse(mouse::Event::WheelScrolled { delta })) => state.wheel(delta),
+        Message::Event(Event::Mouse(mouse::Event::WheelScrolled { delta })) => {
+            if state.wheel(delta) {
+                state.moving()
+            } else {
+                Task::none()
+            }
+        }
         Message::Event(Event::Window(window::Event::Resized(size))) => state.resize(size),
         Message::Event(Event::Window(window::Event::Rescaled(scale))) => state.rescale(scale),
         Message::Home => state.home(),
-        Message::Save => state.save(),
-        Message::Test(step) => return state.test_step(step),
-        Message::Screen(id, screen, scale) => return state.opened(id, screen, scale),
-        _ => {}
+        Message::Save => {
+            state.save();
+            Task::none()
+        }
+        Message::Test(step) => state.test_step(step),
+        Message::Screen(id, screen, scale) => state.opened(id, screen, scale),
+        Message::Settle => state.settle(),
+        Message::Frame(frame) => state.drew(frame),
+        Message::Event(_) => Task::none(),
     }
-    Task::none()
 }
 
 /// One small button of the bar.
@@ -429,10 +566,10 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     session.resize(width, height);
     // Draw the first frame before the window exists, so a render error is
     // reported instead of an empty window.
-    let png = session
-        .frame()
+    let frame = session
+        .frame_rgba(Detail::Full)
         .map_err(|error| ShowError::Window(error.into_message()))?;
-    let slot = Arc::new(Mutex::new(Some(Figure::new(session, png))));
+    let slot = Arc::new(Mutex::new(Some(Figure::new(session, frame))));
     // Iced boots the application once and the slot holds the figure once, so
     // the take only fails if that contract changes.
     #[allow(clippy::expect_used)]
@@ -489,8 +626,8 @@ mod tests {
             ..RenderOptions::default()
         };
         let session = Session::new((640, 300), (1, 2), vec![panel(0), panel(1)], options);
-        let first = match session.frame() {
-            Ok(png) => png,
+        let first = match session.frame_rgba(Detail::Full) {
+            Ok(frame) => frame,
             Err(error) => panic!("the first frame: {}", error.into_message()),
         };
         let mut figure = Figure::new(session, first);
@@ -566,18 +703,136 @@ mod tests {
     #[test]
     fn a_high_density_screen_draws_the_figure_at_its_own_pixels() {
         let mut figure = figure(std::env::temp_dir());
-        figure.resize(Size::new(640.0, 300.0 + BAR_HEIGHT));
+        let _ = figure.resize(Size::new(640.0, 300.0 + BAR_HEIGHT));
         assert_eq!(figure.session.size(), (640, 300));
-        figure.rescale(2.0);
+        let _ = figure.rescale(2.0);
         assert_eq!(figure.session.size(), (1280, 600));
         // The pointer is logical and the figure is physical, so the pointer
         // lands on the pixel it points at.
         figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
         assert_eq!(figure.cursor, (640.0, 300.0));
-        figure.rescale(1.0);
+        let _ = figure.rescale(1.0);
         assert_eq!(figure.session.size(), (640, 300));
         figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
         assert_eq!(figure.cursor, (320.0, 150.0));
+    }
+
+    /// A move asks for a cheap frame in the background, so the UI thread draws
+    /// nothing and the pointer is never held back by a frame.
+    #[test]
+    fn a_move_asks_for_a_background_frame() {
+        let mut figure = figure(std::env::temp_dir());
+        let first = figure.image.id();
+        figure.moved(480.0, 150.0);
+        figure.press();
+        assert!(figure.moved(520.0, 150.0), "the drag must pan");
+        let _ = figure.moving();
+        assert_eq!(
+            figure.image.id(),
+            first,
+            "the move must not draw on the UI thread"
+        );
+        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        // The job finishes, so the frame is shown and nothing is left to draw.
+        let frame = figure
+            .session
+            .job(Detail::Preview)
+            .render()
+            .expect("a frame");
+        let _ = figure.drew(Some(frame));
+        assert_ne!(figure.image.id(), first, "the finished frame is shown");
+        assert_eq!(figure.frames.drawing(), None);
+        assert_eq!(figure.frames.waiting(), None, "no frame is left waiting");
+    }
+
+    /// A frame the pointer outruns is replaced, never queued, so a fast drag
+    /// leaves one frame of work behind it.
+    #[test]
+    fn a_frame_the_pointer_outruns_is_replaced() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.moved(480.0, 150.0);
+        figure.press();
+        figure.moved(520.0, 150.0);
+        let _ = figure.moving();
+        // The pointer keeps moving while the job draws.
+        assert!(figure.moved(560.0, 150.0), "the drag must pan again");
+        let _ = figure.moving();
+        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        assert_eq!(
+            figure.frames.waiting(),
+            Some(Detail::Preview),
+            "one request waits, not a queue"
+        );
+        // The finished frame is shown, and the newest request starts.
+        let frame = figure
+            .session
+            .job(Detail::Preview)
+            .render()
+            .expect("a frame");
+        let _ = figure.drew(Some(frame));
+        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        assert_eq!(figure.frames.waiting(), None, "no backlog is left");
+    }
+
+    /// The full frame comes when the gesture stops, and at once when a drag is
+    /// released.
+    #[test]
+    fn the_full_frame_comes_when_the_gesture_stops() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.moved(480.0, 150.0);
+        figure.press();
+        figure.moved(520.0, 150.0);
+        let _ = figure.moving();
+        // A check that comes too early asks again.
+        let _ = figure.settle();
+        assert!(figure.settle.is_some(), "the gesture is still moving");
+        // Once the gesture has stopped, the full frame is asked for.
+        figure.settle = Some(Instant::now() - SETTLE);
+        let _ = figure.settle();
+        assert!(figure.settle.is_none(), "the check is done");
+        assert_eq!(figure.frames.waiting(), Some(Detail::Full));
+    }
+
+    /// Letting go of a drag asks for the full frame at once, without a wait.
+    #[test]
+    fn releasing_a_drag_asks_for_the_full_frame() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.press();
+        assert!(figure.moved(10.0, 10.0), "the drag must pan");
+        let _ = figure.moving();
+        assert!(figure.settle.is_some(), "a check waits for the gesture");
+        let _ = figure.settle_now();
+        assert!(figure.settle.is_none(), "no wait is left");
+        assert_eq!(
+            figure.frames.waiting(),
+            Some(Detail::Full),
+            "the sharp frame is asked for"
+        );
+    }
+
+    /// Home and a resize are not gestures, so they ask for the full frame
+    /// instead of a preview.
+    #[test]
+    fn home_and_a_resize_ask_for_the_full_frame() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.moved(480.0, 150.0);
+        figure.press();
+        figure.moved(520.0, 150.0);
+        let _ = figure.moving();
+        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        let _ = figure.home();
+        assert_eq!(
+            figure.frames.waiting(),
+            Some(Detail::Full),
+            "Home asks for the full frame"
+        );
+        let _ = figure.resize(Size::new(500.0, 400.0 + BAR_HEIGHT));
+        assert_eq!(figure.session.size(), (500, 400));
+        assert_eq!(
+            figure.frames.waiting(),
+            Some(Detail::Full),
+            "a resize asks for the full frame"
+        );
     }
 
     /// A drag that crosses the bar must not move the view: the bar is not the

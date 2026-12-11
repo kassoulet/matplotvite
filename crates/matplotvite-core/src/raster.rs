@@ -14,7 +14,7 @@ use crate::scale::ScaleBackend;
 /// Oversampling factor. Three samples per axis give a curve edge about ten
 /// coverage levels, which is smooth at 100% and costs about two thirds of four
 /// samples; two samples left visible steps along a shallow curve.
-const OVERSAMPLE: u32 = 3;
+pub(crate) const OVERSAMPLE: u32 = 3;
 
 /// Match the figure-canvas budget in `lib.rs`.
 const MAX_CANVAS_AREA: u64 = 67_108_864;
@@ -74,11 +74,13 @@ pub(crate) fn panel_rect(size: (u32, u32), grid: (usize, usize), p: &Panel) -> O
     })
 }
 
-fn oversample_scale(size: (u32, u32)) -> u32 {
+/// The samples per axis a figure of `size` may take, never more than `max`.
+///
+/// A figure too large for three samples per axis keeps two, so the figure
+/// stays under the canvas budget. The same factor serves every panel.
+fn oversample_scale(size: (u32, u32), max: u32) -> u32 {
     let area = size.0 as u64 * size.1 as u64;
-    // A figure too large for three samples per axis keeps two, so the figure
-    // stays under the canvas budget. The same factor serves every panel.
-    for scale in [OVERSAMPLE, 2] {
+    for scale in (2..=max).rev() {
         if area.saturating_mul(u64::from(scale * scale)) <= MAX_CANVAS_AREA {
             return scale;
         }
@@ -96,6 +98,19 @@ fn downsample(
         tiny_skia::Pixmap::new(width, height).ok_or("failed to allocate panel pixmap")?;
     let row_len = width as usize;
     let source_stride = row_len * scale as usize * 3;
+
+    // A single sample has nothing to average: copy the colour and set the
+    // pixel opaque. A gesture in flight takes this path, so it must be cheap.
+    if scale == 1 {
+        for (src, dst) in rgb.as_chunks::<3>().0.iter().zip(pixmap.pixels_mut()) {
+            if let Some(px) =
+                tiny_skia::PremultipliedColorU8::from_rgba(src[0], src[1], src[2], 255)
+            {
+                *dst = px;
+            }
+        }
+        return Ok(pixmap);
+    }
 
     // The common path is exactly 2x2. Compute four source pixels at a time
     // and write whole rows in parallel over the destination pixmap.
@@ -299,13 +314,18 @@ pub fn direct_eligible(panels: &[Panel]) -> bool {
 }
 
 /// Render all panels directly into one opaque RGBA pixmap.
+///
+/// `max_samples` is the most samples per axis this frame may take; a window
+/// frame drawn during a gesture asks for one, so it costs a third of the pixel
+/// work of a saved figure.
 pub fn render_png(
     size: (u32, u32),
     grid: (usize, usize),
     panels: &[Panel],
     background: [u8; 3],
+    max_samples: u32,
 ) -> Result<tiny_skia::Pixmap, String> {
-    let scale = oversample_scale(size);
+    let scale = oversample_scale(size, max_samples);
     let rendered: Vec<Result<(PanelRect, tiny_skia::Pixmap), String>> = panels
         .par_iter()
         .map(|p| {
@@ -341,10 +361,26 @@ mod tests {
 
     #[test]
     fn a_large_figure_keeps_fewer_samples() {
-        assert_eq!(oversample_scale((960, 400)), OVERSAMPLE);
+        assert_eq!(oversample_scale((960, 400), OVERSAMPLE), OVERSAMPLE);
         // Over the four-sample budget, inside the two-sample one.
-        assert_eq!(oversample_scale((4096, 4096)), 2);
-        assert_eq!(oversample_scale((8192, 8192)), 1);
+        assert_eq!(oversample_scale((4096, 4096), OVERSAMPLE), 2);
+        assert_eq!(oversample_scale((8192, 8192), OVERSAMPLE), 1);
+        // A preview frame asks for one sample and gets it.
+        assert_eq!(oversample_scale((960, 400), 1), 1);
+    }
+
+    #[test]
+    fn a_single_sample_copies_the_source_pixels() {
+        let (width, height) = (3u32, 2u32);
+        let mut rgb = vec![0u8; (width * height * 3) as usize];
+        for (index, byte) in rgb.iter_mut().enumerate() {
+            *byte = (index * 3) as u8;
+        }
+        let out = downsample(&rgb, width, height, 1).unwrap();
+        assert_eq!((out.width(), out.height()), (width, height));
+        // The last pixel keeps its own colour, and every pixel is opaque.
+        assert_eq!(&out.data()[..4], &[0, 3, 6, 255]);
+        assert_eq!(&out.data()[20..24], &[45, 48, 51, 255]);
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::draw::draw_panel;
 use crate::layout::{axis_bounds, panel_ranges};
 use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
 use crate::raster::{direct_eligible, panel_rect, PanelRect};
-use crate::render::{render_figure, RenderError};
+use crate::render::{render_figure, render_rgba, Detail, RenderError};
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
 /// Which axes a gesture moves.
@@ -24,6 +24,82 @@ pub enum Axes {
     Both,
     X,
     Y,
+}
+
+/// The frame a window wants and the one job that draws it.
+///
+/// A drag asks for a frame on every pointer move, so a request often arrives
+/// while a job draws. The window keeps only the newest request: the frame the
+/// pointer has outrun is replaced, never queued, so a drag leaves one frame of
+/// work behind it and never a backlog.
+#[derive(Default)]
+pub struct Frames {
+    /// The frame the window wants, until a job starts drawing it.
+    wanted: Option<Detail>,
+    /// The frame a job draws now. One job runs at a time, so its frames reach
+    /// the window in the order they were asked for.
+    drawing: Option<Detail>,
+}
+
+impl Frames {
+    /// Ask for a frame at `detail`, replacing the frame that waits.
+    pub fn ask(&mut self, detail: Detail) {
+        self.wanted = Some(detail);
+    }
+
+    /// The frame to start drawing now, or `None` while a job draws or when the
+    /// window wants nothing new.
+    pub fn start(&mut self) -> Option<Detail> {
+        if self.drawing.is_some() {
+            return None;
+        }
+        self.drawing = self.wanted.take();
+        self.drawing
+    }
+
+    /// A job has finished its frame.
+    pub fn done(&mut self) {
+        self.drawing = None;
+    }
+
+    /// The frame that waits, for the window's own tests.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> Option<Detail> {
+        self.wanted
+    }
+
+    /// The frame a job draws now, for the window's own tests.
+    #[cfg(all(test, feature = "iced"))]
+    pub(crate) fn drawing(&self) -> Option<Detail> {
+        self.drawing
+    }
+}
+
+/// A copy of the view, ready to draw in a background task.
+///
+/// The window changes its limits on the UI thread, so a frame takes its own
+/// copy: the clone costs one pass over the plot data, and the drawing no longer
+/// blocks the pointer.
+pub struct FrameJob {
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: Vec<Panel>,
+    options: RenderOptions,
+    detail: Detail,
+}
+
+impl FrameJob {
+    /// Draw the frame. The job borrows nothing from the session, so the window
+    /// can draw it while the session keeps moving.
+    pub fn render(self) -> Result<(u32, u32, Vec<u8>), RenderError> {
+        render_rgba(
+            self.size,
+            self.grid,
+            &self.panels,
+            &self.options,
+            self.detail,
+        )
+    }
 }
 
 /// One figure kept open: panels, options and the layout a pointer maps through.
@@ -139,6 +215,24 @@ impl Session {
     /// Render the figure at its current limits.
     pub fn frame(&self) -> Result<Vec<u8>, RenderError> {
         render_figure(self.size, self.grid, &self.panels, self.options.clone())
+    }
+
+    /// Render the figure as raw RGBA pixels, for a window that draws them
+    /// itself instead of decoding a PNG.
+    pub fn frame_rgba(&self, detail: Detail) -> Result<(u32, u32, Vec<u8>), RenderError> {
+        render_rgba(self.size, self.grid, &self.panels, &self.options, detail)
+    }
+
+    /// Take a copy of the view, so a background task can draw it while the
+    /// window keeps following the pointer.
+    pub fn job(&self, detail: Detail) -> FrameJob {
+        FrameJob {
+            size: self.size,
+            grid: self.grid,
+            panels: self.panels.clone(),
+            options: self.options.clone(),
+            detail,
+        }
     }
 
     /// Render the frame a save writes: the figure's own size, not the window's,
@@ -466,10 +560,11 @@ impl DrawingBackend for NullBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{zoom_range, Axes, Session};
+    use super::{zoom_range, Axes, Frames, Session};
     use crate::fonts::SANS_FAMILY;
     use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions, Series};
     use crate::raster::PanelRect;
+    use crate::render::Detail;
 
     /// A 640x480 session with one panel whose axes box covers 10%..90%.
     fn session() -> Session {
@@ -597,6 +692,45 @@ mod tests {
         session.ensure_areas();
         let long_labels = session.areas.as_ref().unwrap()[0].unwrap().w;
         assert!(long_labels < short_labels, "{long_labels} < {short_labels}");
+    }
+
+    #[test]
+    fn a_save_writes_the_full_frame() {
+        let mut session = session();
+        session.options.format = "png".to_string();
+        session.options.dpi = 100.0;
+        // A gesture makes the window draw previews, but a save never does: it
+        // writes the bytes the session draws at full quality.
+        let saved = session.saved_frame_as("png").expect("a saved figure");
+        assert_eq!(saved, session.frame().expect("a frame"));
+    }
+
+    #[test]
+    fn a_job_draws_the_same_frame_without_the_session() {
+        let mut session = session();
+        session.options.format = "png".to_string();
+        session.options.dpi = 100.0;
+        let job = session.job(Detail::Full);
+        let direct = session.frame_rgba(Detail::Full).expect("a frame");
+        assert_eq!(job.render().expect("a job frame"), direct);
+    }
+
+    #[test]
+    fn only_the_newest_frame_starts() {
+        let mut frames = Frames::default();
+        frames.ask(Detail::Preview);
+        assert_eq!(frames.start(), Some(Detail::Preview));
+        // One job at a time: a newer request waits behind it, and replaces the
+        // one it found.
+        frames.ask(Detail::Preview);
+        frames.ask(Detail::Full);
+        assert_eq!(frames.start(), None, "a job draws, so nothing starts");
+        assert_eq!(frames.waiting(), Some(Detail::Full));
+        frames.done();
+        // The newest request starts at once, and a frame is never drawn twice.
+        assert_eq!(frames.start(), Some(Detail::Full));
+        frames.done();
+        assert_eq!(frames.start(), None);
     }
 
     #[test]

@@ -74,6 +74,14 @@ Before 1.0, a minor release may contain a breaking change; see
 - A window bigger than its screen is cut down to the screen's size, so a large
   figure opens inside the display instead of asking for a window that no
   display holds.
+- The window draws a fast preview while a gesture moves, so a drag or a wheel
+  on a maximised window keeps up with the pointer: the preview takes two samples
+  per axis instead of three, and the window draws the pixels the renderer
+  writes instead of encoding and decoding a PNG for every frame. Every frame is
+  now drawn in a background task, so the window keeps answering the pointer
+  while a large figure is drawn; one frame is drawn at a time, and a frame
+  older than the one on screen is dropped. The full frame follows when the
+  gesture stops, at once when a drag is released.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps
