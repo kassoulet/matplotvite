@@ -58,6 +58,11 @@ pub(super) fn require_display() -> Result<(), ShowError> {
     }
 }
 
+/// Height of the button bar at the top of a window, in pixels. Both windows use
+/// it, so they look alike.
+#[cfg(any(feature = "gpui", feature = "iced"))]
+pub(super) const BAR_HEIGHT: f32 = 22.0;
+
 /// Test hook: when `MATPLOTVITE_TEST_WINDOW` names a directory, the window
 /// plays a script of gestures, saves the frame after each one and closes, so a
 /// headless test can compare the images.

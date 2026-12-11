@@ -15,13 +15,12 @@ use iced::widget::{button, column, row, text};
 use iced::{window, Element, Event, Length, Point, Size, Subscription, Task};
 
 use super::save::{self, save_frame, working_dir};
-use super::{gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError};
+use super::{
+    gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError, BAR_HEIGHT,
+};
 
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
-
-/// Height of the button bar at the top of the window, in logical pixels.
-const BAR_HEIGHT: f32 = 22.0;
 
 /// How long the test hook waits between two gestures, so the window can draw.
 const TEST_STEP: Duration = Duration::from_millis(100);

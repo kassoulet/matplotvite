@@ -9,7 +9,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::save::{self, save_frame, working_dir, write_frame, SAVE_NAME};
-use super::{gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError};
+use super::{
+    gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError, BAR_HEIGHT,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, img, point, px, rgb, size, App, AppContext, Bounds, Context, Entity, FocusHandle, Image,
@@ -29,8 +31,6 @@ const TEST_RESIZE: (u32, u32) = (400, 300);
 /// Frames the test hook waits for the platform to report the new window size.
 const TEST_RESIZE_FRAMES: u32 = 60;
 
-/// Height of the button bar at the top of the window, in figure pixels.
-const TOOLBAR_HEIGHT: f32 = 28.0;
 /// Left edge of the first button.
 const BUTTON_LEFT: f32 = 6.0;
 /// Distance from the left edge of one button to the left edge of the next.
@@ -39,7 +39,7 @@ const BUTTON_WIDTH: f32 = 56.0;
 const BUTTON_GAP: f32 = 4.0;
 /// Top edge and height of each button inside the bar.
 const BUTTON_TOP: f32 = 3.0;
-const BUTTON_HEIGHT: f32 = 22.0;
+const BUTTON_HEIGHT: f32 = 16.0;
 /// Width of the close button at the right end of the bar.
 const CLOSE_WIDTH: f32 = 22.0;
 
@@ -70,7 +70,9 @@ enum ToolbarButton {
 /// The buttons sit at fixed places, so a test can click one without a layout
 /// pass, and a drag that starts on the bar never moves the figure.
 fn toolbar_button(x: f64, y: f64, width: f64) -> Option<ToolbarButton> {
-    if !(0.0..TOOLBAR_HEIGHT as f64).contains(&y) {
+    // The margin around the buttons belongs to the bar, which drags the window.
+    let (top, bottom) = (BUTTON_TOP as f64, (BUTTON_TOP + BUTTON_HEIGHT) as f64);
+    if !(top..bottom).contains(&y) {
         return None;
     }
     // The close button sits at the right end, so its place follows the width.
@@ -264,7 +266,7 @@ impl SessionView {
             .top_0()
             .left_0()
             .right_0()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(px(BAR_HEIGHT))
             .bg(rgb(0x111827))
             .child(button(0, "Home", false))
             .child(button(1, "Save", false))
@@ -279,7 +281,7 @@ impl SessionView {
                     .flex()
                     .items_center()
                     .text_color(rgb(0x9ca3af))
-                    .text_sm()
+                    .text_xs()
                     .child(TITLE),
             )
             .child(
@@ -291,7 +293,7 @@ impl SessionView {
                     .flex()
                     .items_center()
                     .text_color(rgb(0xd1d5db))
-                    .text_sm()
+                    .text_xs()
                     .child(self.readout.clone()),
             )
             .child(
@@ -307,7 +309,7 @@ impl SessionView {
                     .rounded_sm()
                     .bg(rgb(0x374151))
                     .text_color(rgb(0xf9fafb))
-                    .text_sm()
+                    .text_xs()
                     .child("\u{00d7}"),
             )
     }
@@ -408,7 +410,7 @@ impl Render for SessionView {
                         this.press(button, window, cx);
                         return;
                     }
-                    if y < TOOLBAR_HEIGHT as f64 {
+                    if y < BAR_HEIGHT as f64 {
                         // The free part of the bar drags the window, as a title
                         // bar does, and never starts a pan on the figure below.
                         window.start_window_move();
@@ -437,7 +439,7 @@ impl Render for SessionView {
                 // The readout shows the data under the pointer, and nothing on
                 // the bar itself. Only a changed text repaints the window, so a
                 // pointer that stays inside one value does not redraw.
-                let text = if y < TOOLBAR_HEIGHT as f64 {
+                let text = if y < BAR_HEIGHT as f64 {
                     String::new()
                 } else {
                     gesture::readout(&mut this.session, x, y)
@@ -989,9 +991,12 @@ mod tests {
         assert_eq!(toolbar_button(178.0, 14.0, 640.0), Some(Zoom));
         // The close button sits at the right end.
         assert_eq!(toolbar_button(620.0, 14.0, 640.0), Some(Close));
-        // The figure below the bar, the gap between two buttons and the empty
-        // middle of the bar belong to no button.
+        // The figure below the bar, the margin above the buttons, the gap
+        // between two buttons and the empty middle of the bar belong to no
+        // button.
         assert_eq!(toolbar_button(10.0, 40.0, 640.0), None);
+        assert_eq!(toolbar_button(10.0, 1.0, 640.0), None);
+        assert_eq!(toolbar_button(10.0, 20.0, 640.0), None);
         assert_eq!(toolbar_button(61.0, 14.0, 640.0), None);
         assert_eq!(toolbar_button(400.0, 14.0, 640.0), None);
     }
