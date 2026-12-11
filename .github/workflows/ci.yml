@@ -99,15 +99,33 @@ jobs:
       - name: Run the window smoke test under Xvfb
         timeout-minutes: 15
         run: |
+          set +e
           xvfb-run -a -s "-screen 0 1280x1024x24" \
-            cargo test -p matplotvite-core --features gpui --test window_smoke -- --nocapture
+            cargo test -p matplotvite-core --features gpui --test window_smoke -- --nocapture \
+            2>&1 | tee window-test.log
+          status=${PIPESTATUS[0]}
+          # A failed test names the check that failed in the checks tab, so the
+          # reason is readable without opening the job log.
+          if [ "$status" -ne 0 ]; then
+            body=$(tail -n 40 window-test.log | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error title=GPUI window test::$body"
+          fi
+          exit "$status"
       # The Iced backend needs no GBM or Vulkan, so it opens its window on the
       # same display and runs the same gestures through its own test hook.
       - name: Run the Iced window test under Xvfb
         timeout-minutes: 15
         run: |
+          set +e
           xvfb-run -a -s "-screen 0 1280x1024x24" \
-            cargo test -p matplotvite-core --features iced --test window_smoke_iced -- --nocapture
+            cargo test -p matplotvite-core --features iced --test window_smoke_iced -- --nocapture \
+            2>&1 | tee window-test-iced.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            body=$(tail -n 40 window-test-iced.log | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
+            echo "::error title=Iced window test::$body"
+          fi
+          exit "$status"
 
   coverage:
     name: Rust coverage
