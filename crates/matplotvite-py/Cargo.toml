@@ -16,10 +16,8 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["python"]
 python = []
-# `Figure.show()` in the Python facade opens a GPUI window. Off by default so
-# the default wheel links no GUI toolkit; build with `--features gpui` for it.
-gpui = ["matplotvite-core/gpui"]
-# The Iced window instead. `gpui` wins when both features are on.
+# `Figure.show()` in the Python facade opens an Iced window. Off by default so
+# the default wheel links no GUI toolkit; build with `--features iced` for it.
 iced = ["matplotvite-core/iced"]
 
 [dependencies]

@@ -1,9 +1,9 @@
 //! Iced backend: the same figure in an Iced window.
 //!
 //! Iced draws the PNG the renderer writes and hands the same gestures to a
-//! `Session`, so both window backends move the same view. Iced has no file
-//! dialog, so Ctrl+S writes `matplotvite-figure.png` in the working directory,
-//! with a number when the name is taken.
+//! `Session`, so the window moves the same view the renderer draws. Iced has no
+//! file dialog, so Ctrl+S writes `matplotvite-figure.png` in the working
+//! directory, with a number when the name is taken.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

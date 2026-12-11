@@ -11,7 +11,7 @@
 - **Current version: 0.7.0** — milestones 0.1 through 0.7 are complete. Since 0.6.0 it clips series to the axes rectangle and closes the remaining Matplotlib gallery API errors: custom and function scales, custom and geographic projections, 3-D/skew compatibility shims, `polar=True` axes construction, standard-library PNG `imread`, polar bar linewidths, `FT2Font` glyph/kerning queries, and `cbook.boxplot_stats`. It also adds musllinux wheels and creation-order legend entries. The Rust code is now a Cargo workspace: `matplotvite-core` builds without Python, `matplotvite` exposes the native builder, and `matplotvite-py` is the thin extension module. On the Python side, `Axes` is split into plotting, statistics, field and decoration mixins.
 - **0.7 (released)** — widens the parity corpus (Matplotlib's own tests and example gallery, Seaborn's gallery) and adds pandas `.plot()` compatibility. The checked-in corpus metadata, Seaborn wrapper pixel diffs and pandas backend are all included.
 - **0.8** turns the Seaborn needs-API ranking into plot families: joint/marginal axes, FacetGrid/PairGrid grids, hue grouping with confidence bands, and the distribution/composition plots.
-- Interactive/GUI work built on **GPUI** is planned for a later version, after 0.6.
+- The interactive window is built on **Iced**, behind the `iced` feature; more GUI work is planned for a later version.
 
 ---
 
@@ -119,7 +119,7 @@
 - [x] `axline(xy1, xy2=, slope=)` — infinite line clipped to the axes, excluded from the data limits
 - [x] `rcParams` subset that actually changes output: `lines.linewidth`, `lines.markersize`, `lines.markerlinewidth`, `axes.labelsize`, `axes.titlesize`, `font.size`, `legend.fontsize`, `figure.dpi`
 - [x] Color cycle customization (`set_prop_cycle`) — lines, scatter, bars and fills consume the cycle
-- [x] `plt.show()` accepted for compatibility: a build with the GPUI backend opens a window, and other builds warn and draw nothing
+- [x] `plt.show()` accepted for compatibility: a build with the `iced` feature opens a window, and other builds warn and draw nothing
 - [x] `plt.draw()` as a no-op (compatibility)
 - [x] `plt.axes()` / `plt.pause()` / `plt.ion()` / `plt.ioff()` compatibility shims
 
@@ -280,17 +280,17 @@
 
 ---
 
-## 🔮 Later — Interactive & GUI (GPUI)
+## 🔮 Later — Interactive & GUI (Iced)
 
-> Planned after 0.6: an optional interactive window built on GPUI. The static
-> renderer and the default wheel stay headless and dependency-free.
+> An optional interactive window built on Iced. The static renderer and the
+> default wheel stay headless and dependency-free.
 
-- [x] Feature-gated backend (the `gpui` feature in `matplotvite-core`, forwarded by `matplotvite` and `matplotvite-py`) so the base wheel never links a GUI toolkit
-- [ ] GPUI window with panning, zooming, hover readouts and legend toggles
+- [x] Feature-gated backend (the `iced` feature in `matplotvite-core`, forwarded by `matplotvite` and `matplotvite-py`) so the base wheel never links a GUI toolkit
+- [x] Window with panning, zooming and a readout of the values under the pointer; legend toggles are still open
 - [ ] Incremental redraws from the Rust drawing model without rebuilding Python state
 - [ ] Reuse the panel layout, colour and marker code; only the presentation backend changes
 - [ ] GPU-backed preview for large series, with `savefig` remaining the source of truth for output
-- [x] `plt.show()` and `Figure.show()` open the GPUI window in a build with the `gpui` feature, and warn otherwise
+- [x] `plt.show()` and `Figure.show()` open the Iced window in a build with the `iced` feature, and warn otherwise
 
 ### Window interaction plan (pan, zoom, hover)
 
@@ -309,7 +309,7 @@
 - **Hover never re-renders.** The window finds the nearest sample within 12 px in
   the arrays it already owns, then draws a crosshair and a small box with the
   series name, colour, and x and y. Image and contour panels also show z. The
-  overlay is drawn by GPUI over the image.
+  window toolkit draws the overlay over the image.
 - **Fast enough to feel direct.** Render off the UI thread, keep the last frame
   until the new one arrives, render at half size during a gesture and once at
   full size after 100 ms of no input. Pan renders 15% overscan, so a drag never
@@ -335,7 +335,7 @@
 
 ## Out of scope (forever)
 
-Animation (`FuncAnimation`), widgets, `%matplotlib inline`, and non-GPUI GUI backends (TkAgg, Qt, etc.). Interactive windows are a future GPUI target, not part of the static library.
+Animation (`FuncAnimation`), widgets, `%matplotlib inline`, and other GUI backends (TkAgg, Qt, etc.). Windows use Iced, and they stay out of the static library.
 
 ---
 

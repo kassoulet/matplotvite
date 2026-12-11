@@ -630,7 +630,7 @@ def draw_all(*args: Any, **kwargs: Any) -> Any:
 def show(*args: Any, **kwargs: Any) -> Any:
     """Display every open figure in a window, blocking until they all close.
 
-    Each figure goes through `Figure.show()`, so a build without the GPUI
+    Each figure goes through `Figure.show()`, so a build without the iced
     window backend warns and draws nothing. `block` and other arguments are
     accepted for compatibility and ignored.
     """

@@ -1,4 +1,4 @@
-//! Where the window backends save the figure.
+//! Where the window backend saves the figure.
 //!
 //! A save writes the figure at its own size, at the limits on screen, and the
 //! name's extension picks the format. A name without a known one gets `.png`,
@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 
 use super::Session;
 
-/// The name a save without a file dialog writes, and the name the GPUI dialog
-/// suggests.
+/// The name a save without a file dialog writes.
 pub(super) const SAVE_NAME: &str = "matplotvite-figure.png";
 
 /// Write the figure to `path` and return the path it wrote.

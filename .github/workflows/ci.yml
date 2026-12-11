@@ -41,15 +41,6 @@ jobs:
       - name: Build the fuzz target
         run: cargo check --manifest-path fuzz/Cargo.toml
       # The window backend is optional, so the default build never sees it.
-      # GPUI's Linux window stack needs fontconfig headers at build time.
-      - name: Install the GPUI window dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev
-      - name: Build the optional GPUI backend for show()
-        run: |
-          cargo check -p matplotvite --features gpui
-          cargo check -p matplotvite-py --features gpui
       # The Iced backend needs no system packages: it draws on the CPU and
       # loads the display libraries when the window opens.
       - name: Build the optional Iced backend for show()
@@ -85,34 +76,19 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # GPUI's Linux window stack links xkbcommon and xcb, reads fonts through
-      # fontconfig and draws with Vulkan; Xvfb gives the window a display to
-      # open on so the blocking `show()` can run on a server with no screen.
-      - name: Install the window, display and driver packages
+      # The Iced window opens through winit on X11, so it loads the X11,
+      # xkbcommon and fontconfig libraries and builds against their headers.
+      # Xvfb gives the window a display on a server with no screen, so the
+      # blocking `show()` can run there.
+      - name: Install the window and display packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
-            libvulkan1 mesa-vulkan-drivers xvfb xauth
-      - name: Run the window smoke test under Xvfb
-        timeout-minutes: 15
-        run: |
-          set +e
-          xvfb-run -a -s "-screen 0 1280x1024x24" \
-            cargo test -p matplotvite-core --features gpui --test window_smoke -- --nocapture \
-            2>&1 | tee window-test.log
-          status=${PIPESTATUS[0]}
-          # A failed test names the check that failed in the checks tab, so the
-          # reason is readable without opening the job log.
-          if [ "$status" -ne 0 ]; then
-            body=$(tail -n 40 window-test.log | awk '{gsub(/%/,"%25"); printf "%s%%0A", $0}')
-            echo "::error title=GPUI window test::$body"
-          fi
-          exit "$status"
+            libxcb1-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
+            xvfb xauth
       # The Iced backend needs no GBM or Vulkan, so it opens its window on the
-      # same display and runs the same gestures through its own test hook.
+      # display and plays a script of gestures through its own test hook.
       - name: Run the Iced window test under Xvfb
         timeout-minutes: 15
         run: |
@@ -171,8 +147,8 @@ jobs:
           toolchain: "1.88.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check the minimum supported Rust version
-        # The 1.88 promise covers the default feature set. The optional `gpui`
-        # window backend follows GPUI's own MSRV, so `--all-features` is out.
+        # The 1.88 promise covers the default feature set. The optional `iced`
+        # window backend carries its own MSRV, so this check leaves it out.
         run: cargo check --locked --all-targets
 
   cargo-deny:

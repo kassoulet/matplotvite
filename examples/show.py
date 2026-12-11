@@ -8,19 +8,19 @@ The program is the same with both libraries; only the import changes:
     # matplotvite
     import matplotvite as plt
 
-The window needs a display server and a build with the ``gpui`` feature:
+The window needs a display server and a build with the ``iced`` feature:
 
-    maturin develop --release --features gpui
+    maturin develop --release --features iced
     python examples/show.py
 
-Then use the bar at the top (Home, Save, Pan and Zoom) or these gestures:
+Then use the bar above the figure (Home and Save) or these gestures:
 
 - wheel: zoom about the pointer (Shift limits it to x, Ctrl to y)
 - the bar shows the data under the pointer as it moves
 - drag: pan the panel under the pointer
 - double-click or Home: reset every panel to autoscale
 - arrow keys: pan; plus and minus: zoom
-- Ctrl+S (Cmd+S on macOS): choose a name and format, then save the figure
+- Ctrl+S (Cmd+S on macOS): save the figure as matplotvite-figure.png
 """
 
 from __future__ import annotations

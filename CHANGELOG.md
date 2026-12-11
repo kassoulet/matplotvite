@@ -12,8 +12,8 @@ Before 1.0, a minor release may contain a breaking change; see
 ### Added
 
 - `matplotvite::Figure::show()` displays the figure in a window through an
-  optional GPUI backend: it renders the same PNG that `savefig` writes and
-  blocks until the window closes. The backend sits behind the `gpui` feature so
+  optional Iced backend: it renders the same PNG that `savefig` writes and
+  blocks until the window closes. The backend sits behind the `iced` feature so
   the default build still links no GUI toolkit; without the feature `show()`
   returns an error that names the missing backend. Python `plt.show()` and
   `Figure.show()` call the same backend; a build without it warns and draws
@@ -23,20 +23,13 @@ Before 1.0, a minor release may contain a breaking change; see
   resets both axes to autoscale, and the wheel zooms about the pointer (Shift
   or Ctrl limits the wheel to the x or y axis). The arrow keys pan and the plus
   and minus keys zoom, so the figure can be explored without a wheel, and the
-  keys act on the panel under the pointer. Ctrl+S, or Cmd+S on macOS, asks
-  where to save: the name's extension picks PNG, SVG, PDF, WebP or EPS, the
-  figure is written at its own size and at the current limits, and the window
-  shows the saved path. A bar at the top has Home, Save, Pan and Zoom buttons,
-  shows the data values under the pointer, and the Pan and Zoom buttons choose
-  whether a left drag moves the view or zooms to the dragged box. A desktop
-  without a file dialog writes `matplotvite-figure.png` in the working
-  directory, and a taken name gets a number instead. Each gesture redraws the
-  same figure that `savefig` writes, and a two-axis zoom moves both axes or
-  neither. The `iced` feature builds a second window backend on the Iced
-  toolkit. It has the same gestures, Home and Save buttons and cursor readout,
-  draws on the CPU with tiny-skia so it needs no GPU driver, and saves
-  `matplotvite-figure.png` in the working directory because Iced has no file
-  dialog. A build with both features uses GPUI.
+  keys act on the panel under the pointer. Ctrl+S, or Cmd+S on macOS, writes
+  `matplotvite-figure.png` in the working directory, and a taken name gets a
+  number instead; the figure is written at its own size and at the current
+  limits, and the window shows the saved path. A bar above the figure has Home
+  and Save buttons and shows the data values under the pointer. Each gesture
+  redraws the same figure that `savefig` writes, and a two-axis zoom moves both
+  axes or neither.
 - `jointplot` and `JointGrid` draw a main axes with a top and a right
   marginal axes that share its limits, with the `scatter` and `hist` kinds and
   marginal histogram bars or KDE curves (`marginal_kind="kde"`, built from the
@@ -56,6 +49,11 @@ Before 1.0, a minor release may contain a breaking change; see
 - `WeekdayLocator` and `MicrosecondLocator`; `subplots` and `subfigures` take
   `width_ratios` and `height_ratios`; `Figure` takes `layout`,
   `tight_layout`, `constrained_layout` and `linewidth`.
+
+### Removed
+
+- The GPUI window backend. `show()` keeps the Iced window, which draws on the
+  CPU and needs no system packages.
 
 ### Changed
 

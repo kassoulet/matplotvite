@@ -24,7 +24,7 @@ tools and CI jobs: anywhere matplotlib is used only to write images to files.
 
 Matplotvite is experimental. Its API may change between releases, it does not
 draw true 3-D plots, and ``show()`` opens a window only in a source build with
-the ``gpui`` feature (``maturin develop --release --features gpui``).
+the ``iced`` feature (``maturin develop --release --features iced``).
 
 Architecture
 ------------

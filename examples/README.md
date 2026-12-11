@@ -8,11 +8,11 @@ python examples/quickstart.py
 ```
 
 `show.py` opens an interactive window instead of writing a file. It needs a
-display server and an extension built with the `gpui` feature; the script
+display server and an extension built with the `iced` feature; the script
 lists the gestures.
 
 ```bash
-maturin develop --release --features gpui
+maturin develop --release --features iced
 python examples/show.py
 ```
 

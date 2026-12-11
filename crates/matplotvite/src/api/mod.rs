@@ -280,24 +280,19 @@ impl Figure {
     /// Render the figure and show it in a window.
     ///
     /// The window starts at the same PNG that `savefig` writes, sized to the
-    /// figure and capped to fit a typical screen. The wheel zooms about the
-    /// pointer and the figure is drawn again inside the window. The arrow keys
-    /// pan and plus and minus zoom, on the panel under the pointer. A bar at the
-    /// top has Home, Save, Pan and Zoom buttons, and shows the data values under
-    /// the pointer; the Pan and Zoom buttons choose whether a left drag moves the
-    /// view or zooms to the dragged box. Ctrl+S (Cmd+S on macOS) asks where to
-    /// save: the name's extension picks PNG, SVG, PDF, WebP or EPS, and the
-    /// figure is written at its own size, at the current limits, with the saved
-    /// path shown in the window. The call blocks until the window closes and
-    /// needs a display server.
+    /// figure and capped to fit a typical screen, with a bar above it. The wheel
+    /// zooms about the pointer and the figure is drawn again inside the window.
+    /// The arrow keys pan and plus and minus zoom, on the panel under the
+    /// pointer. A left drag pans. The bar at the top has Home and Save buttons
+    /// and shows the data values under the pointer. Ctrl+S (Cmd+S on macOS)
+    /// writes the figure at its own size, at the current limits, and the window
+    /// shows the saved path; there is no file dialog, so the name is
+    /// `matplotvite-figure.png` in the working directory. The call blocks until
+    /// the window closes and needs a display server.
     ///
-    /// The window backend is GPUI, behind the `gpui` feature, or Iced, behind
-    /// the `iced` feature; a build with both uses GPUI. Without either this
+    /// The window backend is Iced, behind the `iced` feature. Without it this
     /// returns [`ApiError::Render`] with a message that says the build has no
-    /// window backend, because the default build links no GUI toolkit. The Iced
-    /// window has the same gestures and Home and Save buttons, but no file
-    /// dialog, so Ctrl+S writes `matplotvite-figure.png` in the working
-    /// directory.
+    /// window backend, because the default build links no GUI toolkit.
     pub fn show(&self) -> Result<(), ApiError> {
         let options = RenderOptions {
             format: "png".to_string(),
@@ -756,12 +751,12 @@ mod tests {
         ));
     }
 
-    #[cfg(not(feature = "gpui"))]
+    #[cfg(not(feature = "iced"))]
     #[test]
     fn show_reports_the_missing_window_backend() {
         let figure = Figure::new(320, 240);
         match figure.show() {
-            Err(ApiError::Render(message)) => assert!(message.contains("--features gpui")),
+            Err(ApiError::Render(message)) => assert!(message.contains("--features iced")),
             other => panic!("expected a missing-backend error, got {other:?}"),
         }
     }

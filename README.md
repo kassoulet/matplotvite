@@ -40,10 +40,10 @@ everything underneath:
 ### What it is not
 
 - **Not interactive by default.** `show()` opens a window only in a build with
-  the `gpui` or the `iced` feature; other builds warn and draw nothing. No wheel
-  has either feature yet, so build the extension from a source checkout with
-  `maturin develop --release --features gpui` (or `--features iced`). The window shows a small
-  bar with Home and Save buttons and a readout of the cursor's x and y values.
+  the `iced` feature; other builds warn and draw nothing. No wheel has that
+  feature yet, so build the extension from a source checkout with
+  `maturin develop --release --features iced`. The window shows a small bar
+  with Home and Save buttons and a readout of the cursor's x and y values.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -118,14 +118,12 @@ plt.plot([1, 4, 9, 16], marker="o")
 plt.show()
 ```
 
-`show()` needs a build with the `gpui` or the `iced` feature and a display
-server. The wheel
+`show()` needs a build with the `iced` feature and a display server. The wheel
 zooms about the pointer, a drag pans, a double-click or `Home` resets, the
-arrow keys pan, `+`/`-` zoom and `Ctrl+S` (`Cmd+S` on macOS) asks for a file
-name: the extension picks PNG, SVG, PDF, WebP or EPS, the figure is written at
-its own size, and the window shows the saved path. A bar at the top, above the
-figure, has Home and Save buttons and shows the cursor's x and y
-values. See
+arrow keys pan and `+`/`-` zoom. `Ctrl+S` (`Cmd+S` on macOS) writes
+`matplotvite-figure.png` in the working directory and shows the path it wrote.
+A bar at the top, above the figure, has Home and Save buttons and shows the
+cursor's x and y values. See
 [`examples/show.py`](examples/show.py).
 
 The [installation and quickstart guide](https://kassoulet.github.io/matplotvite/api/quickstart.html)
@@ -153,32 +151,12 @@ maturin develop --release
 The build needs Rust 1.88+ (the MSRV), `maturin`, and CPython with development
 headers.
 
-Add `--features gpui` to build the window backend, so `show()` opens a window
-instead of warning: `maturin develop --release --features gpui`. On Linux the
-build needs the window, font and X11 development packages, and a Vulkan driver
-draws the window:
-
-```bash
-sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev \
-  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
-  libvulkan1 mesa-vulkan-drivers
-```
-
-Fedora, Arch and other distributions use their own names for the same packages.
-
-`--features iced` builds the second backend instead, on the Iced toolkit. It
+Add `--features iced` to build the window backend, so `show()` opens a window
+instead of warning: `maturin develop --release --features iced`. The window
 draws with tiny-skia on the CPU and needs no system packages: it loads the
-display libraries when the window opens. The Iced window has the same gestures
-and the same Home and Save buttons, but no file dialog, so Ctrl+S writes
-`matplotvite-figure.png` in the working directory. A build with both features
-uses GPUI.
-
-`RUST_FONTCONFIG_DLOPEN=1` skips the fontconfig part: with it before the build
-the fontconfig headers are not needed, and the window loads libfontconfig when
-it starts. The other packages have no such switch, because their Rust bindings
-link the libraries during the build. Only `libvulkan1` and the driver are
-run-time needs; the rest are needed to compile.
+display libraries when it opens. It has a bar above the figure with Home and
+Save buttons and a readout of the cursor's x and y values, and it has no file
+dialog, so Ctrl+S writes `matplotvite-figure.png` in the working directory.
 
 ### Python support
 
@@ -503,7 +481,7 @@ silently dropped.
 
 - True 3-D projection geometry (`Axes3D` accepts the API but draws flat),
   tripcolor/tricontour, and other specialised matplotlib modules
-- Interactive display (planned for a future GPUI-based version)
+- Widgets, animation and `%matplotlib inline`
 
 ## Compatibility testing
 
