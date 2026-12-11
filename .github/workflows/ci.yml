@@ -70,6 +70,32 @@ jobs:
           uv pip install --system ty==1.2.0
           ty check python/matplotvite
 
+  window:
+    name: Window test (Xvfb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # GPUI's Linux window stack links xkbcommon and xcb, reads fonts through
+      # fontconfig and draws with Vulkan; Xvfb gives the window a display to
+      # open on so the blocking `show()` can run on a server with no screen.
+      - name: Install the window, display and driver packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libx11-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth
+      - name: Run the window smoke test under Xvfb
+        timeout-minutes: 15
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            cargo test -p matplotvite-core --features gpui --test window_smoke -- --nocapture
+
   coverage:
     name: Rust coverage
     runs-on: ubuntu-latest
