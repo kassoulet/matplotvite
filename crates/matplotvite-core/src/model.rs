@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ndarray::{Array1, Array2, ArrayD, ArrayView1, ArrayView2, ArrayViewD};
 use plotters::prelude::RGBAColor;
 
@@ -8,12 +10,16 @@ use pyo3::FromPyObject;
 /// Array data copied out of NumPy while the GIL is held. Owning the buffer
 /// makes every panel `Send + Sync`, so rendering can run on Rayon threads (or
 /// under `allow_threads`) without borrowing Python memory.
+///
+/// The buffer is shared between copies, so a window can hand a frame job its
+/// panels without copying the series data: a clone reads a few strings and
+/// small vectors, not a million numbers.
 #[derive(Clone)]
-pub struct OwnedArray1(Array1<f64>);
+pub struct OwnedArray1(Arc<Array1<f64>>);
 
 impl OwnedArray1 {
     pub fn from_array(array: Array1<f64>) -> Self {
-        Self(array)
+        Self(Arc::new(array))
     }
 }
 
@@ -27,28 +33,28 @@ impl std::ops::Deref for OwnedArray1 {
     type Target = Array1<f64>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_ref()
     }
 }
 
 impl Default for OwnedArray1 {
     fn default() -> Self {
-        Self(Array1::from_vec(Vec::new()))
+        Self(Arc::new(Array1::from_vec(Vec::new())))
     }
 }
 
 impl From<Vec<f64>> for OwnedArray1 {
     fn from(values: Vec<f64>) -> Self {
-        Self(Array1::from_vec(values))
+        Self(Arc::new(Array1::from_vec(values)))
     }
 }
 
 #[derive(Clone)]
-pub struct OwnedArray2(Array2<f64>);
+pub struct OwnedArray2(Arc<Array2<f64>>);
 
 impl OwnedArray2 {
     pub fn from_array(array: Array2<f64>) -> Self {
-        Self(array)
+        Self(Arc::new(array))
     }
 }
 
@@ -62,16 +68,16 @@ impl std::ops::Deref for OwnedArray2 {
     type Target = Array2<f64>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_ref()
     }
 }
 
 #[derive(Clone)]
-pub struct OwnedArrayD(ArrayD<f64>);
+pub struct OwnedArrayD(Arc<ArrayD<f64>>);
 
 impl OwnedArrayD {
     pub fn from_array(array: ArrayD<f64>) -> Self {
-        Self(array)
+        Self(Arc::new(array))
     }
 }
 
@@ -85,7 +91,7 @@ impl std::ops::Deref for OwnedArrayD {
     type Target = ArrayD<f64>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_ref()
     }
 }
 

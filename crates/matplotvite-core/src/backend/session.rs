@@ -78,7 +78,8 @@ impl Frames {
 /// A copy of the view, ready to draw in a background task.
 ///
 /// The window changes its limits on the UI thread, so a frame takes its own
-/// copy: the clone costs one pass over the plot data, and the drawing no longer
+/// copy. The panels share their series data, so the copy costs a few strings
+/// and small vectors, not one pass over the points, and the drawing no longer
 /// blocks the pointer.
 pub struct FrameJob {
     size: (u32, u32),
@@ -713,6 +714,20 @@ mod tests {
         let job = session.job(Detail::Full);
         let direct = session.frame_rgba(Detail::Full).expect("a frame");
         assert_eq!(job.render().expect("a job frame"), direct);
+    }
+
+    #[test]
+    fn a_frame_job_shares_the_panel_data() {
+        let session = session();
+        let job = session.job(Detail::Preview);
+        // The job copies the view, not the data: both hold one series buffer.
+        let data = session.panels[0].series[0].x.as_ptr();
+        assert!(!data.is_null());
+        assert_eq!(
+            job.panels[0].series[0].x.as_ptr(),
+            data,
+            "the series data is shared, not copied"
+        );
     }
 
     #[test]
