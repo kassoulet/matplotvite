@@ -428,8 +428,8 @@ class Figure:
         The window backend is the Iced one. The wheel zooms about the pointer
         and the figure is drawn again in the window. The arrow keys pan and
         plus and minus zoom, on the panel under the pointer. A bar above the
-        figure has Home and Save buttons and shows the data values under the
-        pointer. Ctrl+S, or Cmd+S on macOS, writes `matplotvite-figure.png` in
+        figure has Home, Save and Close buttons and shows the data values under
+        the pointer. Ctrl+S, or Cmd+S on macOS, writes `matplotvite-figure.png` in
         the working directory, and a taken name gets a number: the figure is
         written at its own size and at the current limits, and the window shows
         the saved path. The window has no file dialog. A build without a

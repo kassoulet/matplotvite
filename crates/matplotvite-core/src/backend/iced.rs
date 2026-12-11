@@ -461,6 +461,8 @@ enum Message {
     Event(Event),
     Home,
     Save,
+    /// The bar's close button, which ends the window.
+    Close,
     /// One step of the headless test hook.
     Test(usize),
     /// The window's id, its screen's size in logical pixels, and the pixels it
@@ -512,6 +514,7 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
             state.save();
             Task::none()
         }
+        Message::Close => iced::exit(),
         Message::Test(step) => state.test_step(step),
         Message::Screen(id, screen, scale) => state.opened(id, screen, scale),
         Message::Settle => state.settle(),
@@ -534,7 +537,12 @@ fn view(state: &Figure) -> Element<'_, Message> {
         bar_button("Save", Message::Save),
         text(&state.readout).size(11),
         text(&state.status).size(11),
+        // The close button sits at the right edge, away from the buttons the
+        // gestures use.
+        iced::widget::Space::new().width(Length::Fill),
+        bar_button("Close", Message::Close),
     ]
+    .width(Length::Fill)
     .spacing(6)
     .padding(2)
     .height(Length::Fixed(BAR_HEIGHT));

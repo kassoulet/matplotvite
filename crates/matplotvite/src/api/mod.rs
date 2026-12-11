@@ -283,8 +283,8 @@ impl Figure {
     /// figure and capped to fit a typical screen, with a bar above it. The wheel
     /// zooms about the pointer and the figure is drawn again inside the window.
     /// The arrow keys pan and plus and minus zoom, on the panel under the
-    /// pointer. A left drag pans. The bar at the top has Home and Save buttons
-    /// and shows the data values under the pointer. Ctrl+S (Cmd+S on macOS)
+    /// pointer. A left drag pans. The bar at the top has Home, Save and Close
+    /// buttons and shows the data values under the pointer. Ctrl+S (Cmd+S on macOS)
     /// writes the figure at its own size, at the current limits, and the window
     /// shows the saved path; there is no file dialog, so the name is
     /// `matplotvite-figure.png` in the working directory. The call blocks until

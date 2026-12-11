@@ -43,7 +43,8 @@ everything underneath:
   the `iced` feature; other builds warn and draw nothing. No wheel has that
   feature yet, so build the extension from a source checkout with
   `maturin develop --release --features iced`. The window shows a small bar
-  with Home and Save buttons and a readout of the cursor's x and y values.
+  with Home, Save and Close buttons and a readout of the cursor's x and y
+  values.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -122,8 +123,8 @@ plt.show()
 zooms about the pointer, a drag pans, `Home` resets, the
 arrow keys pan and `+`/`-` zoom. `Ctrl+S` (`Cmd+S` on macOS) writes
 `matplotvite-figure.png` in the working directory and shows the path it wrote.
-A bar at the top, above the figure, has Home and Save buttons and shows the
-cursor's x and y values. See
+A bar at the top, above the figure, has Home, Save and Close buttons and
+shows the cursor's x and y values. See
 [`examples/show.py`](examples/show.py).
 
 The [installation and quickstart guide](https://kassoulet.github.io/matplotvite/api/quickstart.html)
@@ -154,9 +155,10 @@ headers.
 Add `--features iced` to build the window backend, so `show()` opens a window
 instead of warning: `maturin develop --release --features iced`. The window
 draws with tiny-skia on the CPU and needs no system packages: it loads the
-display libraries when it opens. It has a bar above the figure with Home and
-Save buttons and a readout of the cursor's x and y values, and it has no file
-dialog, so Ctrl+S writes `matplotvite-figure.png` in the working directory.
+display libraries when it opens. It has a bar above the figure with Home,
+Save and Close buttons and a readout of the cursor's x and y values, and it
+has no file dialog, so Ctrl+S writes `matplotvite-figure.png` in the working
+directory.
 
 ### Python support
 

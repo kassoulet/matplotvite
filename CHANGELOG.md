@@ -26,8 +26,8 @@ Before 1.0, a minor release may contain a breaking change; see
   keys act on the panel under the pointer. Ctrl+S, or Cmd+S on macOS, writes
   `matplotvite-figure.png` in the working directory, and a taken name gets a
   number instead; the figure is written at its own size and at the current
-  limits, and the window shows the saved path. A bar above the figure has Home
-  and Save buttons and shows the data values under the pointer. Each gesture
+  limits, and the window shows the saved path. A bar above the figure has Home,
+  Save and Close buttons and shows the data values under the pointer. Each gesture
   redraws the same figure that `savefig` writes, and a two-axis zoom moves both
   axes or neither.
 - `jointplot` and `JointGrid` draw a main axes with a top and a right
