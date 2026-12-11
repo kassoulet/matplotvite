@@ -72,11 +72,13 @@ impl SessionView {
         if !self.session.resize(width as u32, height as u32) {
             return;
         }
-        // Keep the pointer inside the figure, so a key still finds a panel.
-        self.cursor = (
-            self.cursor.0.min(width as f64),
-            self.cursor.1.min(height as f64),
-        );
+        // Keep the pointer and the drag inside the figure, so a key still finds
+        // a panel and a drag held through the resize does not jump.
+        let keep = |(x, y): (f64, f64)| (x.min(width as f64), y.min(height as f64));
+        self.cursor = keep(self.cursor);
+        if let Some(drag) = self.drag.as_mut() {
+            drag.last = keep(drag.last);
+        }
         // Keep the last frame when the new size cannot be drawn.
         if let Ok(png) = self.session.frame() {
             self.image = Arc::new(Image::from_bytes(ImageFormat::Png, png));
@@ -320,12 +322,12 @@ fn save_and_quit(view: &Entity<SessionView>, cx: &mut App, dir: &Path, name: &st
     cx.quit();
 }
 
-/// Wait until the window reports the new size, then save the frame it draws at
-/// that size and close the window.
+/// Wait until the view holds the frame drawn at the window's new size, then
+/// press Ctrl+S and close the window.
 ///
-/// The platform reports a resize on a later event, and the figure is drawn
-/// again on the frame after that, so a fixed number of frames would be a
-/// guess. Each frame checks the viewport and asks for one more frame instead.
+/// The platform reports a resize on a later event, so the number of frames is
+/// not fixed. Each frame checks the size the view drew at and asks for one more
+/// frame instead.
 fn wait_for_resize(
     view: Entity<SessionView>,
     window: &mut Window,
@@ -333,35 +335,27 @@ fn wait_for_resize(
     dir: PathBuf,
     frames_left: u32,
 ) {
-    let viewport = window.viewport_size();
-    let now = (
-        f32::from(viewport.width).round() as u32,
-        f32::from(viewport.height).round() as u32,
-    );
-    let (want_width, want_height) = TEST_RESIZE;
-    if now == (want_width, want_height) {
-        // The next render lays the figure out at this size, so save after it.
-        window.on_next_frame(move |window, cx| {
-            // The save writes the figure's own size, not the window's.
-            window.dispatch_event(
-                key_down(
-                    "s",
-                    Modifiers {
-                        control: true,
-                        ..Modifiers::default()
-                    },
-                ),
-                cx,
-            );
-            save_and_quit(&view, cx, &dir, "resize");
-        });
+    // A next-frame callback runs after a frame, so this is the size of the frame
+    // the view shows now.
+    let drew = view.read(cx).session.size();
+    if drew == TEST_RESIZE {
+        // The save writes the figure's own size, not the window's.
+        window.dispatch_event(
+            key_down(
+                "s",
+                Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            ),
+            cx,
+        );
+        save_and_quit(&view, cx, &dir, "resize");
         return;
     }
     if frames_left == 0 {
-        eprintln!(
-            "the window stayed at {:?}, not {want_width}x{want_height}",
-            now
-        );
+        let (want_width, want_height) = TEST_RESIZE;
+        eprintln!("the figure stayed at {drew:?}, not {want_width}x{want_height}");
         save_and_quit(&view, cx, &dir, "resize");
         return;
     }

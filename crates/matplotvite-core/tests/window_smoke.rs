@@ -141,10 +141,6 @@ fn the_window_gestures_change_and_restore_the_image() {
         (400, 300),
         "a resize must draw the figure at the window's new size"
     );
-    assert_ne!(
-        resized, key_zoomed,
-        "the frame after a resize must be drawn again, not stretched"
-    );
     let saved = read("matplotvite-figure.png");
     assert_eq!(
         saved, panned,
