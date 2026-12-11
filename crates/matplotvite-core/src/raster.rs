@@ -201,6 +201,7 @@ fn render_panel(
             0,
             false,
             true,
+            false,
             p.dpi / 1.24,
             1.0,
             &mut None,

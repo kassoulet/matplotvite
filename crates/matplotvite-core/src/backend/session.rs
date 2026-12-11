@@ -437,8 +437,10 @@ fn measure(panel: &Panel, cell: PanelRect, dpi_scale: f64) -> Option<PlotArea> {
         &mut Vec::new(),
         0,
         false,
-        // Only the axes box matters here; image and marker pixels are not drawn.
+        // Only the axes box matters here: the data artists and the image and
+        // marker pixels are not drawn.
         false,
+        true,
         panel.dpi / dpi_scale,
         1.0,
         &mut plot,
@@ -561,11 +563,13 @@ impl DrawingBackend for NullBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{zoom_range, Axes, Frames, Session};
+    use super::{measure, zoom_range, Axes, Frames, NullBackend, Session};
+    use crate::draw::draw_panel;
     use crate::fonts::SANS_FAMILY;
     use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions, Series};
     use crate::raster::PanelRect;
     use crate::render::Detail;
+    use plotters::prelude::IntoDrawingArea;
 
     /// A 640x480 session with one panel whose axes box covers 10%..90%.
     fn session() -> Session {
@@ -931,5 +935,48 @@ mod tests {
     fn zoom_rejects_degenerate_ranges() {
         assert!(zoom_range(0.0, 0.0, 0.5, 2.0).is_none());
         assert!(zoom_range(5.0, 1.0, 0.5, 2.0).is_none());
+    }
+
+    #[test]
+    fn a_layout_pass_finds_the_same_axes_box_as_a_drawn_frame() {
+        // The measuring pass skips the data artists, so it must still land on
+        // the box the renderer draws: the pointer maps through it.
+        crate::fonts::register_plotters_fonts();
+        let session = session();
+        let panel = &session.panels[0];
+        let cell = PanelRect {
+            x: 0,
+            y: 0,
+            w: 640,
+            h: 480,
+        };
+        let measured = measure(panel, cell, 1.24).expect("a measured box");
+
+        let backend = NullBackend {
+            width: cell.w,
+            height: cell.h,
+        };
+        let area = backend.into_drawing_area();
+        let mut drawn = None;
+        // The same panel with its data drawn.
+        draw_panel(
+            &area,
+            panel,
+            &mut Vec::new(),
+            0,
+            false,
+            false,
+            false,
+            panel.dpi / 1.24,
+            1.0,
+            &mut drawn,
+        )
+        .expect("a drawn frame");
+        let drawn = drawn.expect("a drawn box");
+        assert_eq!(
+            (measured.x, measured.y, measured.w, measured.h),
+            (drawn.x, drawn.y, drawn.w, drawn.h),
+            "the layout pass must land on the box the frame draws"
+        );
     }
 }

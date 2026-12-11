@@ -71,6 +71,10 @@ pub fn draw_panel<DB: DrawingBackend>(
     twin_gap_px: i32,
     raster_scatter: bool,
     draw_images: bool,
+    // Skip the data artists (series, bands, bars, scatter, contours, quiver,
+    // texts and images) and draw the axes only. A measuring pass needs the
+    // boxes and tick labels, and drawing 2M points to find them costs 30 ms.
+    layout_only: bool,
     dpi: f64,
     line_scale: f64,
     // Where the axes ended up inside the panel, for interactive pointer mapping.
@@ -400,126 +404,137 @@ where
             p.title_family.as_deref().unwrap_or(&p.font_family),
         )?;
     }
-    contour::draw_filled_contours(area, &chart, p, &tx, &ty)?;
-    // Filled areas (`fill_between`/`fill`): closed data-space polygons.
-    {
-        let chart_area = chart.plotting_area();
-        let base = area.get_base_pixel();
-        let mut legend_bands: Vec<(String, RGBAColor)> = Vec::new();
-        for band in &p.bands {
-            if !band.gid.is_empty() {
-                draw_gid_marker(area, &band.gid, true)?;
-            }
-            'band: {
-                let (xs, ys) = (band.x.as_array(), band.y.as_array());
-                if xs.len() < 3 || xs.len() != ys.len() {
-                    break 'band;
+    if !layout_only {
+        contour::draw_filled_contours(area, &chart, p, &tx, &ty)?;
+        // Filled areas (`fill_between`/`fill`): closed data-space polygons.
+        {
+            let chart_area = chart.plotting_area();
+            let base = area.get_base_pixel();
+            let mut legend_bands: Vec<(String, RGBAColor)> = Vec::new();
+            for band in &p.bands {
+                if !band.gid.is_empty() {
+                    draw_gid_marker(area, &band.gid, true)?;
                 }
-                let alpha = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
-                let map = |x: f64, y: f64| {
-                    let (px, py) = chart_area.map_coordinate(&(tx(x), ty(y)));
-                    (px - base.0, py - base.1)
-                };
-                // Batched bands carry one closed ring and one RGB triple per cell;
-                // hexbin uses this to avoid one Python dict per hexagon.
-                if band.cells > 0
-                    && band.cell_colors.len() == band.cells * 6
-                    && xs.len() % band.cells == 0
-                {
-                    let per_cell = xs.len() / band.cells;
-                    let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
-                    for k in 0..band.cells {
-                        let start = k * per_cell;
-                        let pts: Vec<(i32, i32)> = (0..per_cell)
-                            .map(|i| map(xs[start + i], ys[start + i]))
-                            .collect();
-                        let hex = &band.cell_colors[k * 6..k * 6 + 6];
-                        let col =
-                            RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), 1.0)
-                                .mix(alpha);
-                        // Matplotlib's hexbin uses edgecolors="face". Plotters'
-                        // polygon ignores strokes, so grow each cell about its
-                        // centre instead: adjacent fills overlap and the white
-                        // antialiased seam between them disappears.
-                        let n = pts.len() as f64;
-                        let cx = pts.iter().map(|p| p.0 as f64).sum::<f64>() / n;
-                        let cy = pts.iter().map(|p| p.1 as f64).sum::<f64>() / n;
-                        let grown: Vec<(i32, i32)> = pts
-                            .iter()
-                            .map(|&(x, y)| {
-                                let (dx, dy) = (x as f64 - cx, y as f64 - cy);
-                                let len = (dx * dx + dy * dy).sqrt().max(1.0);
-                                (
-                                    (x as f64 + dx / len).round() as i32,
-                                    (y as f64 + dy / len).round() as i32,
+                'band: {
+                    let (xs, ys) = (band.x.as_array(), band.y.as_array());
+                    if xs.len() < 3 || xs.len() != ys.len() {
+                        break 'band;
+                    }
+                    let alpha = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+                    let map = |x: f64, y: f64| {
+                        let (px, py) = chart_area.map_coordinate(&(tx(x), ty(y)));
+                        (px - base.0, py - base.1)
+                    };
+                    // Batched bands carry one closed ring and one RGB triple per cell;
+                    // hexbin uses this to avoid one Python dict per hexagon.
+                    if band.cells > 0
+                        && band.cell_colors.len() == band.cells * 6
+                        && xs.len() % band.cells == 0
+                    {
+                        let per_cell = xs.len() / band.cells;
+                        let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
+                        for k in 0..band.cells {
+                            let start = k * per_cell;
+                            let pts: Vec<(i32, i32)> = (0..per_cell)
+                                .map(|i| map(xs[start + i], ys[start + i]))
+                                .collect();
+                            let hex = &band.cell_colors[k * 6..k * 6 + 6];
+                            let col = RGBAColor(
+                                parse(&hex[0..2]),
+                                parse(&hex[2..4]),
+                                parse(&hex[4..6]),
+                                1.0,
+                            )
+                            .mix(alpha);
+                            // Matplotlib's hexbin uses edgecolors="face". Plotters'
+                            // polygon ignores strokes, so grow each cell about its
+                            // centre instead: adjacent fills overlap and the white
+                            // antialiased seam between them disappears.
+                            let n = pts.len() as f64;
+                            let cx = pts.iter().map(|p| p.0 as f64).sum::<f64>() / n;
+                            let cy = pts.iter().map(|p| p.1 as f64).sum::<f64>() / n;
+                            let grown: Vec<(i32, i32)> = pts
+                                .iter()
+                                .map(|&(x, y)| {
+                                    let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+                                    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                                    (
+                                        (x as f64 + dx / len).round() as i32,
+                                        (y as f64 + dy / len).round() as i32,
+                                    )
+                                })
+                                .collect();
+                            area.draw(&Polygon::new(grown, col.filled()))?;
+                        }
+                        if !band.label.is_empty() {
+                            let hex = &band.cell_colors[..6];
+                            legend_bands.push((
+                                band.label.clone(),
+                                RGBAColor(
+                                    parse(&hex[0..2]),
+                                    parse(&hex[2..4]),
+                                    parse(&hex[4..6]),
+                                    1.0,
                                 )
-                            })
-                            .collect();
-                        area.draw(&Polygon::new(grown, col.filled()))?;
-                    }
-                    if !band.label.is_empty() {
-                        let hex = &band.cell_colors[..6];
-                        legend_bands.push((
-                            band.label.clone(),
-                            RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), 1.0)
                                 .mix(alpha),
-                        ));
+                            ));
+                        }
+                        break 'band;
                     }
-                    break 'band;
+                    let pts: Vec<(i32, i32)> =
+                        xs.iter().zip(ys.iter()).map(|(x, y)| map(*x, *y)).collect();
+                    let col = band.color.rgba().mix(alpha);
+                    area.draw(&Polygon::new(pts, col.filled()))?;
+                    if !band.label.is_empty() {
+                        legend_bands.push((band.label.clone(), col));
+                    }
                 }
-                let pts: Vec<(i32, i32)> =
-                    xs.iter().zip(ys.iter()).map(|(x, y)| map(*x, *y)).collect();
-                let col = band.color.rgba().mix(alpha);
-                area.draw(&Polygon::new(pts, col.filled()))?;
-                if !band.label.is_empty() {
-                    legend_bands.push((band.label.clone(), col));
+                if !band.gid.is_empty() {
+                    draw_gid_marker(area, &band.gid, false)?;
                 }
             }
-            if !band.gid.is_empty() {
-                draw_gid_marker(area, &band.gid, false)?;
+            for (label, col) in legend_bands {
+                entries.push(LegendEntry {
+                    label: label.clone(),
+                    swatch: LegendSwatch::Collection(col),
+                });
             }
         }
-        for (label, col) in legend_bands {
-            entries.push(LegendEntry {
-                label: label.clone(),
-                swatch: LegendSwatch::Collection(col),
-            });
-        }
+        bars::draw_bars_section(area, &chart, p, &tx, &ty, &mut entries)?;
+        collection::draw_collection_section(
+            area,
+            &chart,
+            p,
+            &tx,
+            &ty,
+            &mut entries,
+            raster_scatter,
+            overlays,
+        )?;
+        series::draw_series_section(
+            area,
+            &mut chart,
+            p,
+            &tx,
+            &ty,
+            &mut entries,
+            raster_scatter,
+            overlays,
+        )?;
+        contour::draw_line_contours(area, &chart, p, &tx, &ty)?;
+        quiver::draw_quiver_section(area, &chart, p, &tx, &ty, x0, x1, y0, y1, dpi)?;
+        text::draw_text_section(area, &chart, p, &tx, &ty, line_scale, dpi)?;
+        image::draw_panel_images(
+            area,
+            &chart,
+            p,
+            tx,
+            ty,
+            area.get_base_pixel(),
+            draw_images,
+            overlays,
+        )?;
     }
-    bars::draw_bars_section(area, &chart, p, &tx, &ty, &mut entries)?;
-    collection::draw_collection_section(
-        area,
-        &chart,
-        p,
-        &tx,
-        &ty,
-        &mut entries,
-        raster_scatter,
-        overlays,
-    )?;
-    series::draw_series_section(
-        area,
-        &mut chart,
-        p,
-        &tx,
-        &ty,
-        &mut entries,
-        raster_scatter,
-        overlays,
-    )?;
-    contour::draw_line_contours(area, &chart, p, &tx, &ty)?;
-    quiver::draw_quiver_section(area, &chart, p, &tx, &ty, x0, x1, y0, y1, dpi)?;
-    text::draw_text_section(area, &chart, p, &tx, &ty, line_scale, dpi)?;
-    image::draw_panel_images(
-        area,
-        &chart,
-        p,
-        tx,
-        ty,
-        area.get_base_pixel(),
-        draw_images,
-        overlays,
-    )?;
     legend::draw_legend_section(
         area,
         &mut chart,
