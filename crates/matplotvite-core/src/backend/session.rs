@@ -615,6 +615,72 @@ mod tests {
         assert!(x0 > 0.0 && x1 < 100.0, "{x0}..{x1}");
     }
 
+    /// A 320x300 session with two autoscaled panels side by side.
+    fn two_panels() -> Session {
+        let panel = |pos: usize| Panel {
+            pos,
+            dpi: 100.0,
+            font_family: SANS_FAMILY.to_string(),
+            series: vec![Series {
+                x: vec![0.0, 1.0, 2.0].into(),
+                y: vec![0.0, 1.0, 0.0].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        Session {
+            size: (320, 300),
+            figure_size: (320, 300),
+            grid: (1, 2),
+            panels: vec![panel(0), panel(1)],
+            options: RenderOptions {
+                format: "png".to_string(),
+                dpi: 100.0,
+                ..Default::default()
+            },
+            // Both panels are 160 px wide. The boxes are measured on the first
+            // gesture, as a window does.
+            cells: vec![
+                Some(PanelRect {
+                    x: 0,
+                    y: 0,
+                    w: 160,
+                    h: 300,
+                }),
+                Some(PanelRect {
+                    x: 160,
+                    y: 0,
+                    w: 160,
+                    h: 300,
+                }),
+            ],
+            areas: None,
+        }
+    }
+
+    #[test]
+    fn reset_restores_a_two_panel_frame_after_a_zoom_and_a_pan() {
+        let mut session = two_panels();
+        let autoscaled = session.frame().expect("draw the autoscaled frame");
+        // The wheel zooms the left panel and the drag pans the right one, so
+        // every panel has moved before the reset.
+        assert!(session.zoom(80.0, 150.0, 1.2));
+        assert!(session.pan(240.0, 150.0, 40.0, 0.0));
+        assert_ne!(
+            session.frame().expect("draw the moved frame"),
+            autoscaled,
+            "the two gestures must change both panels"
+        );
+        // This is what Home does in the window: every panel goes back to
+        // autoscale, so the bytes match the first frame exactly.
+        assert!(session.reset());
+        assert_eq!(
+            session.frame().expect("draw the reset frame"),
+            autoscaled,
+            "reset must restore every panel, not just the one under the pointer"
+        );
+    }
+
     #[test]
     fn reset_returns_to_autoscale() {
         let mut session = session();
