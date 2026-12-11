@@ -12,7 +12,7 @@ use std::time::Duration;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::mouse::{self, Button, ScrollDelta};
 use iced::widget::{button, column, row, text};
-use iced::{window, Element, Event, Length, Size, Subscription, Task};
+use iced::{window, Element, Event, Length, Point, Size, Subscription, Task};
 
 use super::save::{self, save_frame, working_dir};
 use super::{gesture, require_display, test_window_dir, window_size, Axes, Session, ShowError};
@@ -20,8 +20,8 @@ use super::{gesture, require_display, test_window_dir, window_size, Axes, Sessio
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
 
-/// Height of the bar under the figure, in logical pixels.
-const BAR_HEIGHT: f32 = 28.0;
+/// Height of the button bar at the top of the window, in logical pixels.
+const BAR_HEIGHT: f32 = 22.0;
 
 /// How long the test hook waits between two gestures, so the window can draw.
 const TEST_STEP: Duration = Duration::from_millis(100);
@@ -48,6 +48,8 @@ struct Figure {
     image: iced::widget::image::Handle,
     /// The last pointer position, in figure pixels.
     cursor: (f64, f64),
+    /// Whether the pointer is on the bar rather than on the figure.
+    on_bar: bool,
     drag: Option<Drag>,
     /// The modifiers held down, which pick the wheel's axis.
     modifiers: Modifiers,
@@ -66,17 +68,13 @@ impl Figure {
             session,
             image: iced::widget::image::Handle::from_bytes(png),
             cursor: (f64::from(width) / 2.0, f64::from(height) / 2.0),
+            on_bar: false,
             drag: None,
             modifiers: Modifiers::default(),
             readout: String::new(),
             status: String::new(),
             test: test_window_dir(),
         }
-    }
-
-    /// The figure's size, which is the area above the bar.
-    fn height(&self) -> f64 {
-        f64::from(self.session.size().1)
     }
 
     /// Draw the figure again at its current limits and swap the image.
@@ -102,7 +100,19 @@ impl Figure {
         }
     }
 
-    /// Track the pointer, and pan while a drag is held.
+    /// Follow the window pointer: the bar takes the top, the figure the rest.
+    fn follow(&mut self, position: Point) {
+        let y = f64::from(position.y) - f64::from(BAR_HEIGHT);
+        if y < 0.0 {
+            self.on_bar = true;
+            self.readout.clear();
+            return;
+        }
+        self.on_bar = false;
+        self.moved(f64::from(position.x), y);
+    }
+
+    /// Track a figure pixel, and pan while a drag is held.
     fn moved(&mut self, x: f64, y: f64) {
         self.cursor = (x, y);
         if let Some(mut drag) = self.drag {
@@ -115,24 +125,19 @@ impl Figure {
                 self.refresh();
             }
         }
-        // The bar sits under the figure, so a pointer past its foot is on the
-        // bar and has no data under it.
-        self.readout = if y > self.height() {
-            String::new()
-        } else {
-            gesture::readout(&mut self.session, x, y)
-        };
+        self.readout = gesture::readout(&mut self.session, x, y);
     }
 
     /// Start a drag on the figure. A press on the bar does nothing.
     fn press(&mut self) {
-        let (x, y) = self.cursor;
-        if y <= self.height() {
-            self.drag = Some(Drag {
-                start: (x, y),
-                last: (x, y),
-            });
+        if self.on_bar {
+            return;
         }
+        let (x, y) = self.cursor;
+        self.drag = Some(Drag {
+            start: (x, y),
+            last: (x, y),
+        });
     }
 
     /// Zoom about the pointer, on the axes the modifiers pick.
@@ -272,7 +277,7 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
             state.modifiers = modifiers;
         }
         Message::Event(Event::Mouse(mouse::Event::CursorMoved { position })) => {
-            state.moved(f64::from(position.x), f64::from(position.y));
+            state.follow(position);
         }
         Message::Event(Event::Mouse(mouse::Event::ButtonPressed(Button::Left))) => state.press(),
         Message::Event(Event::Mouse(mouse::Event::ButtonReleased(Button::Left))) => {
@@ -288,21 +293,31 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
     Task::none()
 }
 
+/// One small button of the bar.
+fn bar_button(label: &'static str, message: Message) -> Element<'static, Message> {
+    button(text(label).size(12))
+        .padding([1, 6])
+        .on_press(message)
+        .into()
+}
+
 fn view(state: &Figure) -> Element<'_, Message> {
     let bar = row![
-        button("Home").on_press(Message::Home),
-        button("Save").on_press(Message::Save),
-        text(&state.readout).size(13),
-        text(&state.status).size(13),
+        bar_button("Home", Message::Home),
+        bar_button("Save", Message::Save),
+        text(&state.readout).size(11),
+        text(&state.status).size(11),
     ]
-    .spacing(8)
-    .padding(3)
+    .spacing(6)
+    .padding(2)
     .height(Length::Fixed(BAR_HEIGHT));
+    // The bar takes the top, so the figure starts under it and its pixels map
+    // one to one, with no offset math in the renderer.
     column![
+        bar,
         iced::widget::image(state.image.clone())
             .width(Length::Fill)
             .height(Length::Fill),
-        bar,
     ]
     .spacing(0)
     .into()
@@ -427,11 +442,11 @@ mod tests {
             read("key-zoom.png"),
             "the plus key must zoom"
         );
-        // The window grows by the bar, so this resize leaves a 272 px figure.
+        // The window grows by the bar, so a 300 px window keeps 278 px.
         assert_eq!(
             &read("resize.png")[16..24],
-            &[0, 0, 1, 144, 0, 0, 1, 16],
-            "a resize must draw a 400x272 figure"
+            &[0, 0, 1, 144, 0, 0, 1, 22],
+            "a resize must draw a 400x278 figure"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
