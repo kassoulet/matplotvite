@@ -80,5 +80,12 @@ proptest = "1"
 name = "render"
 harness = false
 
+# winit panics when it creates its event loop outside the main thread, and a
+# `#[test]` runs on a thread of its own, so the Iced window test is a plain
+# binary. Without the feature it prints that it is skipped.
+[[test]]
+name = "window_smoke_iced"
+harness = false
+
 [lints]
 workspace = true
