@@ -102,12 +102,14 @@ impl Figure {
     /// Follow the window pointer: the bar takes the top, the figure the rest.
     fn follow(&mut self, position: Point) {
         let y = f64::from(position.y) - f64::from(BAR_HEIGHT);
-        if y < 0.0 {
-            self.on_bar = true;
+        self.on_bar = y < 0.0;
+        if self.on_bar {
+            // The bar holds no data, and a drag pauses while the pointer is on
+            // it: `drag.last` stays on the figure, so coming back moves the
+            // view by the pointer's net motion and never jumps.
             self.readout.clear();
             return;
         }
-        self.on_bar = false;
         self.moved(f64::from(position.x), y);
     }
 
@@ -448,5 +450,43 @@ mod tests {
             "a resize must draw a 400x278 figure"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A drag that crosses the bar must not move the view: the bar is not the
+    /// figure, so the pointer coming back must not pan by the bar's height.
+    #[test]
+    fn a_drag_over_the_bar_does_not_jump() {
+        let dir = std::env::temp_dir().join(format!("matplotvite-iced-bar-{}", std::process::id()));
+        let mut figure = figure(dir);
+        let frame = |figure: &Figure| match figure.session.frame() {
+            Ok(png) => png,
+            Err(error) => panic!("a frame: {}", error.into_message()),
+        };
+        let before = frame(&figure);
+        // Press on the right panel and drag 40 px to the right. The window puts
+        // the figure under the bar, so a figure pixel is the bar's height lower.
+        let on_figure = |x: f32, y: f32| Point::new(x, y + BAR_HEIGHT);
+        figure.follow(on_figure(480.0, 150.0));
+        figure.press();
+        figure.follow(on_figure(520.0, 150.0));
+        let panned = frame(&figure);
+        assert_ne!(before, panned, "the drag must pan");
+        // Go up onto the bar, then come back to the same figure pixel.
+        figure.follow(Point::new(520.0, BAR_HEIGHT / 2.0));
+        assert!(figure.on_bar, "a pointer on the bar is not on the figure");
+        figure.follow(on_figure(520.0, 150.0));
+        assert!(!figure.on_bar, "the pointer is back on the figure");
+        assert_eq!(
+            frame(&figure),
+            panned,
+            "coming back from the bar must not jump"
+        );
+        // The drag is still held, so the next move pans from the same point.
+        figure.follow(on_figure(540.0, 150.0));
+        assert_ne!(
+            frame(&figure),
+            panned,
+            "the drag must still pan after the bar"
+        );
     }
 }
