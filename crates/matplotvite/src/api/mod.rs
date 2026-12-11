@@ -283,8 +283,8 @@ impl Figure {
     /// figure and capped to fit a typical screen. The wheel zooms about the
     /// pointer and the figure is drawn again inside the window. The arrow keys
     /// pan and plus and minus zoom, on the panel under the pointer. Ctrl+S
-    /// (Cmd+S on macOS) saves the frame at the current limits to
-    /// `matplotvite-figure.png` in the working directory. The call blocks until
+    /// (Cmd+S on macOS) saves the figure at its own size, at the current limits,
+    /// to `matplotvite-figure.png` in the working directory. The call blocks until
     /// the window closes and needs a display server.
     ///
     /// The window backend is GPUI, behind the `gpui` feature. Without the

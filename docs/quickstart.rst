@@ -56,6 +56,74 @@ The object-oriented API works the same way:
    ax.set_title("Squares")
    fig.savefig("squares.png")
 
+Interactive window
+------------------
+
+``show()`` displays a figure in a window and blocks until the window closes. A
+matplotlib program runs unchanged; only the import differs.
+
+.. code-block:: python
+
+   # matplotlib
+   import matplotlib.pyplot as plt
+
+   plt.plot([1, 4, 9, 16], marker="o")
+   plt.show()
+
+.. code-block:: python
+
+   # matplotvite
+   import matplotvite as plt
+
+   plt.plot([1, 4, 9, 16], marker="o")
+   plt.show()
+
+``Figure.show()`` does the same for one figure, so the object-oriented
+matplotlib program runs unchanged too:
+
+.. code-block:: python
+
+   import numpy as np
+   import matplotvite as plt
+
+   x = np.linspace(0, 2 * np.pi, 300)
+   fig, ax = plt.subplots(figsize=(6, 4))
+   ax.plot(x, np.sin(x), label="sin")
+   ax.legend()
+   fig.show()
+
+The window follows its own size and draws the figure again on every change.
+The gestures replace the matplotlib toolbar:
+
+.. list-table::
+   :header-rows: 1
+
+   * - To do this
+     - Use
+   * - Zoom about the pointer
+     - the wheel, or ``+`` and ``-``
+   * - Zoom one axis
+     - Shift and the wheel for x, Ctrl and the wheel for y
+   * - Pan
+     - drag, or an arrow key
+   * - Reset every panel
+     - a double-click, or ``Home``
+   * - Save the figure
+     - ``Ctrl+S``, or ``Cmd+S`` on macOS
+
+``Ctrl+S`` writes ``matplotvite-figure.png`` in the working directory. A taken
+name gets a number instead. The file has the figure's own size, so a small
+window still saves the whole figure at the limits on screen. There is no file
+dialog and no toolbar.
+
+.. note::
+
+   ``show()`` needs a build with the ``gpui`` feature
+   (``maturin develop --release --features gpui``) and a display server. Other
+   builds warn and draw nothing, as matplotlib's Agg backend does. Matplotlib
+   shows every figure at once and draws hover readouts; matplotvite opens one
+   window per figure, closes it before the next, and has no hover readout.
+
 Group by a column
 -----------------
 

@@ -29,6 +29,9 @@ pub enum Axes {
 /// One figure kept open: panels, options and the layout a pointer maps through.
 pub struct Session {
     size: (u32, u32),
+    /// The figure's own size, kept when the window resizes, so a save writes
+    /// the whole figure instead of the window's crop of it.
+    figure_size: (u32, u32),
     grid: (usize, usize),
     panels: Vec<Panel>,
     options: RenderOptions,
@@ -62,6 +65,7 @@ impl Session {
             .collect();
         Self {
             size,
+            figure_size: size,
             grid,
             panels,
             options,
@@ -135,6 +139,21 @@ impl Session {
     /// Render the figure at its current limits.
     pub fn frame(&self) -> Result<Vec<u8>, RenderError> {
         render_figure(self.size, self.grid, &self.panels, self.options.clone())
+    }
+
+    /// Render the frame a save writes: the figure's own size, not the window's,
+    /// at the limits the window shows now.
+    ///
+    /// The window follows its size, so a small window would save a small crop
+    /// of a zoomed detail. The figure keeps its detail and the save still shows
+    /// the limits the user chose.
+    pub fn saved_frame(&self) -> Result<Vec<u8>, RenderError> {
+        render_figure(
+            self.figure_size,
+            self.grid,
+            &self.panels,
+            self.options.clone(),
+        )
     }
 
     /// Zoom the panel under the figure pixel `(x, y)`.
@@ -459,6 +478,7 @@ mod tests {
         };
         Session {
             size: (640, 480),
+            figure_size: (640, 480),
             grid: (1, 1),
             panels: vec![panel],
             options: RenderOptions::default(),
@@ -576,6 +596,23 @@ mod tests {
         // A minimised window reports zero; the session keeps a drawable size.
         assert!(session.resize(0, 0));
         assert_eq!(session.size(), (1, 1));
+    }
+
+    #[test]
+    fn a_save_keeps_the_figure_size_and_the_current_limits() {
+        let mut session = session();
+        session.options.format = "png".to_string();
+        session.options.dpi = 100.0;
+        assert!(session.resize(320, 240));
+        assert!(session.zoom(160.0, 120.0, 2.0));
+        let png = session.saved_frame().expect("render the figure");
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        // The window is 320x240, but the save writes the whole figure.
+        assert_eq!((width, height), (640, 480));
+        // The panel keeps the limits the gesture set, not the autoscaled ones.
+        let (x0, x1) = session.panels[0].x.lim.expect("zoomed x limits");
+        assert!(x0 > 0.0 && x1 < 100.0, "{x0}..{x1}");
     }
 
     #[test]

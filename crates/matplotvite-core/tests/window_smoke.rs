@@ -3,8 +3,9 @@
 //! The window opens through the GPUI backend, so the test needs a display. CI
 //! runs it under Xvfb; a machine without one skips it. The backend's test hook
 //! (`MATPLOTVITE_TEST_WINDOW`) sends a wheel step, a drag, Ctrl+S, a
-//! double-click, an arrow key and the plus key, saves the frame after each one
-//! and closes the window, so `show` returns on its own.
+//! double-click, Home, an arrow key and the plus key, resizes the window, presses
+//! Ctrl+S again, saves the frame after each one and closes the window, so `show`
+//! returns on its own.
 
 #![cfg(feature = "gpui")]
 
@@ -13,8 +14,9 @@ use matplotvite_core::color::Color;
 use matplotvite_core::fonts::SANS_FAMILY;
 use matplotvite_core::model::{AxisSpec, DrawStyle, LineStyle, Panel, RenderOptions, Series};
 
-fn panel() -> Panel {
+fn panel(pos: usize) -> Panel {
     Panel {
+        pos,
         dpi: 100.0,
         font_family: SANS_FAMILY.to_string(),
         x: AxisSpec {
@@ -45,6 +47,19 @@ fn panel() -> Panel {
     }
 }
 
+/// The pixel size from a PNG header, so a resize can be checked.
+fn png_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(
+        &bytes[12..16],
+        &b"IHDR"[..],
+        "a PNG starts with an IHDR chunk"
+    );
+    (
+        u32::from_be_bytes(bytes[16..20].try_into().expect("four width bytes")),
+        u32::from_be_bytes(bytes[20..24].try_into().expect("four height bytes")),
+    )
+}
+
 #[test]
 fn the_window_gestures_change_and_restore_the_image() {
     if cfg!(target_os = "linux")
@@ -69,7 +84,9 @@ fn the_window_gestures_change_and_restore_the_image() {
         dpi: 100.0,
         ..Default::default()
     };
-    show_figure(|| Session::new((320, 240), (1, 1), vec![panel()], options))
+    // Two panels side by side, so Home has to restore more than one: the
+    // wheel and the keys use the left panel, the drag uses the right one.
+    show_figure(|| Session::new((640, 300), (1, 2), vec![panel(0), panel(1)], options))
         .expect("open the window");
     std::env::set_current_dir(&previous).expect("leave the output directory");
 
@@ -80,18 +97,27 @@ fn the_window_gestures_change_and_restore_the_image() {
     let zoomed = read("zoom.png");
     let panned = read("pan.png");
     let reset = read("reset.png");
+    let home = read("home.png");
     let key_panned = read("key-pan.png");
     let key_zoomed = read("key-zoom.png");
+    let resized = read("resize.png");
     for (name, bytes) in [
         ("before", &before),
         ("zoom", &zoomed),
         ("pan", &panned),
         ("reset", &reset),
+        ("home", &home),
         ("key-pan", &key_panned),
         ("key-zoom", &key_zoomed),
+        ("resize", &resized),
     ] {
         assert!(bytes.starts_with(b"\x89PNG"), "{name} is a PNG");
     }
+    assert_eq!(
+        png_size(&before),
+        (640, 300),
+        "the figure starts at its size"
+    );
     assert_ne!(
         before, zoomed,
         "a wheel step must draw the figure again at new limits"
@@ -100,16 +126,41 @@ fn the_window_gestures_change_and_restore_the_image() {
         zoomed, panned,
         "a drag must draw the figure again at shifted limits"
     );
-    assert_eq!(
+    assert_ne!(
         reset, before,
-        "a double-click must restore the autoscaled frame"
+        "a double-click must restore only the panel under the pointer"
     );
-    assert_ne!(reset, key_panned, "an arrow key must pan the view");
+    assert_eq!(
+        home, before,
+        "Home must restore every panel after a zoom and a pan"
+    );
+    assert_ne!(home, key_panned, "an arrow key must pan the view");
     assert_ne!(key_panned, key_zoomed, "the plus key must zoom the view");
+    assert_eq!(
+        png_size(&resized),
+        (400, 300),
+        "a resize must draw the figure at the window's new size"
+    );
+    assert_ne!(
+        resized, key_zoomed,
+        "the frame after a resize must be drawn again, not stretched"
+    );
     let saved = read("matplotvite-figure.png");
     assert_eq!(
         saved, panned,
         "Ctrl+S must save the frame at the current limits"
+    );
+    // The hook presses Ctrl+S a second time, after the window shrank, so the
+    // save must still write the whole figure with the zoomed limits.
+    let saved_after_resize = read("matplotvite-figure-1.png");
+    assert_eq!(
+        png_size(&saved_after_resize),
+        (640, 300),
+        "Ctrl+S must save the figure at its own size, not the window's"
+    );
+    assert_eq!(
+        saved_after_resize, key_zoomed,
+        "the saved figure must show the limits on screen"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

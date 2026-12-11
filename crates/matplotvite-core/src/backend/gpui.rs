@@ -20,6 +20,13 @@ use gpui::{
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
 
+/// The size the test hook resizes the window to, so a test can check that the
+/// figure is drawn again at the window's own size.
+const TEST_RESIZE: (u32, u32) = (400, 300);
+
+/// Frames the test hook waits for the platform to report the new window size.
+const TEST_RESIZE_FRAMES: u32 = 60;
+
 /// A drag in progress, in figure pixels.
 struct Drag {
     /// Where the button went down, so the panel is chosen at the press point.
@@ -119,13 +126,18 @@ impl SessionView {
     }
 }
 
-/// Save the frame at the session's current limits and return its path.
+/// Save the figure at its own size and the session's current limits, and return
+/// the path.
 ///
-/// The window has no file dialog, so the frame goes to the working directory as
+/// The window follows its size, so saving the window's frame would cut a zoomed
+/// detail down with it. The figure keeps its detail. The window has no file
+/// dialog, so the frame goes to the working directory as
 /// `matplotvite-figure.png`; a taken name gets a number instead, so an earlier
 /// save is never overwritten.
 fn save_frame(session: &Session, dir: &Path) -> Result<PathBuf, String> {
-    let png = session.frame().map_err(|error| error.into_message())?;
+    let png = session
+        .saved_frame()
+        .map_err(|error| error.into_message())?;
     let path = free_save_path(dir);
     std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(path)
@@ -276,8 +288,9 @@ fn application() -> Result<gpui::Application, ShowError> {
 }
 
 /// Test hook: when `MATPLOTVITE_TEST_WINDOW` names a directory, the window saves
-/// the frame after each gesture (a wheel step, a drag, a double-click, an arrow
-/// key and the plus key) and closes, so a headless test can compare the images.
+/// the frame after each gesture (a wheel step, a drag, a double-click, Home, an
+/// arrow key and the plus key), resizes itself, presses Ctrl+S again and closes,
+/// so a headless test can compare the images.
 fn test_window_dir() -> Option<PathBuf> {
     std::env::var_os("MATPLOTVITE_TEST_WINDOW").map(PathBuf::from)
 }
@@ -295,21 +308,87 @@ fn key_down(key: &str, modifiers: Modifiers) -> PlatformInput {
     })
 }
 
+/// The frame the view shows now, as the bytes of its PNG.
+fn frame(view: &Entity<SessionView>, cx: &mut App) -> Vec<u8> {
+    view.read(cx).image.bytes.clone()
+}
+
+/// Save the current frame as `name.png` and close the window.
+fn save_and_quit(view: &Entity<SessionView>, cx: &mut App, dir: &Path, name: &str) {
+    let png = frame(view, cx);
+    let _ = std::fs::write(dir.join(format!("{name}.png")), png);
+    cx.quit();
+}
+
+/// Wait until the window reports the new size, then save the frame it draws at
+/// that size and close the window.
+///
+/// The platform reports a resize on a later event, and the figure is drawn
+/// again on the frame after that, so a fixed number of frames would be a
+/// guess. Each frame checks the viewport and asks for one more frame instead.
+fn wait_for_resize(
+    view: Entity<SessionView>,
+    window: &mut Window,
+    cx: &mut App,
+    dir: PathBuf,
+    frames_left: u32,
+) {
+    let viewport = window.viewport_size();
+    let now = (
+        f32::from(viewport.width).round() as u32,
+        f32::from(viewport.height).round() as u32,
+    );
+    let (want_width, want_height) = TEST_RESIZE;
+    if now == (want_width, want_height) {
+        // The next render lays the figure out at this size, so save after it.
+        window.on_next_frame(move |window, cx| {
+            // The save writes the figure's own size, not the window's.
+            window.dispatch_event(
+                key_down(
+                    "s",
+                    Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                ),
+                cx,
+            );
+            save_and_quit(&view, cx, &dir, "resize");
+        });
+        return;
+    }
+    if frames_left == 0 {
+        eprintln!(
+            "the window stayed at {:?}, not {want_width}x{want_height}",
+            now
+        );
+        save_and_quit(&view, cx, &dir, "resize");
+        return;
+    }
+    window.on_next_frame(move |window, cx| wait_for_resize(view, window, cx, dir, frames_left - 1));
+}
+
 /// Play the test gestures on a window and record what each one drew.
 ///
 /// The wheel step must change the frame, the drag must change it again, Ctrl+S
 /// must write the panned frame to the working directory, and the double-click
-/// must restore the first frame exactly, because it returns the panel to
-/// autoscale. An arrow key must pan and the plus key must zoom, with no wheel.
-fn drive_test_gestures(view: &Entity<SessionView>, window: &mut Window, cx: &mut App, dir: &Path) {
-    let frame = |cx: &mut App| view.read(cx).image.bytes.clone();
-    let centre = window.viewport_size().center();
-    let before = frame(cx);
+/// must restore the panel under the pointer, because it returns that panel to
+/// autoscale. Home then restores every panel, so its frame equals the first
+/// one. An arrow key must pan and the plus key must zoom, with no wheel. The
+/// last frame must be drawn at the window's new size after a resize.
+fn drive_test_gestures(view: Entity<SessionView>, window: &mut Window, cx: &mut App, dir: &Path) {
+    let viewport = window.viewport_size();
+    let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
+    // Two panels side by side: the wheel and the keys use the left one, the
+    // drag uses the right one, so Home has to restore both.
+    let left = point(px(width / 4.0), px(height / 2.0));
+    let right = point(px(width * 3.0 / 4.0), px(height / 2.0));
+    let before = frame(&view, cx);
 
-    // One wheel notch at the centre zooms both axes.
+    // One wheel notch on the left panel zooms both of its axes.
     window.dispatch_event(
         PlatformInput::Scroll(ScrollEvent {
-            position: centre,
+            position: left,
             delta: ScrollDelta::Pixels(point(px(0.0), px(40.0))),
             modifiers: Modifiers::none(),
             touch_phase: TouchPhase::Moved,
@@ -317,11 +396,11 @@ fn drive_test_gestures(view: &Entity<SessionView>, window: &mut Window, cx: &mut
         }),
         cx,
     );
-    let zoomed = frame(cx);
+    let zoomed = frame(&view, cx);
 
-    // A 40 px drag to the right moves the content with the pointer.
-    let start = point(centre.x - px(20.0), centre.y);
-    let end = point(centre.x + px(20.0), centre.y);
+    // A 40 px drag on the right panel moves its content with the pointer.
+    let start = point(right.x - px(20.0), right.y);
+    let end = point(right.x + px(20.0), right.y);
     window.dispatch_event(
         PlatformInput::MouseDown(MouseDownEvent {
             button: MouseButton::Left,
@@ -349,9 +428,9 @@ fn drive_test_gestures(view: &Entity<SessionView>, window: &mut Window, cx: &mut
         }),
         cx,
     );
-    let panned = frame(cx);
+    let panned = frame(&view, cx);
 
-    // Ctrl+S saves the framed view at these limits in the working directory.
+    // Ctrl+S saves the figure at its own size with these limits.
     window.dispatch_event(
         key_down(
             "s",
@@ -363,35 +442,45 @@ fn drive_test_gestures(view: &Entity<SessionView>, window: &mut Window, cx: &mut
         cx,
     );
 
-    // A double-click at the centre resets the panel to autoscale.
+    // A double-click on the left panel resets only that panel to autoscale.
     window.dispatch_event(
         PlatformInput::MouseDown(MouseDownEvent {
             button: MouseButton::Left,
-            position: centre,
+            position: left,
             modifiers: Modifiers::none(),
             click_count: 2,
             first_mouse: false,
         }),
         cx,
     );
-    let reset = frame(cx);
+    let reset = frame(&view, cx);
+
+    // Home restores every panel, so the frame returns to autoscale.
+    window.dispatch_event(key_down("home", Modifiers::none()), cx);
+    let home = frame(&view, cx);
 
     // The keyboard moves the view without a wheel: Right pans, plus zooms.
     window.dispatch_event(key_down("right", Modifiers::none()), cx);
-    let key_panned = frame(cx);
+    let key_panned = frame(&view, cx);
     window.dispatch_event(key_down("+", Modifiers::none()), cx);
-    let key_zoomed = frame(cx);
+    let key_zoomed = frame(&view, cx);
 
     for (name, bytes) in [
         ("before", &before),
         ("zoom", &zoomed),
         ("pan", &panned),
         ("reset", &reset),
+        ("home", &home),
         ("key-pan", &key_panned),
         ("key-zoom", &key_zoomed),
     ] {
         let _ = std::fs::write(dir.join(format!("{name}.png")), bytes);
     }
+
+    // The figure follows the window: the last frame is drawn at the new size.
+    let (width, height) = TEST_RESIZE;
+    window.resize(size(px(width as f32), px(height as f32)));
+    wait_for_resize(view, window, cx, dir.to_path_buf(), TEST_RESIZE_FRAMES);
 }
 
 /// Fail fast when no display server can open a window (a headless server or
@@ -460,7 +549,7 @@ fn run_window<V: Render + 'static>(
 /// resize lays it out again instead of stretching it. The wheel zooms about
 /// the pointer and the figure is drawn again inside the running window; the
 /// arrow keys pan and plus and minus zoom. Ctrl+S (Cmd+S on macOS) saves the
-/// frame at the current limits to the working directory.
+/// figure at its own size, at the current limits, to the working directory.
 pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     require_display()?;
     let (width, height) = session.size();
@@ -489,11 +578,11 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
         if let Some(dir) = test_window_dir() {
             let view = view.clone();
             // Two frames: the first draws the scene so the gestures can hit the
-            // figure, the second plays them and closes the window.
+            // figure, the second plays them and closes the window. The test
+            // hook closes the window itself, after the resize has been drawn.
             window.on_next_frame(move |window, _cx| {
                 window.on_next_frame(move |window, cx| {
-                    drive_test_gestures(&view, window, cx, &dir);
-                    cx.quit();
+                    drive_test_gestures(view, window, cx, &dir);
                 });
             });
         }

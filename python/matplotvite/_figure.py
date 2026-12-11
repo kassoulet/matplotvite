@@ -428,7 +428,7 @@ class Figure:
         The window backend is the GPUI one. The wheel zooms about the pointer
         and the figure is drawn again in the window. The arrow keys pan and
         plus and minus zoom, on the panel under the pointer. Ctrl+S, or Cmd+S
-        on macOS, saves the view at its current limits to
+        on macOS, saves the figure at its own size, at the current limits, to
         `matplotvite-figure.png` in the working directory. A build without the
         backend draws nothing and warns, as matplotlib's non-interactive Agg
         backend does; pass `warn=False` to silence the warning.

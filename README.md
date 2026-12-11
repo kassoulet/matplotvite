@@ -41,9 +41,8 @@ everything underneath:
 
 - **Not interactive by default.** `show()` opens a GPUI window only in a build
   with the `gpui` feature; other builds warn and draw nothing. No wheel has the
-  feature yet, so build the extension from a source checkout with
-  `maturin develop --release --features gpui`. Panning, zooming and hover
-  readouts are still planned.
+  feature yet, so build the extension from a source checkout with `maturin develop --release --features gpui`. A toolbar and hover readouts
+  are still planned.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -99,6 +98,30 @@ import matplotvite
 pd.options.plotting.backend = "matplotvite"
 frame.plot(kind="bar")
 ```
+
+Open an interactive window:
+
+```python
+# matplotlib
+import matplotlib.pyplot as plt
+
+plt.plot([1, 4, 9, 16], marker="o")
+plt.show()
+```
+
+```python
+# matplotvite
+import matplotvite as plt
+
+plt.plot([1, 4, 9, 16], marker="o")
+plt.show()
+```
+
+`show()` needs a build with the `gpui` feature and a display server. The wheel
+zooms about the pointer, a drag pans, a double-click or `Home` resets, the
+arrow keys pan, `+`/`-` zoom and `Ctrl+S` (`Cmd+S` on macOS) saves the figure
+at its own size. These gestures replace the matplotlib toolbar. See
+[`examples/show.py`](examples/show.py).
 
 The [installation and quickstart guide](https://kassoulet.github.io/matplotvite/api/quickstart.html)
 goes further.
