@@ -93,7 +93,7 @@
   "rrulewrapper": "matplotlib.dates.rrulewrapper"
  },
  "matplotlib": "3.11.2",
- "python": "3.13",
+ "python": "3.14",
  "signatures": {
   "Affine2D.__init__": [{"default": null, "kind": "positional", "name": "matrix"}, {"kind": "**kwargs", "name": "kwargs"}],
   "Affine2D.clear": [],
