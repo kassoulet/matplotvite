@@ -1548,6 +1548,30 @@ def test_explicit_legend_labels_replace_internal_labels(tmp_path):
     assert "_nolegend_" not in svg
 
 
+def test_legend_handles_choose_the_entries_and_their_order(tmp_path):
+    fig, ax = plt.subplots()
+    first, = ax.plot([0, 1], [0, 1], label="first")
+    ax.plot([0, 1], [1, 2], label="second")
+    third, = ax.plot([0, 1], [2, 3], label="third")
+    ax.legend(handles=[third, first], labels=["C", "A"])
+    svg = fig.savefig(format="svg").decode()
+    # Only the two handles appear, in the order they were given.
+    assert "second" not in svg and "third" not in svg
+    position = {name: re.search(rf">\s*{name}\s*<", svg).start() for name in ("A", "C")}
+    assert position["C"] < position["A"]
+
+
+def test_legend_false_hides_the_legend(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="series-a")
+    ax.legend()
+    assert ax.get_legend() is not None
+    ax.legend(False)
+    assert ax.get_legend() is None
+    svg = fig.savefig(format="svg").decode()
+    assert "series-a" not in svg
+
+
 def test_polar_grid_setters_accept_matplotlib_arguments(tmp_path):
     plt.rcdefaults()
     fig, ax = plt.subplots(subplot_kw={"projection": "polar"})

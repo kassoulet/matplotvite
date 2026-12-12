@@ -723,15 +723,36 @@ where
 {
     // Matplotlib lists handles in artist creation order; artists the model did
     // not stamp keep their draw order after the stamped ones, lines first.
-    entries.sort_by_key(|entry| {
-        let kind = match &entry.swatch {
-            LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
-            LegendSwatch::Rect(_) => 1,
-            LegendSwatch::Collection(_) => 2,
-        };
-        let seen = p.legend.order.iter().position(|l| *l == entry.label);
-        (seen.unwrap_or(usize::MAX), kind)
-    });
+    let kind = |entry: &LegendEntry| match &entry.swatch {
+        LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
+        LegendSwatch::Rect(_) => 1,
+        LegendSwatch::Collection(_) => 2,
+    };
+    if p.legend.explicit {
+        // `legend(handles=...)` lists exactly the artists it was given: each
+        // requested label takes the next entry that still carries it, so two
+        // series with the same label are listed once each.
+        let mut rank = vec![None; entries.len()];
+        for (wanted_rank, wanted) in p.legend.order.iter().enumerate() {
+            let slot =
+                (0..entries.len()).find(|&i| rank[i].is_none() && entries[i].label == *wanted);
+            if let Some(slot) = slot {
+                rank[slot] = Some(wanted_rank);
+            }
+        }
+        let mut chosen: Vec<(usize, LegendEntry)> = std::mem::take(entries)
+            .into_iter()
+            .zip(rank)
+            .filter_map(|(entry, rank)| rank.map(|rank| (rank, entry)))
+            .collect();
+        chosen.sort_by_key(|(rank, entry)| (*rank, kind(entry)));
+        *entries = chosen.into_iter().map(|(_, entry)| entry).collect();
+    } else {
+        entries.sort_by_key(|entry| {
+            let seen = p.legend.order.iter().position(|l| *l == entry.label);
+            (seen.unwrap_or(usize::MAX), kind(entry))
+        });
+    }
     if p.legend.labels.is_empty() {
         // Matplotlib hides artists whose label starts with an underscore from
         // automatic legends (`_nolegend_` is the common sentinel).

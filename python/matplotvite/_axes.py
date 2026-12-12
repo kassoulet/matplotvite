@@ -90,6 +90,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.title = self.xlabel = self.ylabel = ""
         self.show_legend, self.xlim, self.ylim = False, None, None
         self.legend_labels = None  # type: ignore[assignment]
+        self.legend_handles: list[Any] | None = None
         self._sticky_x, self._sticky_y = [], []
         self.visible, self._removed, self._axis_off = True, False, False
         self.artists: list[Any] = []
@@ -1207,6 +1208,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.title_size = self.xlabel_size = self.ylabel_size = None
         self.show_legend, self.xlim, self.ylim = False, None, None
         self.legend_labels = None  # type: ignore[assignment]
+        self.legend_handles = None
         self._xticks = self._yticks = None
         self._xlocator = self._ylocator = None
         self.xaxis._locator = self.yaxis._locator = None
@@ -1578,22 +1580,52 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.bars.append(self._stamp(entry, container=container))
         return entry
 
-    def _legend_order(self) -> Any:
-        """Legend labels in creation order, with bar containers last."""
+    def _legend_entries(self) -> Any:
+        """The labelled artists as `(sequence, is a container, label)` tuples."""
         entries = []
         for item in (*self.lines, *self.scatter_pts, *self.bands, *self.bars):
             label = item.get("label", "")
             if label and isinstance(label, str):
-                entries.append((bool(item.get("_container")),
-                                item.get("_seq", 0), label))
+                entries.append((item.get("_seq", 0), bool(item.get("_container")), label))
         for artist in self.artists:
             if isinstance(artist, (Patch, Collection)):
                 label = getattr(artist, "label", "") or artist.get_label()
                 if label and isinstance(label, str):
-                    entries.append((bool(getattr(artist, "_container", False)),
-                                    getattr(artist, "_seq", 0), label))
-        entries.sort(key=lambda entry: (entry[0], entry[1]))
-        return [label for _, _, label in entries]
+                    entries.append((getattr(artist, "_seq", 0),
+                                    bool(getattr(artist, "_container", False)), label))
+        # Creation order, with the bar containers after the other artists.
+        entries.sort(key=lambda entry: (entry[1], entry[0]))
+        return entries
+
+    def _legend_handle_seq(self, handle: Any) -> Any:
+        """The creation sequence of the artist a legend handle refers to."""
+        entry = getattr(handle, "_series", None)
+        if entry is None:
+            entry = getattr(handle, "_e", None)
+        if isinstance(entry, dict):
+            return entry.get("_seq")
+        group = getattr(handle, "_group", None)
+        if isinstance(group, int) and 0 <= group < len(self.bars):
+            return self.bars[group].get("_seq")
+        patches = getattr(handle, "patches", None)
+        if patches:
+            return self._legend_handle_seq(patches[0])
+        return getattr(handle, "_seq", None)
+
+    def _legend_plan(self) -> Any:
+        """The legend labels in order, and the labels that replace them.
+
+        `legend(handles=...)` lists only the artists it is given, in the order
+        it gives them; without handles the legend lists every labelled artist
+        in creation order.
+        """
+        entries = self._legend_entries()
+        labels = [] if self.legend_labels is None else list(self.legend_labels)
+        if self.legend_handles is None:
+            return [entry[2] for entry in entries], labels
+        by_seq = {seq: label for seq, _, label in entries}
+        wanted = [self._legend_handle_seq(handle) for handle in self.legend_handles]
+        return [by_seq[seq] for seq in wanted if seq in by_seq], labels
 
 
 
@@ -1925,6 +1957,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                        else float(rcParams.get("legend.fontsize", font)))  # type: ignore[arg-type]
         legend_title = (float(self.legend_title_fontsize)
                         if self.legend_title_fontsize is not None else legend_font * 1.1)
+        legend_order, legend_labels = self._legend_plan()
         xticks, xticklabels, yticks, yticklabels = self._panel_ticks(
             x0, x1, y0, y1)
         for payload in [*series, *bars, *bands]:
@@ -1955,8 +1988,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                                 fontsize=legend_font, family=self.legend_family or _font_family(),
                                 title=self.legend_title,
                                 title_fontsize=legend_title, anchor=self.legend_anchor,
-                                labels=list(self.legend_labels or []),
-                                order=self._legend_order()),
+                                labels=legend_labels, order=legend_order,
+                                explicit=self.legend_handles is not None),
                     annotations=self.annotations,
                     aspect=self.aspect,
                     aspect_datalim=self._adjustable == "datalim",

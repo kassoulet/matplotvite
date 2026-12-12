@@ -103,6 +103,10 @@ Before 1.0, a minor release may contain a breaking change; see
   too. There the legend is drawn by the Plotters backend, which drew every line
   swatch solid and every marker swatch as a circle, so style groups looked the
   same in the legend.
+- `legend(handles=...)` lists the handles it is given, in that order, and takes
+  the labels to show from `labels=` or from the handles themselves. Before, the
+  handles were read and ignored, so the legend kept every artist in creation
+  order. `legend(False)` now hides the legend, as pandas' `legend=` flag does.
 - `bar(style=)` draws the faint groups first, so an opaque group is never
   covered. The bars keep their positions, so a translucent group drawn later
   hid the opaque one and tinted the overlap.

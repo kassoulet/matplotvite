@@ -608,6 +608,10 @@ pub struct Legend {
     /// Labels of the drawn artists in creation order, as Matplotlib lists them.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub order: Vec<String>,
+    /// True when the labels came from `legend(handles=...)`: list those artists
+    /// only, and drop the ones it did not name.
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub explicit: bool,
 }
 
 impl Legend {
