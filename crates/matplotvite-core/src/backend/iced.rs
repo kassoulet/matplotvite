@@ -303,17 +303,17 @@ impl Figure {
     /// the drag moved the view.
     fn moved(&mut self, x: f64, y: f64) -> bool {
         self.cursor = (x, y);
-        let mut moved = false;
-        if let Some(mut drag) = self.drag {
-            let (dx, dy) = (x - drag.last.0, y - drag.last.1);
-            drag.last = (x, y);
-            self.drag = Some(drag);
-            // Across a panel gap the drag keeps moving the panel it started
-            // on, because the lookup uses the press point.
-            moved = self.session.pan(drag.start.0, drag.start.1, dx, dy);
-        }
+        // The bar reads the data in the frame on screen, so the pan below maps
+        // through the axes boxes it measured: one layout pass per move, not two.
         self.readout = gesture::readout(&mut self.session, x, y);
-        moved
+        let Some(drag) = self.drag.as_mut() else {
+            return false;
+        };
+        let (dx, dy) = (x - drag.last.0, y - drag.last.1);
+        drag.last = (x, y);
+        // Across a panel gap the drag keeps moving the panel it started on,
+        // because the lookup uses the press point.
+        self.session.pan(drag.start.0, drag.start.1, dx, dy)
     }
 
     /// Start a drag on the figure. A press on the bar does nothing.
@@ -844,6 +844,22 @@ mod tests {
             figure.frames.waiting(),
             Some(Detail::Full),
             "a resize asks for the full frame"
+        );
+    }
+
+    /// The bar follows the pointer while a drag is held: it reads the frame on
+    /// screen, before the pan, so a move lays the figure out once.
+    #[test]
+    fn a_drag_reads_the_data_under_the_pointer() {
+        let mut figure = figure(std::env::temp_dir());
+        figure.moved(480.0, 150.0);
+        let pressed = figure.readout.clone();
+        assert!(!pressed.is_empty(), "the pointer is over the figure");
+        figure.press();
+        assert!(figure.moved(520.0, 150.0), "the drag must pan");
+        assert_ne!(
+            figure.readout, pressed,
+            "the bar must follow the pointer, not the press point"
         );
     }
 
