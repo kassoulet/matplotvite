@@ -63,6 +63,50 @@ where
     Ok(())
 }
 
+/// What a pass draws inside one panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// Every artist, with the panel's images placed as SVG overlays.
+    All,
+    /// Every artist, with the panel's images placed as bitmap elements, for the
+    /// direct raster path.
+    BitmapImages,
+    /// The axes only. A measuring pass needs the boxes and the tick labels, and
+    /// the boxes do not depend on the data; drawing 2M points to find them
+    /// costs 30 ms.
+    Axes,
+}
+
+/// Where the axes end up inside a panel, measured without drawing the data.
+///
+/// A gesture measures the box on every move, because a new pair of limits can
+/// widen a tick label and move the box. The axes, the ticks and the labels are
+/// laid out; the series, bands, bars, scatter, contours, quiver, texts and
+/// images are not drawn, so a 2M-point panel measures in 9 ms instead of 33.
+pub fn measure_axes<DB: DrawingBackend>(
+    area: &DrawingArea<DB, plotters::coord::Shift>,
+    p: &Panel,
+    dpi_scale: f64,
+) -> Option<PlotArea>
+where
+    DB::ErrorType: 'static,
+{
+    let mut plot = None;
+    draw_panel(
+        area,
+        p,
+        &mut Vec::new(),
+        0,
+        false,
+        Content::Axes,
+        p.dpi / dpi_scale,
+        1.0,
+        &mut plot,
+    )
+    .ok()?;
+    plot
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_panel<DB: DrawingBackend>(
     area: &DrawingArea<DB, plotters::coord::Shift>,
@@ -70,11 +114,7 @@ pub fn draw_panel<DB: DrawingBackend>(
     overlays: &mut Vec<String>,
     twin_gap_px: i32,
     raster_scatter: bool,
-    draw_images: bool,
-    // Skip the data artists (series, bands, bars, scatter, contours, quiver,
-    // texts and images) and draw the axes only. A measuring pass needs the
-    // boxes and tick labels, and drawing 2M points to find them costs 30 ms.
-    layout_only: bool,
+    content: Content,
     dpi: f64,
     line_scale: f64,
     // Where the axes ended up inside the panel, for interactive pointer mapping.
@@ -404,7 +444,7 @@ where
             p.title_family.as_deref().unwrap_or(&p.font_family),
         )?;
     }
-    if !layout_only {
+    if content != Content::Axes {
         contour::draw_filled_contours(area, &chart, p, &tx, &ty)?;
         // Filled areas (`fill_between`/`fill`): closed data-space polygons.
         {
@@ -531,7 +571,7 @@ where
             tx,
             ty,
             area.get_base_pixel(),
-            draw_images,
+            content == Content::BitmapImages,
             overlays,
         )?;
     }

@@ -158,8 +158,10 @@ impl Figure {
     ///
     /// The job draws off the UI thread, so a pointer that moves many times per
     /// second is never held back by a frame, and a frame that arrives after the
-    /// view has moved on is dropped. Two samples per axis cost about half of a
-    /// full frame and stay smooth, which one sample did not.
+    /// view has moved on is dropped. A preview is drawn at half the window's
+    /// size and stretched by the window, with two samples per axis: a quarter
+    /// of the pixels of a full frame, and still smooth, which one sample was
+    /// not.
     fn moving(&mut self) -> Task<Message> {
         // The check is scheduled by the first move of a burst, so a burst of
         // gestures keeps one check instead of one per event.

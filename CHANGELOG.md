@@ -75,8 +75,10 @@ Before 1.0, a minor release may contain a breaking change; see
   figure opens inside the display instead of asking for a window that no
   display holds.
 - The window draws a fast preview while a gesture moves, so a drag or a wheel
-  on a maximised window keeps up with the pointer: the preview takes two samples
-  per axis instead of three, and the window draws the pixels the renderer
+  on a maximised window keeps up with the pointer: the preview is drawn at
+  half the window's size, with two samples per axis instead of three, and the
+  window stretches it, so every render path costs a quarter of the pixels of a
+  full frame; the window draws the pixels the renderer
   writes instead of encoding and decoding a PNG for every frame. Every frame is
   now drawn in a background task, so the window keeps answering the pointer
   while a large figure is drawn; one frame is drawn at a time, and a frame

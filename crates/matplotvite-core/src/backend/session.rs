@@ -11,7 +11,7 @@ use plotters::backend::DrawingBackend;
 use plotters::prelude::IntoDrawingArea;
 use plotters_backend::{BackendColor, BackendCoord, DrawingErrorKind};
 
-use crate::draw::draw_panel;
+use crate::draw::measure_axes;
 use crate::layout::{axis_bounds, panel_ranges};
 use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
 use crate::raster::{direct_eligible, panel_rect, PanelRect};
@@ -226,9 +226,16 @@ impl Session {
 
     /// Take a copy of the view, so a background task can draw it while the
     /// window keeps following the pointer.
+    ///
+    /// A preview is drawn at half the window's size and stretched by the
+    /// window, so every render path costs a quarter of the pixels while a
+    /// gesture moves; the full frame follows at the window's own size.
     pub fn job(&self, detail: Detail) -> FrameJob {
         FrameJob {
-            size: self.size,
+            size: match detail {
+                Detail::Full => self.size,
+                Detail::Preview => half_size(self.size),
+            },
             grid: self.grid,
             panels: self.panels.clone(),
             options: self.options.clone(),
@@ -423,6 +430,11 @@ impl Session {
     }
 }
 
+/// Half of `size` on each axis, never smaller than one pixel.
+fn half_size((width, height): (u32, u32)) -> (u32, u32) {
+    ((width / 2).max(1), (height / 2).max(1))
+}
+
 /// Measure one panel's plotting area without drawing pixels.
 fn measure(panel: &Panel, cell: PanelRect, dpi_scale: f64) -> Option<PlotArea> {
     let backend = NullBackend {
@@ -430,23 +442,7 @@ fn measure(panel: &Panel, cell: PanelRect, dpi_scale: f64) -> Option<PlotArea> {
         height: cell.h,
     };
     let area = backend.into_drawing_area();
-    let mut plot = None;
-    draw_panel(
-        &area,
-        panel,
-        &mut Vec::new(),
-        0,
-        false,
-        // Only the axes box matters here: the data artists and the image and
-        // marker pixels are not drawn.
-        false,
-        true,
-        panel.dpi / dpi_scale,
-        1.0,
-        &mut plot,
-    )
-    .ok()?;
-    plot
+    measure_axes(&area, panel, dpi_scale)
 }
 
 /// Log base used by the panel's ticks and by the zoom math.
@@ -721,6 +717,23 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_frame_is_drawn_at_half_the_window_size() {
+        let mut figure = session();
+        figure.options.dpi = 100.0;
+        let preview = figure.job(Detail::Preview).render().expect("a preview");
+        // The window stretches it, so a gesture costs a quarter of the pixels.
+        assert_eq!((preview.0, preview.1), (320, 240));
+        let full = figure.job(Detail::Full).render().expect("a full frame");
+        assert_eq!((full.0, full.1), (640, 480));
+        // A tiny window still draws a frame.
+        let mut tiny = session();
+        tiny.options.dpi = 100.0;
+        assert!(tiny.resize(1, 1));
+        let frame = tiny.job(Detail::Preview).render().expect("a tiny preview");
+        assert_eq!((frame.0, frame.1), (1, 1));
+    }
+
+    #[test]
     fn a_frame_job_shares_the_panel_data() {
         let session = session();
         let job = session.job(Detail::Preview);
@@ -965,8 +978,7 @@ mod tests {
             &mut Vec::new(),
             0,
             false,
-            false,
-            false,
+            crate::draw::Content::All,
             panel.dpi / 1.24,
             1.0,
             &mut drawn,

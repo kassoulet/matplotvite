@@ -54,8 +54,10 @@ impl From<String> for RenderError {
 pub enum Detail {
     /// The frame a save writes, at three samples per axis.
     Full,
-    /// A frame for a gesture in flight, at two samples per axis: about half
-    /// the pixel work of a full frame, and still smooth along a curve.
+    /// A frame for a gesture in flight: drawn at half the window's size and
+    /// stretched by the window, with two samples per axis. That is a quarter
+    /// of the pixels of a full frame on every render path, and still smooth
+    /// along a curve.
     Preview,
 }
 
