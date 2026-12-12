@@ -322,6 +322,10 @@ jobs:
         # This is the only full-suite run in CI, so a wheel-only break cannot
         # hide behind a `maturin develop` build.
         if: matrix.os != 'ubuntu-latest' || matrix.python != '3.13'
+        env:
+          # The 3.14 leg installs the pinned Matplotlib, so a snapshot pinned to
+          # another Matplotlib or Python version fails there instead of skipping.
+          MPLVITE_CONFORMANCE_STRICT: "1"
         run: python -m pytest -q
       - name: Run the Python coverage gate
         # One Linux interpreter owns the coverage report; repeating it on every

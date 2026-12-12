@@ -12,6 +12,7 @@ call. Each one guards a difference that was found and fixed; when Matplotlib is
 installed, the same calls are also compared live.
 """
 import datetime as dt
+import os
 import sys
 
 import matplotvite as plt
@@ -49,10 +50,15 @@ def test_signatures_match_matplotlib_or_are_known_differences():
 def test_snapshot_is_current_for_the_installed_matplotlib():
     matplotlib = pytest.importorskip("matplotlib")
     committed = mpl_signatures.load(mpl_signatures.SNAPSHOT)
-    if matplotlib.__version__ != committed["matplotlib"]:
-        pytest.skip(f"snapshot is for Matplotlib {committed['matplotlib']}")
-    if committed.get("python") != f"{sys.version_info.major}.{sys.version_info.minor}":
-        pytest.skip(f"snapshot is for Python {committed.get('python')}")
+    here = f"Matplotlib {matplotlib.__version__} on Python {sys.version_info.major}.{sys.version_info.minor}"
+    pinned = f"Matplotlib {committed['matplotlib']} on Python {committed.get('python')}"
+    if here != pinned:
+        message = f"the snapshot is for {pinned}, this run has {here}"
+        # CI installs the pinned pair, so a mismatch there must fail, not skip:
+        # a skip would let a wrong pin stay green.
+        if os.environ.get("MPLVITE_CONFORMANCE_STRICT"):
+            pytest.fail(f"{message}; refresh it with `python tools/mpl_signatures.py --write`")
+        pytest.skip(message)
     fresh = mpl_signatures.build_snapshot()
     assert fresh == committed, (
         "the signature snapshot is stale (a name was added or removed); "
