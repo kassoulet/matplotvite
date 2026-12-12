@@ -17,6 +17,7 @@ pub(super) fn draw_series_section<'a, DB, FX, FY>(
     ty: &FY,
     entries: &mut Vec<LegendEntry>,
     raster_scatter: bool,
+    cache: Option<&crate::decimate::DecimationCache>,
     overlays: &mut Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
@@ -51,14 +52,18 @@ where
             // Pixel-column decimation straight from the arrays: no 1M-point
             // intermediate, and the drawn path is visually unchanged.
             let chart_area = chart.plotting_area();
-            simplify_polyline(
-                n,
-                |i| (tx(xs[i]), ty(ys[i])),
-                |p| {
-                    let (x, y) = chart_area.map_coordinate(p);
-                    (x as f64, y as f64)
-                },
-            )
+            let point = |i: usize| (tx(xs[i]), ty(ys[i]));
+            let map = |p: &(f64, f64)| {
+                let (x, y) = chart_area.map_coordinate(p);
+                (x as f64, y as f64)
+            };
+            // The window keeps a summary of the series across its frames, so a
+            // gesture does not read every point again; a series the summary
+            // cannot stand for takes the plain pass.
+            xs.as_slice()
+                .zip(ys.as_slice())
+                .and_then(|(x, y)| cache.and_then(|cache| cache.decimate(x, y, &point, &map)))
+                .unwrap_or_else(|| simplify_polyline(n, point, map))
         } else {
             // Step drawstyles insert the corner points instead of a diagonal.
             let mut pts = Vec::with_capacity(n * 2);

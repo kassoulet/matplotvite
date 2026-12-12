@@ -181,6 +181,7 @@ fn render_panel(
     rect: PanelRect,
     scale: u32,
     background: [u8; 3],
+    cache: Option<&crate::decimate::DecimationCache>,
 ) -> Result<tiny_skia::Pixmap, String> {
     let (pw, ph) = (rect.w, rect.h);
     let (bw, bh) = (pw * scale, ph * scale);
@@ -200,6 +201,7 @@ fn render_panel(
             &mut overlays,
             0,
             false,
+            cache,
             crate::draw::Content::BitmapImages,
             p.dpi / 1.24,
             1.0,
@@ -325,12 +327,25 @@ pub fn render_png(
     background: [u8; 3],
     max_samples: u32,
 ) -> Result<tiny_skia::Pixmap, String> {
+    render_png_cached(size, grid, panels, background, max_samples, None)
+}
+
+/// Render all panels directly into one opaque RGBA pixmap, sharing the summary
+/// of every dense series with the frames that follow in the same window.
+pub(crate) fn render_png_cached(
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: &[Panel],
+    background: [u8; 3],
+    max_samples: u32,
+    cache: Option<&crate::decimate::DecimationCache>,
+) -> Result<tiny_skia::Pixmap, String> {
     let scale = oversample_scale(size, max_samples);
     let rendered: Vec<Result<(PanelRect, tiny_skia::Pixmap), String>> = panels
         .par_iter()
         .map(|p| {
             let rect = panel_rect(size, grid, p).ok_or("subplot index out of range")?;
-            let pixmap = render_panel(p, rect, scale, background)?;
+            let pixmap = render_panel(p, rect, scale, background, cache)?;
             Ok((rect, pixmap))
         })
         .collect();

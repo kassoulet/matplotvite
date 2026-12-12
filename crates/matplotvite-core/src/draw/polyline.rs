@@ -261,7 +261,7 @@ where
 /// visually unchanged while dense series shrink to at most four points per
 /// column, whatever their noise. Cost is O(n); the `tolerance` argument of the
 /// old greedy scheme is gone because it kept every point of a noisy series.
-pub(super) fn simplify_polyline(
+pub(crate) fn simplify_polyline(
     n: usize,
     point: impl Fn(usize) -> (f64, f64),
     map: impl Fn(&(f64, f64)) -> (f64, f64),

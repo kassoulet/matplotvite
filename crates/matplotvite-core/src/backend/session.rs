@@ -6,16 +6,18 @@
 //! layout are recomputed by the renderer on every frame.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 
 use plotters::backend::DrawingBackend;
 use plotters::prelude::IntoDrawingArea;
 use plotters_backend::{BackendColor, BackendCoord, DrawingErrorKind};
 
+use crate::decimate::DecimationCache;
 use crate::draw::measure_axes;
 use crate::layout::{axis_bounds, panel_ranges};
 use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
 use crate::raster::{direct_eligible, panel_rect, PanelRect};
-use crate::render::{render_figure, render_rgba, Detail, RenderError};
+use crate::render::{render_figure, render_rgba_cached, Detail, RenderError};
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
 /// Which axes a gesture moves.
@@ -87,18 +89,22 @@ pub struct FrameJob {
     panels: Vec<Panel>,
     options: RenderOptions,
     detail: Detail,
+    /// The summary of every dense series, shared with the frames around it, so
+    /// a gesture does not read the points again on every frame.
+    cache: Arc<DecimationCache>,
 }
 
 impl FrameJob {
     /// Draw the frame. The job borrows nothing from the session, so the window
     /// can draw it while the session keeps moving.
     pub fn render(self) -> Result<(u32, u32, Vec<u8>), RenderError> {
-        render_rgba(
+        render_rgba_cached(
             self.size,
             self.grid,
             &self.panels,
             &self.options,
             self.detail,
+            Some(&self.cache),
         )
     }
 }
@@ -112,6 +118,8 @@ pub struct Session {
     grid: (usize, usize),
     panels: Vec<Panel>,
     options: RenderOptions,
+    /// The summary of every dense series, kept across frames.
+    cache: Arc<DecimationCache>,
     cells: Vec<Option<PanelRect>>,
     /// Axes boxes, measured when a gesture needs them. A gesture that changes
     /// the limits drops them, because wider tick labels can move the box and
@@ -146,6 +154,7 @@ impl Session {
             grid,
             panels,
             options,
+            cache: Arc::new(DecimationCache::new()),
             cells,
             areas: None,
         }
@@ -221,7 +230,14 @@ impl Session {
     /// Render the figure as raw RGBA pixels, for a window that draws them
     /// itself instead of decoding a PNG.
     pub fn frame_rgba(&self, detail: Detail) -> Result<(u32, u32, Vec<u8>), RenderError> {
-        render_rgba(self.size, self.grid, &self.panels, &self.options, detail)
+        render_rgba_cached(
+            self.size,
+            self.grid,
+            &self.panels,
+            &self.options,
+            detail,
+            Some(&self.cache),
+        )
     }
 
     /// Take a copy of the view, so a background task can draw it while the
@@ -240,6 +256,7 @@ impl Session {
             panels: self.panels.clone(),
             options: self.options.clone(),
             detail,
+            cache: self.cache.clone(),
         }
     }
 
@@ -596,6 +613,7 @@ mod tests {
             grid: (1, 1),
             panels: vec![panel],
             options: RenderOptions::default(),
+            cache: std::sync::Arc::new(crate::decimate::DecimationCache::new()),
             cells: vec![Some(PanelRect {
                 x: 0,
                 y: 0,
@@ -717,6 +735,50 @@ mod tests {
     }
 
     #[test]
+    fn a_summarised_frame_draws_the_same_pixels_as_the_plain_pass() {
+        // A dense line, drawn with the session's summary and without one.
+        let n = 5000;
+        let x: Vec<f64> = (0..n).map(|i| i as f64 / n as f64).collect();
+        let y: Vec<f64> = (0..n)
+            .map(|i| (x[i] * 40.0).sin() * 0.4 + (i % 97) as f64 * 0.001)
+            .collect();
+        let panel = Panel {
+            series: vec![Series {
+                x: x.into(),
+                y: y.into(),
+                ..Default::default()
+            }],
+            dpi: 100.0,
+            font_family: crate::fonts::SANS_FAMILY.to_string(),
+            ..Default::default()
+        };
+        let session = Session::new(
+            (640, 480),
+            (1, 1),
+            vec![panel],
+            RenderOptions {
+                format: "png".to_string(),
+                dpi: 100.0,
+                ..Default::default()
+            },
+        );
+        crate::fonts::register_plotters_fonts();
+        let cached = session.frame_rgba(Detail::Full).expect("a frame");
+        let plain = crate::render::render_rgba(
+            session.size,
+            session.grid,
+            &session.panels,
+            &session.options,
+            Detail::Full,
+        )
+        .expect("a frame");
+        assert_eq!(cached.2, plain.2, "the summary draws the same pixels");
+        // The second frame reads the summary, not the points, and matches.
+        let again = session.frame_rgba(Detail::Full).expect("a frame");
+        assert_eq!(cached.2, again.2);
+    }
+
+    #[test]
     fn a_preview_frame_is_drawn_at_half_the_window_size() {
         let mut figure = session();
         figure.options.dpi = 100.0;
@@ -835,6 +897,7 @@ mod tests {
                 dpi: 100.0,
                 ..Default::default()
             },
+            cache: std::sync::Arc::new(crate::decimate::DecimationCache::new()),
             // Both panels are 160 px wide. The boxes are measured on the first
             // gesture, as a window does.
             cells: vec![
@@ -978,6 +1041,7 @@ mod tests {
             &mut Vec::new(),
             0,
             false,
+            None,
             crate::draw::Content::All,
             panel.dpi / 1.24,
             1.0,

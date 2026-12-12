@@ -7,7 +7,7 @@ use crate::export::{
 };
 use crate::fonts::register_plotters_fonts;
 use crate::model::{Panel, PngCompression, RenderOptions, Suptitle};
-use crate::raster::{direct_eligible, render_png, OVERSAMPLE};
+use crate::raster::{direct_eligible, render_png, render_png_cached, OVERSAMPLE};
 
 /// Why a figure could not be rendered.
 #[derive(Debug)]
@@ -104,6 +104,19 @@ pub fn render_rgba(
     options: &RenderOptions,
     detail: Detail,
 ) -> Result<(u32, u32, Vec<u8>), RenderError> {
+    render_rgba_cached(size, grid, panels, options, detail, None)
+}
+
+/// Render raw RGBA pixels, sharing the summary of every dense series with the
+/// frames that follow in the same window.
+pub(crate) fn render_rgba_cached(
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: &[Panel],
+    options: &RenderOptions,
+    detail: Detail,
+    cache: Option<&crate::decimate::DecimationCache>,
+) -> Result<(u32, u32, Vec<u8>), RenderError> {
     check_canvas(size, options.dpi)?;
     register_plotters_fonts();
     let (w, h) = size;
@@ -136,7 +149,7 @@ pub fn render_rgba(
             Detail::Full => OVERSAMPLE,
             Detail::Preview => 2,
         };
-        let pixmap = render_png(size, grid, panels, background, samples)?;
+        let pixmap = render_png_cached(size, grid, panels, background, samples, cache)?;
         return Ok((pixmap.width(), pixmap.height(), pixmap.data().to_vec()));
     }
     let output = RenderOutput {

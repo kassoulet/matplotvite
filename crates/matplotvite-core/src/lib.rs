@@ -5,6 +5,7 @@ pub mod backend;
 pub mod bench;
 pub mod cmap_data;
 pub mod color;
+mod decimate;
 mod draw;
 pub mod export;
 pub mod fonts;

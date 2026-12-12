@@ -20,7 +20,7 @@ mod contour;
 mod image;
 mod legend;
 mod markers;
-mod polyline;
+pub(crate) mod polyline;
 mod quiver;
 mod series;
 mod text;
@@ -98,6 +98,7 @@ where
         &mut Vec::new(),
         0,
         false,
+        None,
         Content::Axes,
         p.dpi / dpi_scale,
         1.0,
@@ -114,6 +115,9 @@ pub fn draw_panel<DB: DrawingBackend>(
     overlays: &mut Vec<String>,
     twin_gap_px: i32,
     raster_scatter: bool,
+    // The summaries of the dense series, which the window keeps between its
+    // frames. A save has nothing to share, so it passes `None`.
+    cache: Option<&crate::decimate::DecimationCache>,
     content: Content,
     dpi: f64,
     line_scale: f64,
@@ -559,6 +563,7 @@ where
             &ty,
             &mut entries,
             raster_scatter,
+            cache,
             overlays,
         )?;
         contour::draw_line_contours(area, &chart, p, &tx, &ty)?;
