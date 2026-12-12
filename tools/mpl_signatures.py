@@ -181,6 +181,10 @@ def build_snapshot() -> dict[str, Any]:
     used = {key.split(".", 1)[0] for key in signatures}
     return {
         "matplotlib": matplotlib.__version__,
+        # The snapshot also records Python's own signatures for the classes
+        # that subclass `str` (the style enums), so it is only valid on the
+        # Python that wrote it.
+        "python": f"{sys.version_info.major}.{sys.version_info.minor}",
         "classes": {k: v for k, v in sorted(origins.items()) if k in used},
         "signatures": signatures,
     }

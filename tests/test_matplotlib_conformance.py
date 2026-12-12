@@ -12,6 +12,7 @@ call. Each one guards a difference that was found and fixed; when Matplotlib is
 installed, the same calls are also compared live.
 """
 import datetime as dt
+import sys
 
 import matplotvite as plt
 import numpy as np
@@ -50,6 +51,8 @@ def test_snapshot_is_current_for_the_installed_matplotlib():
     committed = mpl_signatures.load(mpl_signatures.SNAPSHOT)
     if matplotlib.__version__ != committed["matplotlib"]:
         pytest.skip(f"snapshot is for Matplotlib {committed['matplotlib']}")
+    if committed.get("python") != f"{sys.version_info.major}.{sys.version_info.minor}":
+        pytest.skip(f"snapshot is for Python {committed.get('python')}")
     fresh = mpl_signatures.build_snapshot()
     assert fresh == committed, (
         "the signature snapshot is stale (a name was added or removed); "
