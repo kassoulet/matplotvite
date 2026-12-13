@@ -1561,15 +1561,51 @@ def test_legend_handles_choose_the_entries_and_their_order(tmp_path):
     assert position["C"] < position["A"]
 
 
-def test_legend_false_hides_the_legend(tmp_path):
+def test_legend_handles_accept_a_scatter_collection(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="series-line")
+    dots = ax.scatter([0, 1], [1, 0], label="dots")
+    ax.legend(handles=[dots])
+    svg = fig.savefig(format="svg").decode()
+    assert re.search(r">\s*dots\s*<", svg)
+    assert not re.search(r">\s*series-line\s*<", svg)
+
+
+def test_legend_handles_accept_a_bar_container(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="series-line")
+    bars = ax.bar([0, 1], [1, 2], label="slabs")
+    ax.legend(handles=[bars])
+    svg = fig.savefig(format="svg").decode()
+    assert re.search(r">\s*slabs\s*<", svg)
+    assert not re.search(r">\s*series-line\s*<", svg)
+
+
+def test_legend_handles_follow_a_bar_group_after_the_style_sort(tmp_path):
+    fig, ax = plt.subplots()
+    groups = ax.bar([0, 1, 2], [1, 2, 3], style=["low", "mid", "high"])
+    # `style=` draws the faint groups first, which moves the stored entries.
+    ax.legend(handles=[groups[0]])
+    svg = fig.savefig(format="svg").decode()
+    assert re.search(r">\s*low\s*<", svg)
+    assert not re.search(r">\s*high\s*<", svg)
+
+
+def test_legend_false_raises_like_matplotlib(tmp_path):
     fig, ax = plt.subplots()
     ax.plot([0, 1], [0, 1], label="series-a")
     ax.legend()
+    # Matplotlib treats a bool as the handles list, and a bool is not iterable.
+    with pytest.raises(TypeError, match="'bool' object is not iterable"):
+        ax.legend(False)
+    with pytest.raises(TypeError, match="'bool' object is not iterable"):
+        ax.legend(True)
+    with pytest.raises(TypeError, match="'bool' object is not iterable"):
+        ax.legend(handles=False)
+    # The failed calls leave the legend that was already there.
     assert ax.get_legend() is not None
-    ax.legend(False)
-    assert ax.get_legend() is None
     svg = fig.savefig(format="svg").decode()
-    assert "series-a" not in svg
+    assert re.search(r">\s*series-a\s*<", svg)
 
 
 def test_polar_grid_setters_accept_matplotlib_arguments(tmp_path):

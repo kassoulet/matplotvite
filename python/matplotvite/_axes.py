@@ -1604,9 +1604,6 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             entry = getattr(handle, "_e", None)
         if isinstance(entry, dict):
             return entry.get("_seq")
-        group = getattr(handle, "_group", None)
-        if isinstance(group, int) and 0 <= group < len(self.bars):
-            return self.bars[group].get("_seq")
         patches = getattr(handle, "patches", None)
         if patches:
             return self._legend_handle_seq(patches[0])

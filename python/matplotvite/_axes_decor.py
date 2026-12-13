@@ -127,14 +127,6 @@ class _DecorAxes(_AxesMixinBase):
                **kwargs: Any) -> _LegendHandle:
         """Show a legend. Supports placement, layout and explicit handles/labels."""
         _check_kwargs(kwargs, "legend", _LEGEND_KWARGS)
-        if isinstance(handles, bool) or (len(args) == 1 and isinstance(args[0], bool)):
-            # `legend(False)` hides the legend and `legend(True)` shows the
-            # automatic one, as pandas does with its `legend=` flag.
-            self.show_legend = bool(handles if isinstance(handles, bool) else args[0])
-            self.legend_handles = None
-            if not self.show_legend:
-                self.legend_labels = None
-            return _LegendHandle()
         _handles = _labels = None
         if len(args) == 1:
             arg = args[0]
@@ -150,8 +142,11 @@ class _DecorAxes(_AxesMixinBase):
                 loc = args[2]
         if handles is not None:
             _handles = handles
+        # A bool is not a list of handles. Report it as Matplotlib does, before
+        # the call changes anything, so a failed call keeps the earlier legend.
+        handle_list = None if _handles is None else list(_handles)
         self.show_legend = True
-        self.legend_handles = None if _handles is None else list(_handles)
+        self.legend_handles = handle_list
         explicit_labels = labels if labels is not None else _labels
         if explicit_labels is not None:
             self.legend_labels = [str(v) for v in explicit_labels]

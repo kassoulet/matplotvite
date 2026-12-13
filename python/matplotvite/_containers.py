@@ -98,16 +98,17 @@ class _LegendHandle:
 class _BarHandle:
     """One bar, mirroring the mutable part of matplotlib's `Rectangle`."""
 
-    def __init__(self, axes: Any, group: Any, index: Any) -> None:
-        self._axes = axes
-        self._group = group
+    def __init__(self, entry: Any, index: Any) -> None:
+        # Keep the entry itself: `bar(style=)` reorders the stored groups, so a
+        # position would go stale.
+        self._e = entry
         self._index = index
 
     def _get(self, key: Any) -> Any:
-        return float(self._axes.bars[self._group][key][self._index])
+        return float(self._e[key][self._index])
 
     def _set(self, key: Any, value: Any) -> Any:
-        self._axes.bars[self._group][key] = value
+        self._e[key] = value
 
     def get_x(self) -> Any: return self._get("left")
     def get_y(self) -> Any: return self._get("bottom")
@@ -124,10 +125,10 @@ class _BarHandle:
         return np.asarray([y, y + h, y + h, y, y], dtype=float)
 
     def get_facecolor(self) -> Any:
-        return self._axes.bars[self._group]["colors"][:1] or ["#1f77b4"]
+        return self._e["colors"][:1] or ["#1f77b4"]
 
     def get_edgecolor(self) -> Any:
-        edges = self._axes.bars[self._group].get("edgecolor")
+        edges = self._e.get("edgecolor")
         return edges[0] if edges and len(edges) == 1 else edges
 
     def get_color(self) -> Any:
@@ -139,19 +140,19 @@ class _BarHandle:
     def set_rasterized(self, value: Any) -> Any: return self
 
     def set_x(self, x: Any) -> Any:
-        self._axes.bars[self._group]["left"][self._index] = float(x)
+        self._e["left"][self._index] = float(x)
         return self
 
     def set_y(self, y: Any) -> Any:
-        self._axes.bars[self._group]["bottom"][self._index] = float(y)
+        self._e["bottom"][self._index] = float(y)
         return self
 
     def set_width(self, w: Any) -> Any:
-        self._axes.bars[self._group]["width"][self._index] = float(w)
+        self._e["width"][self._index] = float(w)
         return self
 
     def set_height(self, h: Any) -> Any:
-        self._axes.bars[self._group]["height"][self._index] = float(h)
+        self._e["height"][self._index] = float(h)
         return self
 
     def set_facecolor(self, c: Any) -> Any:
@@ -162,9 +163,8 @@ class _BarHandle:
         return self.set_facecolor(c)
 
     def set_edgecolor(self, c: Any) -> Any:
-        group = self._axes.bars[self._group]
-        count = len(group["left"])
-        current = group.get("edgecolor")
+        count = len(self._e["left"])
+        current = self._e.get("edgecolor")
         if isinstance(current, str):
             current = [current] * count
         elif current is None:
@@ -174,7 +174,7 @@ class _BarHandle:
             if len(current) != count:
                 current = [current[0] if current else "none"] * count
         current[self._index] = c if isinstance(c, str) else _norm_color(c)
-        group["edgecolor"] = current
+        self._e["edgecolor"] = current
         return self
 
     def set_alpha(self, a: Any) -> Any:
@@ -188,8 +188,8 @@ class _BarHandle:
         return self
 
     def remove(self) -> Any:
-        self._axes.bars[self._group]["height"][self._index] = 0.0
-        self._axes.bars[self._group]["width"][self._index] = 0.0
+        self._e["height"][self._index] = 0.0
+        self._e["width"][self._index] = 0.0
 
 
 class _LineGroupHandle(list[Any]):

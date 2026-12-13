@@ -635,7 +635,7 @@ class _PlotAxes(_AxesMixinBase):
             self.errors.append((np.ascontiguousarray(left + w / 2.0),
                                 np.ascontiguousarray(b + h), lo, hi,
                                 np.zeros(n), np.zeros(n), str(ecolor), 0.0))
-        return _BarContainer([_BarHandle(self, len(self.bars) - 1, i) for i in range(n)],
+        return _BarContainer([_BarHandle(self.bars[-1], i) for i in range(n)],
                              str(label))
 
     def bar_label(self, container: Any, labels: Any = None, fmt: Any = "%g", label_type: Any = "edge", padding: Any = 0,
@@ -649,7 +649,7 @@ class _PlotAxes(_AxesMixinBase):
             raise ValueError("labels must have one entry per bar")
         out = []
         for i, handle in enumerate(handles):
-            group = self.bars[handle._group]
+            group = handle._e
             index = handle._index
             if group.get("vertical", True):
                 length = float(group["height"][index])
@@ -702,7 +702,7 @@ class _PlotAxes(_AxesMixinBase):
             edgecolor=(_bar_colors(edgecolor, n) if edgecolor is not None else None),
             alpha=None if alpha is None else float(alpha), label=str(label),
             vertical=False), container=not hist)
-        return _BarContainer([_BarHandle(self, len(self.bars) - 1, i) for i in range(n)],
+        return _BarContainer([_BarHandle(self.bars[-1], i) for i in range(n)],
                              str(label))
 
     def grouped_bar(self, heights: Any, *, positions: Any = None, group_spacing: Any = 1.5,

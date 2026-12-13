@@ -106,10 +106,14 @@ Before 1.0, a minor release may contain a breaking change; see
 - `legend(handles=...)` lists the handles it is given, in that order, and takes
   the labels to show from `labels=` or from the handles themselves. Before, the
   handles were read and ignored, so the legend kept every artist in creation
-  order. `legend(False)` now hides the legend, as pandas' `legend=` flag does.
+  order. `legend(False)` raises `TypeError` as Matplotlib does, because a bool
+  is not a list of handles; a failed call keeps the legend that was there.
 - `bar(style=)` draws the faint groups first, so an opaque group is never
   covered. The bars keep their positions, so a translucent group drawn later
   hid the opaque one and tinted the overlap.
+- The handles a `bar(style=)` call returns follow their group when that draw
+  order changes. Before, they pointed at the old positions, so `bar_label`, the
+  setters and `legend(handles=...)` acted on another group's bar.
 
 ## [0.7.0] - 2026-11-27
 
