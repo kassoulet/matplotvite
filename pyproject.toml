@@ -43,7 +43,7 @@ dev = [
     "hypothesis==6.100.0; python_version < '3.11'",
     "hypothesis==6.170.15; python_version >= '3.11'",
     "ruff==0.17.6",
-    "ty==1.2.0",
+    "ty==1.4.0",
     "pandas==2.2.3; python_version < '3.12'",
     "pandas==3.1.1; python_version >= '3.12'",
 ]
