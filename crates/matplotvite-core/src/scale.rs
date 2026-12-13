@@ -111,7 +111,7 @@ impl<S: BackendStyle> BackendStyle for ScaledStyle<'_, S> {
 
 /// Rebuild a text style at the physical font size. The family borrows from the
 /// original style, which is exactly as long as the forwarded draw call.
-fn scaled_text<'a, T: BackendTextStyle>(style: &'a T, scale: u32) -> TextStyle<'a> {
+pub(crate) fn scaled_text<'a, T: BackendTextStyle>(style: &'a T, scale: u32) -> TextStyle<'a> {
     let font = FontDesc::new(style.family(), style.size() * scale as f64, style.style())
         .transform(style.transform());
     TextStyle {

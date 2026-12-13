@@ -3,15 +3,14 @@
 //! Iced draws the pixels the renderer writes and hands the same gestures to a
 //! `Session`, so the window moves the same view the renderer draws. Every frame
 //! is drawn in a background task, so the window keeps answering the pointer
-//! while a large figure is drawn; a gesture in flight asks for a cheaper frame,
-//! the full frame follows when it stops, and a frame the pointer has outrun is
-//! dropped instead of shown. Iced has no file dialog, so Ctrl+S writes
+//! while a large figure is drawn, and a frame the pointer has outrun is dropped
+//! instead of shown. Iced has no file dialog, so Ctrl+S writes
 //! `matplotvite-figure.png` in the working directory, with a number when the
 //! name is taken.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::mouse::{self, Button, ScrollDelta};
@@ -23,20 +22,12 @@ use super::{
     gesture, require_display, test_window_dir, window_size, Axes, Frames, Session, ShowError,
     BAR_HEIGHT,
 };
-use crate::render::Detail;
 
 /// Window title shown by the platform.
 const TITLE: &str = "Matplotvite";
 
 /// How long the test hook waits between two gestures, so the window can draw.
 const TEST_STEP: Duration = Duration::from_millis(100);
-
-/// How long a gesture must rest before the window draws its full frame.
-///
-/// A drag sends a move event for every pixel the pointer travels, and a wheel
-/// arrives in bursts. Without this wait the window would draw a full frame per
-/// event, which is what made a maximised window lag behind the pointer.
-const SETTLE: Duration = Duration::from_millis(120);
 
 /// The pixels of one frame, as a background job drew them.
 type Pixels = (u32, u32, Vec<u8>);
@@ -47,12 +38,6 @@ type Pixels = (u32, u32, Vec<u8>);
 /// PNG decode in the window's renderer.
 fn image_handle((width, height, pixels): Pixels) -> iced::widget::image::Handle {
     iced::widget::image::Handle::from_rgba(width, height, pixels)
-}
-
-/// One sleep, then a settle check: the window draws its full frame when no
-/// gesture has come in since the last check.
-fn settle_task() -> Task<Message> {
-    Task::perform(async { std::thread::sleep(SETTLE) }, |()| Message::Settle)
 }
 
 /// Save the frame the window shows now as `name.png` in `dir`.
@@ -128,9 +113,6 @@ struct Figure {
     test: Option<PathBuf>,
     /// The frames the window wants and the one job that draws them.
     frames: Frames,
-    /// When the view last moved, while a check waits to draw the full frame.
-    /// A burst of gestures keeps one check, not one per event.
-    settle: Option<Instant>,
 }
 
 impl Figure {
@@ -149,48 +131,7 @@ impl Figure {
             size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
             test: test_window_dir(),
             frames: Frames::default(),
-            settle: None,
         }
-    }
-
-    /// The view moved: ask for a cheap frame now and a full frame when the
-    /// gesture stops.
-    ///
-    /// The job draws off the UI thread, so a pointer that moves many times per
-    /// second is never held back by a frame, and a frame that arrives after the
-    /// view has moved on is dropped. A preview is drawn at the window's own
-    /// size, so the window never stretches it, with two samples per axis
-    /// instead of three.
-    fn moving(&mut self) -> Task<Message> {
-        // The check is scheduled by the first move of a burst, so a burst of
-        // gestures keeps one check instead of one per event.
-        let checked = self.settle.replace(Instant::now()).is_some();
-        let mut task = self.redraw(Detail::Preview);
-        if !checked {
-            task = Task::batch([task, settle_task()]);
-        }
-        task
-    }
-
-    /// A drag was released, so the full frame can come now.
-    fn settle_now(&mut self) -> Task<Message> {
-        if self.settle.take().is_none() {
-            return Task::none();
-        }
-        self.redraw(Detail::Full)
-    }
-
-    /// Ask for the full frame once the gesture has stopped, or wait a little
-    /// longer while it keeps moving.
-    fn settle(&mut self) -> Task<Message> {
-        let Some(at) = self.settle else {
-            return Task::none();
-        };
-        if at.elapsed() < SETTLE {
-            return settle_task();
-        }
-        self.settle = None;
-        self.redraw(Detail::Full)
     }
 
     /// A job drew a frame: show it, then start the newest request.
@@ -207,17 +148,21 @@ impl Figure {
     }
 
     /// Ask for a frame and start it, unless a job draws one already.
-    fn redraw(&mut self, detail: Detail) -> Task<Message> {
-        self.frames.ask(detail);
+    ///
+    /// The job draws off the UI thread, so a pointer that moves many times per
+    /// second is never held back by a frame, and a frame that arrives after the
+    /// view has moved on is dropped.
+    fn redraw(&mut self) -> Task<Message> {
+        self.frames.ask();
         self.working()
     }
 
     /// Start the frame the window wants, unless a job is already drawing one.
     fn working(&mut self) -> Task<Message> {
-        let Some(detail) = self.frames.start() else {
+        if !self.frames.start() {
             return Task::none();
-        };
-        let job = self.session.job(detail);
+        }
+        let job = self.session.job();
         Task::perform(async move { job.render().ok() }, Message::Frame)
     }
 
@@ -235,7 +180,7 @@ impl Figure {
             .saturating_sub(pixels(BAR_HEIGHT))
             .max(1);
         if self.session.resize(width, height) {
-            return self.redraw(Detail::Full);
+            return self.redraw();
         }
         Task::none()
     }
@@ -277,7 +222,7 @@ impl Figure {
     /// Reset every panel to autoscale.
     fn home(&mut self) -> Task<Message> {
         if self.session.reset() {
-            return self.redraw(Detail::Full);
+            return self.redraw();
         }
         Task::none()
     }
@@ -364,7 +309,7 @@ impl Figure {
         let (width, height) = self.session.size();
         if let Some((dx, dy)) = gesture::key_pan(name, width, height) {
             return if self.session.pan(x, y, dx, dy) {
-                self.moving()
+                self.redraw()
             } else {
                 Task::none()
             };
@@ -376,8 +321,8 @@ impl Figure {
                     self.save();
                     Task::none()
                 }
-                "+" | "=" if self.zoom(true) => self.moving(),
-                "-" | "_" if self.zoom(false) => self.moving(),
+                "+" | "=" if self.zoom(true) => self.redraw(),
+                "-" | "_" if self.zoom(false) => self.redraw(),
                 _ => Task::none(),
             },
             _ => Task::none(),
@@ -400,7 +345,7 @@ impl Figure {
                 // One wheel notch on the left panel zooms both of its axes.
                 self.moved(160.0, 150.0);
                 if self.wheel(ScrollDelta::Lines { x: 0.0, y: 1.0 }) {
-                    task = self.moving();
+                    task = self.redraw();
                 }
                 save_frames(&self.session, &dir, "zoom");
             }
@@ -412,7 +357,7 @@ impl Figure {
                 self.drag = None;
                 save_frames(&self.session, &dir, "pan");
                 if moved {
-                    task = self.settle_now();
+                    task = self.redraw();
                 }
             }
             2 => {
@@ -469,8 +414,6 @@ enum Message {
     /// The window's id, its screen's size in logical pixels, and the pixels it
     /// draws per logical pixel, read when the window opens.
     Screen(window::Id, Option<Size>, f32),
-    /// The gesture may have stopped, so draw the full frame if it has.
-    Settle,
     /// A job finished the frame it was asked for.
     Frame(Option<Pixels>),
 }
@@ -486,7 +429,7 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
         }
         Message::Event(Event::Mouse(mouse::Event::CursorMoved { position })) => {
             if state.follow(position) {
-                state.moving()
+                state.redraw()
             } else {
                 Task::none()
             }
@@ -497,13 +440,11 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
         }
         Message::Event(Event::Mouse(mouse::Event::ButtonReleased(Button::Left))) => {
             state.drag = None;
-            // The drag has ended, so the sharp frame can replace the preview
-            // at once instead of waiting for the settle check.
-            state.settle_now()
+            Task::none()
         }
         Message::Event(Event::Mouse(mouse::Event::WheelScrolled { delta })) => {
             if state.wheel(delta) {
-                state.moving()
+                state.redraw()
             } else {
                 Task::none()
             }
@@ -518,7 +459,6 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
         Message::Close => iced::exit(),
         Message::Test(step) => state.test_step(step),
         Message::Screen(id, screen, scale) => state.opened(id, screen, scale),
-        Message::Settle => state.settle(),
         Message::Frame(frame) => state.drew(frame),
         Message::Event(_) => Task::none(),
     }
@@ -578,7 +518,7 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     // Draw the first frame before the window exists, so a render error is
     // reported instead of an empty window.
     let frame = session
-        .frame_rgba(Detail::Full)
+        .frame_rgba()
         .map_err(|error| ShowError::Window(error.into_message()))?;
     let slot = Arc::new(Mutex::new(Some(Figure::new(session, frame))));
     // Iced boots the application once and the slot holds the figure once, so
@@ -637,7 +577,7 @@ mod tests {
             ..RenderOptions::default()
         };
         let session = Session::new((640, 300), (1, 2), vec![panel(0), panel(1)], options);
-        let first = match session.frame_rgba(Detail::Full) {
+        let first = match session.frame_rgba() {
             Ok(frame) => frame,
             Err(error) => panic!("the first frame: {}", error.into_message()),
         };
@@ -728,7 +668,7 @@ mod tests {
         assert_eq!(figure.cursor, (320.0, 150.0));
     }
 
-    /// A move asks for a cheap frame in the background, so the UI thread draws
+    /// A move asks for a frame in the background, so the UI thread draws
     /// nothing and the pointer is never held back by a frame.
     #[test]
     fn a_move_asks_for_a_background_frame() {
@@ -737,23 +677,19 @@ mod tests {
         figure.moved(480.0, 150.0);
         figure.press();
         assert!(figure.moved(520.0, 150.0), "the drag must pan");
-        let _ = figure.moving();
+        let _ = figure.redraw();
         assert_eq!(
             figure.image.id(),
             first,
             "the move must not draw on the UI thread"
         );
-        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        assert!(figure.frames.drawing());
         // The job finishes, so the frame is shown and nothing is left to draw.
-        let frame = figure
-            .session
-            .job(Detail::Preview)
-            .render()
-            .expect("a frame");
+        let frame = figure.session.job().render().expect("a frame");
         let _ = figure.drew(Some(frame));
         assert_ne!(figure.image.id(), first, "the finished frame is shown");
-        assert_eq!(figure.frames.drawing(), None);
-        assert_eq!(figure.frames.waiting(), None, "no frame is left waiting");
+        assert!(!figure.frames.drawing());
+        assert!(!figure.frames.waiting(), "no frame is left waiting");
     }
 
     /// A frame the pointer outruns is replaced, never queued, so a fast drag
@@ -764,85 +700,43 @@ mod tests {
         figure.moved(480.0, 150.0);
         figure.press();
         figure.moved(520.0, 150.0);
-        let _ = figure.moving();
+        let _ = figure.redraw();
         // The pointer keeps moving while the job draws.
         assert!(figure.moved(560.0, 150.0), "the drag must pan again");
-        let _ = figure.moving();
-        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
-        assert_eq!(
-            figure.frames.waiting(),
-            Some(Detail::Preview),
-            "one request waits, not a queue"
-        );
+        let _ = figure.redraw();
+        assert!(figure.frames.drawing());
+        assert!(figure.frames.waiting(), "one request waits, not a queue");
         // The finished frame is shown, and the newest request starts.
-        let frame = figure
-            .session
-            .job(Detail::Preview)
-            .render()
-            .expect("a frame");
+        let frame = figure.session.job().render().expect("a frame");
         let _ = figure.drew(Some(frame));
-        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
-        assert_eq!(figure.frames.waiting(), None, "no backlog is left");
+        assert!(figure.frames.drawing());
+        assert!(!figure.frames.waiting(), "no backlog is left");
     }
 
-    /// The full frame comes when the gesture stops, and at once when a drag is
-    /// released.
+    /// Home and a resize are not gestures, but they still draw the frame the
+    /// gesture left behind, so each asks for a new one.
     #[test]
-    fn the_full_frame_comes_when_the_gesture_stops() {
+    fn home_and_a_resize_ask_for_a_new_frame() {
         let mut figure = figure(std::env::temp_dir());
         figure.moved(480.0, 150.0);
         figure.press();
         figure.moved(520.0, 150.0);
-        let _ = figure.moving();
-        // A check that comes too early asks again.
-        let _ = figure.settle();
-        assert!(figure.settle.is_some(), "the gesture is still moving");
-        // Once the gesture has stopped, the full frame is asked for.
-        figure.settle = Some(Instant::now() - SETTLE);
-        let _ = figure.settle();
-        assert!(figure.settle.is_none(), "the check is done");
-        assert_eq!(figure.frames.waiting(), Some(Detail::Full));
-    }
-
-    /// Letting go of a drag asks for the full frame at once, without a wait.
-    #[test]
-    fn releasing_a_drag_asks_for_the_full_frame() {
-        let mut figure = figure(std::env::temp_dir());
-        figure.press();
-        assert!(figure.moved(10.0, 10.0), "the drag must pan");
-        let _ = figure.moving();
-        assert!(figure.settle.is_some(), "a check waits for the gesture");
-        let _ = figure.settle_now();
-        assert!(figure.settle.is_none(), "no wait is left");
-        assert_eq!(
-            figure.frames.waiting(),
-            Some(Detail::Full),
-            "the sharp frame is asked for"
-        );
-    }
-
-    /// Home and a resize are not gestures, so they ask for the full frame
-    /// instead of a preview.
-    #[test]
-    fn home_and_a_resize_ask_for_the_full_frame() {
-        let mut figure = figure(std::env::temp_dir());
-        figure.moved(480.0, 150.0);
-        figure.press();
-        figure.moved(520.0, 150.0);
-        let _ = figure.moving();
-        assert_eq!(figure.frames.drawing(), Some(Detail::Preview));
+        let _ = figure.redraw();
+        assert!(figure.frames.drawing());
         let _ = figure.home();
-        assert_eq!(
+        assert!(
             figure.frames.waiting(),
-            Some(Detail::Full),
-            "Home asks for the full frame"
+            "Home asks for a new frame, so the screen follows the reset"
         );
+        // The job that draws now finishes, and the reset frame starts.
+        let frame = figure.session.job().render().expect("a frame");
+        let _ = figure.drew(Some(frame));
+        assert!(figure.frames.drawing());
         let _ = figure.resize(Size::new(500.0, 400.0 + BAR_HEIGHT));
         assert_eq!(figure.session.size(), (500, 400));
-        assert_eq!(
+        assert!(
             figure.frames.waiting(),
-            Some(Detail::Full),
-            "a resize asks for the full frame"
+            "a resize asks for a frame at the new size"
         );
     }
 

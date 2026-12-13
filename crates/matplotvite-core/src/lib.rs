@@ -15,6 +15,7 @@ pub mod model;
 mod raster;
 pub mod render;
 pub mod scale;
+mod skia;
 pub mod stats;
 
 #[cfg(feature = "python")]

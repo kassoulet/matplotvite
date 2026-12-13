@@ -74,25 +74,30 @@ Before 1.0, a minor release may contain a breaking change; see
 - A window bigger than its screen is cut down to the screen's size, so a large
   figure opens inside the display instead of asking for a window that no
   display holds.
-- The window draws a fast preview while a gesture moves, so a drag or a wheel
-  on a maximised window keeps up with the pointer: the preview is drawn at the
-  window's own size, so the window never stretches it, with two samples per
-  axis instead of three; the window also keeps a summary of every dense series
-  between its frames, so a 2M-point series is read once and a preview frame
-  draws in 20 ms instead of 49 ms. A pointer move lays the axes out once
-  instead of twice, which took the move's own work from 28 ms to 14 ms on a
-  2M-point figure, and a frame drawn at fixed limits no longer scans every
-  point to find a data range it will not use: on the same figure a frame drawn
-  while the view moves took 9 ms instead of 20 ms, and the sharp frame that
-  follows 44 ms instead of 76 ms. A frame fills its supersampled buffer a row
-  at a time and reduces it to one pixel a row of samples at a time: on a
-  1920x1036 window with two 1M-point series a full frame takes 42 ms instead of
-  63 ms, and the same frame with no series 25 ms instead of 55 ms. The window
-  draws the pixels the renderer writes instead of encoding and decoding a PNG
-  for every frame. Every frame is now drawn in a background task, so the window
-  keeps answering the pointer while a large figure is drawn; one frame is
-  drawn at a time, and a frame older than the one on screen is dropped. The
-  full frame follows when the gesture stops, at once when a drag is released.
+- The window draws a frame with a bitmap renderer that covers each pixel once
+  and blends the shapes that cross it, so a frame costs one pass over the
+  window's pixels instead of three samples per axis reduced to one. On a
+  1920x1036 window with two 1M-point series a frame takes about 24 ms instead
+  of 56 ms, and a 4K frame 56-62 ms instead of 138 ms; the window therefore draws
+  the whole window at its own pixels and never stretches a smaller frame, and
+  a thin curve has a soft edge instead of a stepped one. The window draws text
+  three times its size and averages it down, as a saved frame does, so a
+  legend label keeps its letter spacing and a rotated tick label keeps its
+  first letters and its place; the axes measure text the same way, so the box
+  a pointer maps through is the box on screen. The window also keeps
+  a summary of every dense series between its frames, so a 2M-point series is
+  read once per gesture. A pointer move lays the axes out once instead of
+  twice, which took the move's own work from 28 ms to 14 ms on a 2M-point
+  figure, and a frame drawn at fixed limits no longer scans every point to find
+  a data range it will not use: on the same figure a frame drawn while the view
+  moves took 9 ms instead of 20 ms. A sampled frame fills its buffer a row at a
+  time and reduces it to one pixel a row of samples at a time: on a 1920x1036
+  window with two 1M-point series a sampled frame takes 42 ms instead of 63 ms.
+  The window draws the pixels the renderer writes instead of encoding and
+  decoding a PNG for every frame. Every frame is now drawn in a background
+  task, so the window keeps answering the pointer while a large figure is
+  drawn; one frame is drawn at a time, and a frame older than the one on screen
+  is dropped.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps

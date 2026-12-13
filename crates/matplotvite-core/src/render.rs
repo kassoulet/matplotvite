@@ -7,7 +7,7 @@ use crate::export::{
 };
 use crate::fonts::register_plotters_fonts;
 use crate::model::{Panel, PngCompression, RenderOptions, Suptitle};
-use crate::raster::{direct_eligible, render_png, render_png_cached, OVERSAMPLE, PREVIEW_SAMPLES};
+use crate::raster::{direct_eligible, render_png, render_png_single_pass, OVERSAMPLE};
 
 /// Why a figure could not be rendered.
 #[derive(Debug)]
@@ -45,21 +45,6 @@ impl From<String> for RenderError {
     }
 }
 
-/// The detail one window frame is drawn with.
-///
-/// A window draws a new frame for every step of a gesture. On a maximised
-/// window a full frame takes longer than the pointer takes to move, so the
-/// gesture draws a cheaper frame first and the full one when it stops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail {
-    /// The frame a save writes, at three samples per axis.
-    Full,
-    /// A frame for a gesture in flight, at the window's own size with two
-    /// samples per axis instead of three. The window never stretches it, so a
-    /// curve stays sharp and its steps only show at the closest look.
-    Preview,
-}
-
 /// Reject a canvas that is empty, too large or has an unusable dpi.
 ///
 /// The limits defend against integer overflow and unconstrained allocations.
@@ -94,16 +79,15 @@ fn check_canvas(size: (u32, u32), dpi: f64) -> Result<(), RenderError> {
 ///
 /// The window turns every step of a gesture into a new frame, so encoding a
 /// PNG here and decoding it in the window would cost two full-frame passes per
-/// frame. `detail` trades samples per axis for speed on the frames a gesture
-/// draws while it is still moving.
+/// frame. The direct path covers every pixel once, so a frame costs one pass
+/// over the pixels whatever size the window is.
 pub fn render_rgba(
     size: (u32, u32),
     grid: (usize, usize),
     panels: &[Panel],
     options: &RenderOptions,
-    detail: Detail,
 ) -> Result<(u32, u32, Vec<u8>), RenderError> {
-    render_rgba_cached(size, grid, panels, options, detail, None)
+    render_rgba_cached(size, grid, panels, options, None)
 }
 
 /// Render raw RGBA pixels, sharing the summary of every dense series with the
@@ -113,7 +97,6 @@ pub(crate) fn render_rgba_cached(
     grid: (usize, usize),
     panels: &[Panel],
     options: &RenderOptions,
-    detail: Detail,
     cache: Option<&crate::decimate::DecimationCache>,
 ) -> Result<(u32, u32, Vec<u8>), RenderError> {
     check_canvas(size, options.dpi)?;
@@ -142,13 +125,9 @@ pub(crate) fn render_rgba_cached(
         let background = background.ok_or_else(|| {
             RenderError::Render("direct PNG requires an opaque background".into())
         })?;
-        // The most samples per axis this frame may take: a full frame three,
-        // a preview two.
-        let samples = match detail {
-            Detail::Full => OVERSAMPLE,
-            Detail::Preview => PREVIEW_SAMPLES,
-        };
-        let pixmap = render_png_cached(size, grid, panels, background, samples, cache)?;
+        // Every pixel is covered once and blended where a shape covers only
+        // part of it, so a frame builds no sample buffer and reduces nothing.
+        let pixmap = render_png_single_pass(size, grid, panels, background, cache)?;
         return Ok((pixmap.width(), pixmap.height(), pixmap.data().to_vec()));
     }
     let output = RenderOutput {
@@ -328,7 +307,9 @@ mod tests {
     use super::*;
     use crate::color::Color;
     use crate::fonts::SANS_FAMILY;
-    use crate::model::{AxisSpec, DrawStyle, LineStyle, Panel, RenderOptions, Series};
+    use crate::model::{
+        AxisSpec, DrawStyle, Legend, LineStyle, Panel, RenderOptions, Series, TickStyle, Ticks,
+    };
 
     fn smoke_panel() -> Panel {
         Panel {
@@ -389,29 +370,125 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_frame_has_the_same_size_and_fewer_details() {
-        // Two panels take the direct bitmap path, where the detail matters.
-        let panels = [smoke_panel(), smoke_panel()];
-        let options = smoke_options("png");
-        let full =
-            render_rgba((320, 240), (1, 2), &panels, &options, Detail::Full).expect("a full frame");
-        let preview = render_rgba((320, 240), (1, 2), &panels, &options, Detail::Preview)
-            .expect("a preview frame");
-        assert_eq!((full.0, full.1), (320, 240));
-        assert_eq!((preview.0, preview.1), (full.0, full.1));
-        assert_eq!(preview.2.len(), 320 * 240 * 4, "one RGBA pixel per point");
-        assert!(preview.2 != full.2, "the preview takes fewer samples");
-    }
-
-    #[test]
     fn a_window_frame_is_opaque_and_needs_no_png() {
         let options = smoke_options("png");
         let (width, height, pixels) =
-            render_rgba((64, 48), (1, 1), &[smoke_panel()], &options, Detail::Full)
-                .expect("a window frame");
+            render_rgba((64, 48), (1, 1), &[smoke_panel()], &options).expect("a window frame");
         assert_eq!((width, height), (64, 48));
         // The window draws every pixel, so no alpha may be left over.
         assert!(pixels.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
+    }
+
+    #[test]
+    fn a_window_frame_draws_the_same_figure_as_a_saved_one() {
+        // Two panels take the direct path, so both renders draw the same panel
+        // with the same text; only the coverage of a pixel differs.
+        let panels = [smoke_panel(), smoke_panel()];
+        let options = smoke_options("png");
+        let size = (320, 240);
+        let sampled = crate::raster::render_png(size, (1, 2), &panels, [255, 255, 255], OVERSAMPLE)
+            .expect("a sampled frame");
+        let window = render_rgba(size, (1, 2), &panels, &options).expect("a single-pass frame");
+        let sampled = sampled.data();
+        assert_eq!((window.0, window.1), (size.0, size.1));
+        assert_eq!(window.2.len(), sampled.len());
+        // The window draws every pixel, so no alpha may be left over.
+        assert!(window.2.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
+        // The two paths cover a pixel a little differently, but the picture is
+        // the same: the average channel differs by a small part of its range.
+        let total: u64 = sampled
+            .iter()
+            .zip(&window.2)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        let mean = total as f64 / window.2.len() as f64;
+        assert!(mean < 12.0, "the frames differ by {mean:.1} per channel");
+        // Both draw the axes and the curve, so neither is blank.
+        assert!(
+            window
+                .2
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|px| px[0] < 200)
+                .count()
+                > 200,
+            "the single pass draws the figure"
+        );
+    }
+
+    /// Rotated labels must land on the same pixels as the saved frame, because
+    /// both share one layout and one letter spacing.
+    #[test]
+    fn a_window_frame_puts_its_rotated_labels_where_a_saved_frame_does() {
+        let mut panel = smoke_panel();
+        // The window takes the direct path for a panel with enough work, and
+        // that path is the one this test compares.
+        let n = 1500;
+        let x: Vec<f64> = (0..n).map(|i| i as f64 / n as f64).collect();
+        let y: Vec<f64> = x.iter().map(|v| (v * 30.0).sin()).collect();
+        panel.series[0].x = x.into();
+        panel.series[0].y = y.into();
+        panel.ticks = Ticks {
+            xticks: Some(vec![0.0, 1.0, 2.0]),
+            xticklabels: Some(vec![
+                "zero".to_string(),
+                "one".to_string(),
+                "two".to_string(),
+            ]),
+            xstyle: TickStyle {
+                rotation: 45.0,
+                labelsize: 10.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        panel.legend = Legend {
+            family: SANS_FAMILY.to_string(),
+            show: true,
+            loc: "upper right".to_string(),
+            fontsize: 10.0,
+            frameon: true,
+            ..Default::default()
+        };
+        let panels = [panel];
+        let options = smoke_options("png");
+        let size = (320u32, 240u32);
+        // The saved path leaves font registration to its caller.
+        register_plotters_fonts();
+        let sampled = crate::raster::render_png(size, (1, 1), &panels, [255, 255, 255], OVERSAMPLE)
+            .expect("a saved frame");
+        let window = render_rgba(size, (1, 1), &panels, &options).expect("a window frame");
+        // The band under the plot holds the rotated labels and the axis label.
+        let band = |data: &[u8]| {
+            let (mut min_x, mut min_y, mut max_x, mut max_y) = (u32::MAX, u32::MAX, 0, 0);
+            for y in 170..size.1 as usize {
+                for x in 0..size.0 as usize {
+                    if data[(y * size.0 as usize + x) * 4] < 160 {
+                        min_x = min_x.min(x as u32);
+                        min_y = min_y.min(y as u32);
+                        max_x = max_x.max(x as u32);
+                        max_y = max_y.max(y as u32);
+                    }
+                }
+            }
+            (min_x, min_y, max_x, max_y)
+        };
+        let saved = band(sampled.data());
+        let drawn = band(&window.2);
+        assert!(
+            saved.0 != u32::MAX && drawn.0 != u32::MAX,
+            "both draw the labels"
+        );
+        let off = |a: u32, b: u32| a.abs_diff(b);
+        assert!(
+            off(saved.0, drawn.0) <= 1 && off(saved.1, drawn.1) <= 1,
+            "the labels start at {saved:?} in a saved frame, {drawn:?} in the window"
+        );
+        assert!(
+            off(saved.2, drawn.2) <= 1 && off(saved.3, drawn.3) <= 1,
+            "the labels end at {saved:?} in a saved frame, {drawn:?} in the window"
+        );
     }
 
     #[test]

@@ -16,10 +16,6 @@ use crate::scale::ScaleBackend;
 /// samples; two samples left visible steps along a shallow curve.
 pub(crate) const OVERSAMPLE: u32 = 3;
 
-/// Samples per axis for a frame drawn while a gesture moves. Two samples leave
-/// a shallow curve slightly stepped, and cost a little more than half of three.
-pub(crate) const PREVIEW_SAMPLES: u32 = 2;
-
 /// Match the figure-canvas budget in `lib.rs`.
 const MAX_CANVAS_AREA: u64 = 67_108_864;
 
@@ -122,7 +118,7 @@ fn downsample(
     let source_stride = row_len * scale as usize * 3;
 
     // A single sample has nothing to average: copy the colour and set the
-    // pixel opaque. A gesture in flight takes this path, so it must be cheap.
+    // pixel opaque. A figure over the canvas budget takes this path.
     if scale == 1 {
         for (src, dst) in rgb.as_chunks::<3>().0.iter().zip(pixmap.pixels_mut()) {
             if let Some(px) =
@@ -316,9 +312,8 @@ pub fn direct_eligible(panels: &[Panel]) -> bool {
 
 /// Render all panels directly into one opaque RGBA pixmap.
 ///
-/// `max_samples` is the most samples per axis this frame may take; a window
-/// frame drawn during a gesture asks for two, so it costs less than a saved
-/// figure at three.
+/// `max_samples` is the most samples per axis this frame may take, so a large
+/// figure keeps fewer samples and stays under the canvas budget.
 pub fn render_png(
     size: (u32, u32),
     grid: (usize, usize),
@@ -348,6 +343,35 @@ pub(crate) fn render_png_cached(
             Ok((rect, pixmap))
         })
         .collect();
+    composite(size, background, rendered)
+}
+
+/// Render all panels directly into one opaque RGBA pixmap, with the single-pass
+/// path: every pixel is covered once, and no sample buffer is built or reduced.
+pub(crate) fn render_png_single_pass(
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: &[Panel],
+    background: [u8; 3],
+    cache: Option<&crate::decimate::DecimationCache>,
+) -> Result<tiny_skia::Pixmap, String> {
+    let rendered: Vec<Result<(PanelRect, tiny_skia::Pixmap), String>> = panels
+        .par_iter()
+        .map(|p| {
+            let rect = panel_rect(size, grid, p).ok_or("subplot index out of range")?;
+            let pixmap = crate::skia::render_panel_single_pass(p, rect, background, cache)?;
+            Ok((rect, pixmap))
+        })
+        .collect();
+    composite(size, background, rendered)
+}
+
+/// Paint every panel's pixels into one pixmap of the figure's own size.
+fn composite(
+    size: (u32, u32),
+    background: [u8; 3],
+    rendered: Vec<Result<(PanelRect, tiny_skia::Pixmap), String>>,
+) -> Result<tiny_skia::Pixmap, String> {
     let mut out =
         tiny_skia::Pixmap::new(size.0, size.1).ok_or("failed to allocate figure pixmap")?;
     out.fill(tiny_skia::Color::from_rgba8(
@@ -379,7 +403,7 @@ mod tests {
         // Over the four-sample budget, inside the two-sample one.
         assert_eq!(oversample_scale((4096, 4096), OVERSAMPLE), 2);
         assert_eq!(oversample_scale((8192, 8192), OVERSAMPLE), 1);
-        // A preview frame asks for one sample and gets it.
+        // A caller may ask for one sample and gets it.
         assert_eq!(oversample_scale((960, 400), 1), 1);
     }
 
