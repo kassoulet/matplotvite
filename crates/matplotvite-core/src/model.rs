@@ -309,6 +309,10 @@ pub struct Series {
     pub y: OwnedArray1,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    /// Creation stamp, so `legend(handles=...)` can name this artist; 0 when
+    /// the caller does not track one.
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub color: Color,
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -446,6 +450,8 @@ pub struct Scatter {
     pub alpha: f64,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
 }
 
 /// The axes measurement used to turn quiver vector lengths into pixels.
@@ -576,9 +582,24 @@ pub enum LegendSwatch {
     Collection(RGBAColor),
 }
 
+/// One collected legend row; the key is the creation stamp of the artist that
+/// registered it, so two rows can name the same artist.
+#[derive(Clone)]
 pub struct LegendEntry {
     pub label: String,
     pub swatch: LegendSwatch,
+    pub key: u32,
+}
+
+/// One row `legend(handles=...)` asks for: the artist's creation stamp, and the
+/// label the plan expects for the case where the stamp is not known.
+#[derive(Clone, Default)]
+#[cfg_attr(feature = "python", derive(FromPyObject))]
+pub struct LegendRow {
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub label: String,
 }
 
 #[derive(Default)]
@@ -605,9 +626,9 @@ pub struct Legend {
     /// Labels supplied directly to `legend(labels)`; they replace artist labels.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub labels: Vec<String>,
-    /// Labels of the drawn artists in creation order, as Matplotlib lists them.
+    /// The drawn artists in creation order, as Matplotlib lists them.
     #[cfg_attr(feature = "python", pyo3(item))]
-    pub order: Vec<String>,
+    pub order: Vec<LegendRow>,
     /// True when the labels came from `legend(handles=...)`: list those artists
     /// only, and drop the ones it did not name.
     #[cfg_attr(feature = "python", pyo3(item))]
@@ -812,6 +833,8 @@ pub struct ArtistPatch {
     pub gid: String,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
 }
 
 /// A collection added through `add_collection`: point offsets and/or polylines.
@@ -833,6 +856,8 @@ pub struct ArtistCollection {
     pub linewidth: f64,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
 }
 
 /// One `bar`/`barh` call: axis-aligned rectangles in data coordinates.
@@ -855,6 +880,8 @@ pub struct Bar {
     pub alpha: Option<f64>,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
 }
 
 /// One closed filled area (`fill_between`/`fill`) in data coordinates.
@@ -870,6 +897,8 @@ pub struct Band {
     pub alpha: Option<f64>,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub label: String,
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub key: u32,
     /// Number of closed rings packed into `x`/`y`; zero means one polygon.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub cells: usize,

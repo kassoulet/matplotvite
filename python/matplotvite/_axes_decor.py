@@ -1,5 +1,6 @@
 """Axes mixin for text, labels, legends and grid styling."""
 from typing import TYPE_CHECKING, Any
+from warnings import warn
 
 import numpy as np
 
@@ -145,9 +146,15 @@ class _DecorAxes(_AxesMixinBase):
         # A bool is not a list of handles. Report it as Matplotlib does, before
         # the call changes anything, so a failed call keeps the earlier legend.
         handle_list = None if _handles is None else list(_handles)
+        explicit_labels = labels if labels is not None else _labels
+        if (handle_list is not None and explicit_labels is not None
+                and len(handle_list) != len(explicit_labels)):
+            # Matplotlib warns and lists the shorter count; so does the plan.
+            warn("Mismatched number of handles and labels: "
+                 f"len(handles) = {len(handle_list)} "
+                 f"len(labels) = {len(explicit_labels)}", stacklevel=2)
         self.show_legend = True
         self.legend_handles = handle_list
-        explicit_labels = labels if labels is not None else _labels
         if explicit_labels is not None:
             self.legend_labels = [str(v) for v in explicit_labels]
         if isinstance(loc, (tuple, list)):
@@ -179,7 +186,7 @@ class _DecorAxes(_AxesMixinBase):
             if len(anchor) not in (2, 4):
                 raise ValueError("bbox_to_anchor needs 2 or 4 values")
             self.legend_anchor = (anchor[0], anchor[1])
-        return _LegendHandle()
+        return _LegendHandle(self)
 
     def grid(self, visible: Any = None, which: str = "major", axis: str = "both",
              **kwargs: Any) -> None:

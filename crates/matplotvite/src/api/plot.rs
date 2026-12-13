@@ -26,6 +26,7 @@ impl Axes<'_> {
             marker: Marker::Circle,
             alpha: 1.0,
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Scatter(self.panel.scatter.len() - 1));
         self.sequence
@@ -46,6 +47,7 @@ impl Axes<'_> {
             edgecolor: None,
             alpha: None,
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Bar(self.panel.bars.len() - 1));
         self.sequence
@@ -92,6 +94,7 @@ impl Axes<'_> {
             edgecolor: None,
             alpha: None,
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Bar(self.panel.bars.len() - 1));
         self.sequence
@@ -123,6 +126,7 @@ impl Axes<'_> {
             color,
             alpha: Some(0.3),
             label: String::new(),
+            key: 0,
             cells: 0,
             cell_colors: String::new(),
             gid: String::new(),
@@ -167,6 +171,7 @@ impl Axes<'_> {
                 color,
                 alpha: Some(0.3),
                 label: String::new(),
+                key: 0,
                 cells: 0,
                 cell_colors: String::new(),
                 gid: String::new(),
@@ -216,6 +221,7 @@ impl Axes<'_> {
             edgecolor: None,
             alpha: None,
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Bar(self.panel.bars.len() - 1));
         self.sequence

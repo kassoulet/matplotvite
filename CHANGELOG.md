@@ -90,14 +90,6 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
-- A gridline handle from `ax.get_xgridlines()`/`get_ygridlines()` stops
-  reaching the axes after `ax.clear()`, as in Matplotlib, which rebuilds those
-  artists. Before, the old handle still wrote to the axes, so a colour set on
-  it carried over to the next plot instead of the default grid.
-- `bar_label()` marks the wedges of a polar `bar()` call. Before, a polar
-  container holds `Polygon` artists, which have no bar internals, so the call
-  raised `AttributeError`. A container of other artists now raises a
-  `TypeError` that names what the call needs.
 - Axes placed with `add_axes` or `set_position` keep room for their axis
   descriptions, so an x or y label no longer overlaps the tick labels.
 - Axes placed with `add_axes` keep their exact rectangle with a fixed aspect:
@@ -115,7 +107,24 @@ Before 1.0, a minor release may contain a breaking change; see
   the labels to show from `labels=` or from the handles themselves. Before, the
   handles were read and ignored, so the legend kept every artist in creation
   order. `legend(False)` raises `TypeError` as Matplotlib does, because a bool
-  is not a list of handles; a failed call keeps the legend that was there.
+  is not a list of handles; a failed call keeps the legend that was there. To
+  hide a legend, call `ax.get_legend().remove()`, as in Matplotlib.
+- `legend(handles=..., labels=...)` lists one row per pair, as Matplotlib does:
+  labels past the handles are ignored and handles past the labels get no row.
+  Before, a missing label fell back to the artist's own label. Mismatched
+  counts also warn, with Matplotlib's message.
+- A gridline handle from `ax.get_xgridlines()`/`get_ygridlines()` stops
+  reaching the axes after `ax.clear()`, as in Matplotlib, which rebuilds those
+  artists. Before, the old handle still wrote to the axes, so a colour set on
+  it carried over to the next plot instead of the default grid.
+- `bar_label()` marks the wedges of a polar `bar()` call. Before, a polar
+  container holds `Polygon` artists, which have no bar internals, so the call
+  raised `AttributeError`. A container of other artists now raises a
+  `TypeError` that names what the call needs.
+- `legend(handles=...)` gives one row per handle, so a handle named twice
+  lists that artist twice. Before, the rows were matched to the artists by
+  their label text, so the second row found no artist and the legend kept a
+  single row.
 - `bar(style=)` draws the faint groups first, so an opaque group is never
   covered. The bars keep their positions, so a translucent group drawn later
   hid the opaque one and tinted the overlap.

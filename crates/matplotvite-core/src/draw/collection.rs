@@ -51,6 +51,7 @@ where
                 entries.push(LegendEntry {
                     label: patch.label.clone(),
                     swatch: LegendSwatch::Rect(face.unwrap_or(RGBAColor(31, 119, 180, 1.0))),
+                    key: patch.key,
                 });
             }
             let map = |x: f64, y: f64| {
@@ -149,6 +150,7 @@ where
                 entries.push(LegendEntry {
                     label: coll.label.clone(),
                     swatch: LegendSwatch::Marker(icon.mix(alpha), marker),
+                    key: coll.key,
                 });
             }
             for i in 0..coll.points.len() / 2 {

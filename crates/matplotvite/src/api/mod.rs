@@ -18,8 +18,9 @@ use ndarray::{Array2, ArrayView2};
 use matplotvite_core::color::{Cmap, Color};
 use matplotvite_core::fonts::SANS_FAMILY;
 use matplotvite_core::model::{
-    Arrow, ArtistCollection, ArtistPatch, AxisSpec, Band, Bar, Grid, Legend, Marker, OwnedArray1,
-    OwnedArray2, OwnedArrayD, Panel, QuiverUnits, RenderOptions, Scatter, Series, TickStyle,
+    Arrow, ArtistCollection, ArtistPatch, AxisSpec, Band, Bar, Grid, Legend, LegendRow, Marker,
+    OwnedArray1, OwnedArray2, OwnedArrayD, Panel, QuiverUnits, RenderOptions, Scatter, Series,
+    TickStyle,
 };
 use matplotvite_core::render::render_figure;
 use matplotvite_core::stats as stats_core;

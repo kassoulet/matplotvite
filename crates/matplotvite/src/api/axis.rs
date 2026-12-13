@@ -217,7 +217,7 @@ impl Axes<'_> {
         self
     }
 
-    fn artist_labels(&self) -> Vec<String> {
+    fn artist_labels(&self) -> Vec<LegendRow> {
         let mut entries: Vec<(bool, String)> = self
             .sequence
             .iter()
@@ -259,7 +259,12 @@ impl Axes<'_> {
         // Matplotlib lists bar containers after the other artists, even when
         // the bars were added first.
         entries.sort_by_key(|(is_bar, _)| *is_bar);
-        entries.into_iter().map(|(_, label)| label).collect()
+        // The builder does not track creation stamps, so each row falls back to
+        // its label when the legend is drawn.
+        entries
+            .into_iter()
+            .map(|(_, label)| LegendRow { key: 0, label })
+            .collect()
     }
 
     /// Toggle the grid on both axes.

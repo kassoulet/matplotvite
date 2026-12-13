@@ -205,6 +205,7 @@ impl Axes<'_> {
             alpha: 1.0,
             gid: String::new(),
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Patch(self.panel.patches.len() - 1));
         self.sequence
@@ -225,6 +226,7 @@ impl Axes<'_> {
             alpha: 1.0,
             linewidth: 1.5,
             label: String::new(),
+            key: 0,
         });
         self.last = Some(LastArtist::Collection(self.panel.collections.len() - 1));
         self.sequence

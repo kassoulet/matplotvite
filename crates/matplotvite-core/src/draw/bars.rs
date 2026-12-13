@@ -19,7 +19,7 @@ where
 {
     let chart_area = chart.plotting_area();
     let base = area.get_base_pixel();
-    let mut legend_bars: Vec<(String, RGBAColor)> = Vec::new();
+    let mut legend_bars: Vec<(String, RGBAColor, u32)> = Vec::new();
     for bars in &p.bars {
         let (l, b) = (bars.left.as_array(), bars.bottom.as_array());
         let (w, h) = (bars.width.as_array(), bars.height.as_array());
@@ -54,13 +54,14 @@ where
         }
         if !bars.label.is_empty() {
             let cs = swatch.unwrap_or_else(|| RGBColor(31, 119, 180).mix(1.0));
-            legend_bars.push((bars.label.clone(), cs));
+            legend_bars.push((bars.label.clone(), cs, bars.key));
         }
     }
-    for (label, cs) in legend_bars {
+    for (label, cs, key) in legend_bars {
         entries.push(LegendEntry {
             label: label.clone(),
             swatch: LegendSwatch::Rect(cs),
+            key,
         });
     }
     Ok(())

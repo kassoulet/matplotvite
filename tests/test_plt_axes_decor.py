@@ -1631,6 +1631,22 @@ def test_legend_false_raises_like_matplotlib(tmp_path):
     assert re.search(r">\s*series-a\s*<", svg)
 
 
+def test_legend_remove_hides_the_legend(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="series-a")
+    legend = ax.legend()
+    svg = fig.savefig(format="svg").decode()
+    assert re.search(r">\s*series-a\s*<", svg)
+    legend.remove()
+    assert ax.get_legend() is None
+    svg = fig.savefig(format="svg").decode()
+    assert not re.search(r">\s*series-a\s*<", svg)
+    # Matplotlib shows the legend again when `legend()` is called again.
+    ax.legend()
+    assert ax.get_legend() is not None
+    assert re.search(r">\s*series-a\s*<", fig.savefig(format="svg").decode())
+
+
 def test_polar_grid_setters_accept_matplotlib_arguments(tmp_path):
     plt.rcdefaults()
     fig, ax = plt.subplots(subplot_kw={"projection": "polar"})

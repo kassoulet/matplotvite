@@ -388,7 +388,7 @@ where
     {
         let chart_area = chart.plotting_area();
         let base = area.get_base_pixel();
-        let mut legend_bands: Vec<(String, RGBAColor)> = Vec::new();
+        let mut legend_bands: Vec<(String, RGBAColor, u32)> = Vec::new();
         for band in &p.bands {
             if !band.gid.is_empty() {
                 draw_gid_marker(area, &band.gid, true)?;
@@ -446,6 +446,7 @@ where
                             band.label.clone(),
                             RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), 1.0)
                                 .mix(alpha),
+                            band.key,
                         ));
                     }
                     break 'band;
@@ -455,17 +456,18 @@ where
                 let col = band.color.rgba().mix(alpha);
                 area.draw(&Polygon::new(pts, col.filled()))?;
                 if !band.label.is_empty() {
-                    legend_bands.push((band.label.clone(), col));
+                    legend_bands.push((band.label.clone(), col, band.key));
                 }
             }
             if !band.gid.is_empty() {
                 draw_gid_marker(area, &band.gid, false)?;
             }
         }
-        for (label, col) in legend_bands {
+        for (label, col, key) in legend_bands {
             entries.push(LegendEntry {
                 label: label.clone(),
                 swatch: LegendSwatch::Collection(col),
+                key,
             });
         }
     }

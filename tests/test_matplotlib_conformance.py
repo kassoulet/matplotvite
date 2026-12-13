@@ -12,7 +12,9 @@ call. Each one guards a difference that was found and fixed; when Matplotlib is
 installed, the same calls are also compared live.
 """
 import datetime as dt
+import io
 import os
+import re
 import sys
 
 import matplotvite as plt
@@ -405,6 +407,144 @@ def test_live_matplotlib_agrees_on_the_pinned_values():
     from matplotlib import dates as mdates
     for moment in (dt.datetime(1970, 1, 1), dt.datetime(2021, 1, 1, 6, 30)):
         assert plt.dates.date2num(moment) == pytest.approx(mdates.date2num(moment))
+
+
+# -- legend behaviour ----------------------------------------------------------
+
+LEGEND_WORDS = {"alpha", "beta", "slab", "bins"}
+
+
+def _legend_svg_text(fig):
+    """The legend words drawn in `fig`'s SVG, in drawing order."""
+    if type(fig).__module__.startswith("matplotlib"):
+        buf = io.BytesIO()
+        fig.savefig(buf, format="svg")
+        body = buf.getvalue()
+    else:
+        body = fig.savefig(format="svg")
+    if isinstance(body, str):
+        body = body.encode()
+    found = (word.decode().strip() for word in
+             re.findall(rb"<text[^>]*>(?:<tspan[^>]*>)?([^<]*)", body))
+    return [word for word in found if word in LEGEND_WORDS]
+
+
+def _both_legends(scene):
+    """`scene(plt, ax)` on both libraries, as `(texts, legend shown)`."""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    # Matplotlib draws text as paths by default, which hides it from the SVG.
+    matplotlib.rcParams["svg.fonttype"] = "none"
+    import matplotlib.pyplot as mpl
+    fig, ax = mpl.subplots()
+    scene(mpl, ax)
+    theirs = (_legend_svg_text(fig), ax.get_legend() is not None)
+    mpl.close(fig)
+    fig, ax = plt.subplots()
+    scene(plt, ax)
+    ours = (_legend_svg_text(fig), ax.get_legend() is not None)
+    plt.close(fig)
+    return ours, theirs
+
+
+def _repeated_label(scene_plt, ax):
+    ax.plot([0, 1], [0, 1], label="alpha")
+    ax.plot([0, 1], [1, 0], label="alpha")
+    ax.legend()
+
+
+def test_legend_lists_a_repeated_label_like_matplotlib():
+    ours, theirs = _both_legends(_repeated_label)
+    # Matplotlib lists both artists, not one row per distinct label.
+    assert ours == theirs == (["alpha", "alpha"], True)
+
+
+def _same_handle_twice(scene_plt, ax):
+    line = ax.plot([0, 1], [0, 1], label="alpha")[0]
+    ax.plot([0, 1], [1, 0], label="beta")
+    ax.legend(handles=[line, line])
+
+
+def _handles_in_given_order(scene_plt, ax):
+    first = ax.plot([0, 1], [0, 1], label="alpha")[0]
+    second = ax.plot([0, 1], [1, 0], label="beta")[0]
+    ax.legend(handles=[second, first, second])
+
+
+@pytest.mark.parametrize(("scene", "words"), [
+    (_same_handle_twice, ["alpha", "alpha"]),
+    (_handles_in_given_order, ["beta", "alpha", "beta"]),
+])
+def test_legend_lists_one_row_per_handle_like_matplotlib(scene, words):
+    # A handle named twice gets two rows: Matplotlib lists the handles, not the
+    # distinct labels behind them.
+    ours, theirs = _both_legends(scene)
+    assert ours == theirs == (words, True)
+
+
+def _more_handles(scene_plt, ax):
+    lines = [ax.plot([0, 1], [0, 1], label="alpha")[0],
+             ax.plot([0, 1], [1, 0], label="beta")[0]]
+    ax.legend(handles=lines, labels=["alpha"])
+
+
+def _more_labels(scene_plt, ax):
+    lines = [ax.plot([0, 1], [0, 1], label="alpha")[0]]
+    ax.legend(handles=lines, labels=["alpha", "beta"])
+
+
+@pytest.mark.parametrize("scene", [_more_handles, _more_labels])
+def test_legend_lists_one_row_per_pair_like_matplotlib(scene):
+    ours, theirs = _both_legends(scene)
+    assert ours == theirs == (["alpha"], True)
+
+
+def test_mismatched_handles_and_labels_warn_like_matplotlib():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as mpl
+    fig, ax = mpl.subplots()
+    with pytest.warns(UserWarning, match="Mismatched number of handles and labels") as theirs:
+        _more_handles(mpl, ax)
+    mpl.close(fig)
+    fig, ax = plt.subplots()
+    with pytest.warns(UserWarning, match="Mismatched number of handles and labels") as ours:
+        _more_handles(plt, ax)
+    plt.close(fig)
+    assert str(ours[0].message) == str(theirs[0].message)
+
+
+def _empty_handles_positional(scene_plt, ax):
+    ax.plot([0, 1], [0, 1], label="alpha")
+    ax.legend([])
+
+
+def _empty_handles_keyword(scene_plt, ax):
+    ax.plot([0, 1], [0, 1], label="alpha")
+    ax.legend(handles=[])
+
+
+@pytest.mark.parametrize("scene", [_empty_handles_positional, _empty_handles_keyword])
+def test_legend_with_empty_handles_lists_nothing_like_matplotlib(scene):
+    ours, theirs = _both_legends(scene)
+    # Matplotlib still makes a (nearly empty) legend for the plot background.
+    assert ours == theirs == ([], True)
+
+
+def _bar_label(scene_plt, ax):
+    ax.bar([0, 1], [1, 2], label="slab")
+    ax.legend()
+
+
+def _hist_label(scene_plt, ax):
+    ax.hist([1, 2, 2, 3], label="bins")
+    ax.legend()
+
+
+@pytest.mark.parametrize(("scene", "word"), [(_bar_label, "slab"), (_hist_label, "bins")])
+def test_legend_container_shows_its_own_label_like_matplotlib(scene, word):
+    ours, theirs = _both_legends(scene)
+    assert ours == theirs == ([word], True)
 
 
 def test_polar_bar_label_lands_at_the_bar_end_like_matplotlib():

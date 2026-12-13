@@ -182,9 +182,10 @@ preserving the vector output for the rest of the figure.
 
 Python assigns each drawable artist a monotonically increasing creation sequence
 number when it is added, and marks bar containers separately. `Axes._panel()`
-sorts the labelled artists from those stamps and writes only the resulting labels
-to `legend.order`; the sequence bookkeeping is removed before the panel reaches
-Rust. Ordinary bar containers sort after other artists, while histogram bars are
+sorts the labelled artists from those stamps and writes one `legend.order` row
+per artist, holding the stamp and the label; the renderer stamps the same number
+on each legend row it collects, so a handle can name the artist that made it.
+Ordinary bar containers sort after other artists, while histogram bars are
 marked as non-containers so they stay in creation order. The renderer therefore
 sees a small, typed ordering contract instead of a parallel Python label list.
 

@@ -602,7 +602,8 @@ def _patch_entry(artist: Any) -> Any:
                     linewidth=_number(_call(artist, "get_linewidth"), 1.0),
                     alpha=_number(_call(artist, "get_alpha"), 1.0),
                     gid=str(_call(artist, "get_gid") or ""),
-                    label=str(_call(artist, "get_label") or ""))
+                    label=str(_call(artist, "get_label") or ""),
+                    key=int(getattr(artist, "_seq", 0) or 0))
     vals = [_call(artist, name) for name in
             ("get_x", "get_y", "get_width", "get_height")]
     if all(v is not None for v in vals):
@@ -632,7 +633,8 @@ def _patch_entry(artist: Any) -> Any:
                 linewidth=_number(_call(artist, "get_linewidth"), 1.0),
                 alpha=_number(_call(artist, "get_alpha"), 1.0),
                 gid=str(_call(artist, "get_gid") or ""),
-                label=str(_call(artist, "get_label") or ""))
+                label=str(_call(artist, "get_label") or ""),
+                key=int(getattr(artist, "_seq", 0) or 0))
 
 
 def _collection_entry(artist: Any) -> Any:
@@ -675,7 +677,8 @@ def _collection_entry(artist: Any) -> Any:
                 marker="o" if marker is None else str(marker),
                 alpha=1.0 if alpha is None else alpha,
                 linewidth=_number(_call(artist, "get_linewidth"), 1.5),
-                label=str(_call(artist, "get_label") or ""))
+                label=str(_call(artist, "get_label") or ""),
+                key=int(getattr(artist, "_seq", 0) or 0))
 
 
 class Collection:

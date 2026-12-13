@@ -89,6 +89,7 @@ where
                 entries.push(LegendEntry {
                     label: s.label.clone(),
                     swatch: LegendSwatch::Marker(col, s.marker),
+                    key: s.key,
                 });
             }
         } else if s.linestyle.is_dashed() {
@@ -125,6 +126,7 @@ where
             if !s.label.is_empty() {
                 entries.push(LegendEntry {
                     label: s.label.clone(),
+                    key: s.key,
                     swatch: if s.marker.is_none() {
                         LegendSwatch::Line(col, width, Some((dash, gap)))
                     } else {
@@ -170,6 +172,7 @@ where
             if !s.label.is_empty() {
                 entries.push(LegendEntry {
                     label: s.label.clone(),
+                    key: s.key,
                     swatch: if s.marker.is_none() {
                         LegendSwatch::Line(col, width, None)
                     } else {
@@ -292,7 +295,7 @@ where
     {
         let chart_area = chart.plotting_area();
         let base = area.get_base_pixel();
-        let mut legend_scatter: Vec<(String, RGBAColor, Marker)> = Vec::new();
+        let mut legend_scatter: Vec<(String, RGBAColor, Marker, u32)> = Vec::new();
         // Any raster scatter benefits from the layer: tiny_skia keeps the
         // fractional radius and anti-aliases the marker edge, which the
         // integer plotters circles cannot do.
@@ -346,7 +349,7 @@ where
                 } else {
                     sc.colors[0].rgba()
                 };
-                legend_scatter.push((sc.label.clone(), icon.mix(alpha), sc.marker));
+                legend_scatter.push((sc.label.clone(), icon.mix(alpha), sc.marker, sc.key));
             }
         }
         if let Some(layer) = marker_layer {
@@ -364,10 +367,11 @@ where
             ));
         }
         // Registered once the plotting-area borrow is released.
-        for (label, col, marker) in legend_scatter {
+        for (label, col, marker, key) in legend_scatter {
             entries.push(LegendEntry {
                 label: label.clone(),
                 swatch: LegendSwatch::Marker(col, marker),
+                key,
             });
         }
     }

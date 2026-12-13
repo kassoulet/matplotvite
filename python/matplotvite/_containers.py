@@ -83,9 +83,22 @@ class _PieResult:
 class _LegendHandle:
     """Return value of `legend`, with the mutable frame patch."""
 
-    def __init__(self) -> None:
+    def __init__(self, axes: Any = None) -> None:
+        self._axes = axes
         self.legendPatch = Rectangle((0, 0), 1, 1)
         self._zorder = 5
+
+    def remove(self) -> None:
+        """Hide the legend, as Matplotlib's `Legend.remove`.
+
+        A later `legend()` call shows it again, built from the artists it finds
+        then. `Figure.legend()` hands out a handle without axes, which has
+        nothing to hide.
+        """
+        if self._axes is not None:
+            self._axes.show_legend = False
+            self._axes.legend_labels = None
+            self._axes.legend_handles = None
 
     def get_zorder(self) -> Any: return self._zorder
     def set_zorder(self, zorder: Any) -> Any: self._zorder = int(zorder)

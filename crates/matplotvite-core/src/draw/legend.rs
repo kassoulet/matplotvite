@@ -729,27 +729,38 @@ where
         LegendSwatch::Collection(_) => 2,
     };
     if p.legend.explicit {
-        // `legend(handles=...)` lists exactly the artists it was given: each
-        // requested label takes the next entry that still carries it, so two
-        // series with the same label are listed once each.
-        let mut rank = vec![None; entries.len()];
-        for (wanted_rank, wanted) in p.legend.order.iter().enumerate() {
-            let slot =
-                (0..entries.len()).find(|&i| rank[i].is_none() && entries[i].label == *wanted);
-            if let Some(slot) = slot {
-                rank[slot] = Some(wanted_rank);
+        // `legend(handles=...)` lists exactly the rows it was given, in its own
+        // order. A row names its artist by creation stamp, so the same handle
+        // twice fills two rows; a stamp the model does not carry falls back to
+        // the first free entry that has the row's label.
+        let mut taken = vec![false; entries.len()];
+        let mut rows: Vec<LegendEntry> = Vec::with_capacity(p.legend.order.len());
+        for wanted in &p.legend.order {
+            let mut slot = None;
+            if wanted.key != 0 {
+                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].key == wanted.key);
+                // The stamp is taken: the same handle again, so repeat its row.
+                if slot.is_none() {
+                    slot = (0..entries.len()).find(|&i| entries[i].key == wanted.key);
+                }
             }
+            if slot.is_none() {
+                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].label == wanted.label);
+            }
+            let Some(slot) = slot else {
+                continue;
+            };
+            taken[slot] = true;
+            rows.push(entries[slot].clone());
         }
-        let mut chosen: Vec<(usize, LegendEntry)> = std::mem::take(entries)
-            .into_iter()
-            .zip(rank)
-            .filter_map(|(entry, rank)| rank.map(|rank| (rank, entry)))
-            .collect();
-        chosen.sort_by_key(|(rank, entry)| (*rank, kind(entry)));
-        *entries = chosen.into_iter().map(|(_, entry)| entry).collect();
+        *entries = rows;
     } else {
         entries.sort_by_key(|entry| {
-            let seen = p.legend.order.iter().position(|l| *l == entry.label);
+            let seen = p
+                .legend
+                .order
+                .iter()
+                .position(|row| row.label == entry.label);
             (seen.unwrap_or(usize::MAX), kind(entry))
         });
     }

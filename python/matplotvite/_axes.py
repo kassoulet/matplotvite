@@ -819,7 +819,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def get_yticklines(self, minor: Any = False) -> Any: return []
     def get_legend(self) -> Any:
         """The legend handle when a legend is shown, otherwise None."""
-        return _LegendHandle() if self.show_legend else None
+        return _LegendHandle(self) if self.show_legend else None
     def get_legend_handles_labels(self, legend_handler_map: Any = None) -> Any:
         handles, labels = [], []
         for entry in self.lines:
@@ -1613,19 +1613,29 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         return getattr(handle, "_seq", None)
 
     def _legend_plan(self) -> Any:
-        """The legend labels in order, and the labels that replace them.
+        """The legend rows in order, and the labels that replace them.
 
         `legend(handles=...)` lists only the artists it is given, in the order
         it gives them; without handles the legend lists every labelled artist
-        in creation order.
+        in creation order. A row carries the artist's creation stamp, so a
+        handle given twice gives two rows of that one artist.
         """
         entries = self._legend_entries()
         labels = [] if self.legend_labels is None else list(self.legend_labels)
         if self.legend_handles is None:
-            return [entry[2] for entry in entries], labels
-        by_seq = {seq: label for seq, _, label in entries}
-        wanted = [self._legend_handle_seq(handle) for handle in self.legend_handles]
-        return [by_seq[seq] for seq in wanted if seq in by_seq], labels
+            order = [dict(key=int(seq or 0), label=label) for seq, _, label in entries]
+        else:
+            by_seq = {seq: label for seq, _, label in entries}
+            order = []
+            for handle in self.legend_handles:
+                seq = self._legend_handle_seq(handle)
+                if seq in by_seq:
+                    order.append(dict(key=int(seq or 0), label=by_seq[seq]))
+        # Matplotlib lists one row per pair it has: labels past the handles are
+        # ignored, and handles past the labels get no row.
+        if labels:
+            order = order[:len(labels)]
+        return order, labels[:len(order)]
 
 
 
@@ -1960,7 +1970,10 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         legend_order, legend_labels = self._legend_plan()
         xticks, xticklabels, yticks, yticklabels = self._panel_ticks(
             x0, x1, y0, y1)
-        for payload in [*series, *bars, *bands]:
+        for payload in [*series, *bars, *bands, *scatter]:
+            # The legend names its artists by this stamp, so a handle can point
+            # at the artist that made it.
+            payload["key"] = int(payload.get("_seq") or 0)
             payload.pop("_seq", None)
             payload.pop("_container", None)
         x_axis = dict(lim=(x0, x1), log=self.xscale == "log",
@@ -2014,7 +2027,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                                yside=self._yside),
                     scatter=[dict(x=e["x"], y=e["y"], sizes=e["sizes"], values=e["values"],
                                   cmap=e["cmap"], clim=e["clim"], colors=e["colors"],
-                                  marker=e["marker"], alpha=e["alpha"], label=e["label"])
+                                  marker=e["marker"], alpha=e["alpha"], label=e["label"],
+                                  key=e["key"])
                              for e in scatter],
                     arrows=arrows,
                     colorbar=self._colorbar_tuple(),
