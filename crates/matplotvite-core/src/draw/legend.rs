@@ -732,10 +732,7 @@ fn legend_rows(entries: &mut Vec<LegendEntry>, legend: &Legend) {
         *entries = rows;
     } else {
         entries.sort_by_key(|entry| {
-            let seen = legend
-                .order
-                .iter()
-                .position(|row| row.label == entry.label);
+            let seen = legend.order.iter().position(|row| row.label == entry.label);
             (seen.unwrap_or(usize::MAX), kind(entry))
         });
     }

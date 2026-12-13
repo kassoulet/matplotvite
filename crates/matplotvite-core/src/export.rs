@@ -605,7 +605,12 @@ pub fn render_svg(
     let decoration_svg = if decorations.is_empty() {
         None
     } else {
-        Some(decoration_fragment(size, &decorations, &legend_entries, dpi)?)
+        Some(decoration_fragment(
+            size,
+            &decorations,
+            &legend_entries,
+            dpi,
+        )?)
     };
     let figure_images_svg = figure_images_fragment(size, figure_images)?;
 
