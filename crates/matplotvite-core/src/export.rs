@@ -7,21 +7,27 @@ use plotters::style::text_anchor::{HPos, Pos, VPos};
 use plotters::style::IntoFont;
 use rayon::prelude::*;
 
-use crate::draw::{draw_label, draw_panel, text_px};
+use crate::draw::{draw_figure_legend, draw_label, draw_panel, text_px};
 use crate::fonts::{fontdb, pdf_options};
 use crate::image::{base64, image_png_parts};
-use crate::model::{FigureImage, Panel, PngCompression, Suptitle, TextItem};
+use crate::model::{FigureImage, Legend, LegendEntry, Panel, PngCompression, Suptitle, TextItem};
 
-/// Figure-level marks (title, text and border) drawn after every panel.
+/// Figure-level marks (title, text, legend and border) drawn after every panel.
 pub struct FigureDecorations<'a> {
     pub suptitle: Option<Suptitle<'a>>,
     pub texts: &'a [TextItem],
     pub edgecolor: Option<RGBAColor>,
+    /// Figure-level legend options; its rows come from the panels, so they are
+    /// passed to `decoration_fragment` separately.
+    pub legend: Option<&'a Legend>,
 }
 
 impl FigureDecorations<'_> {
     pub fn is_empty(&self) -> bool {
-        self.suptitle.is_none() && self.edgecolor.is_none() && self.texts.is_empty()
+        self.suptitle.is_none()
+            && self.edgecolor.is_none()
+            && self.texts.is_empty()
+            && self.legend.is_none()
     }
 }
 
@@ -235,7 +241,13 @@ fn svg_body(svg: &str) -> &str {
     &svg[start + 1..end]
 }
 
-type PanelFragment = (String, Vec<String>);
+/// One panel's drawn SVG body, its overlay elements, and the legend rows the
+/// drawing pass collected for a figure-level legend.
+struct PanelFragment {
+    body: String,
+    overlays: Vec<String>,
+    legend: Vec<LegendEntry>,
+}
 
 /// A full SVG fragment can be megabytes for a dense scatter, so entry count
 /// alone is not a useful bound. Evict oldest insertions once either the entry
@@ -287,7 +299,13 @@ impl PanelCache {
 }
 
 fn fragment_bytes(fragment: &PanelFragment) -> usize {
-    fragment.0.len() + fragment.1.iter().map(String::len).sum::<usize>()
+    fragment.body.len()
+        + fragment.overlays.iter().map(String::len).sum::<usize>()
+        + fragment
+            .legend
+            .iter()
+            .map(|entry| entry.label.len() + std::mem::size_of::<LegendEntry>())
+            .sum::<usize>()
 }
 
 static PANEL_CACHE: OnceLock<Mutex<PanelCache>> = OnceLock::new();
@@ -301,10 +319,11 @@ fn panel_fragment(
     p: &Panel,
     top_pad: i32,
     raster_scatter: bool,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<PanelFragment, String> {
     let (w, h) = size;
     let mut svg = String::new();
     let mut overlays = Vec::new();
+    let collected;
     {
         let root = SVGBackend::with_string(&mut svg, size).into_drawing_area();
         let content = root.margin(top_pad, 0, 0, 0);
@@ -314,7 +333,7 @@ fn panel_fragment(
         } else {
             (p.twin_gap * w as f64).round() as i32
         };
-        match p.bounds {
+        collected = match p.bounds {
             Some((x, y, pw, ph)) => {
                 let left = (x * w as f64).round() as i32;
                 let top = ((1.0 - y - ph) * h as f64).round() as i32;
@@ -331,7 +350,7 @@ fn panel_fragment(
                     p.dpi,
                     1.0 / 1.24,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
             }
             None => draw_panel(
                 cells.get(p.pos).ok_or("subplot index out of range")?,
@@ -344,10 +363,14 @@ fn panel_fragment(
                 1.0 / 1.24,
             )
             .map_err(|e| e.to_string())?,
-        }
+        };
         root.present().map_err(|e| e.to_string())?;
     }
-    Ok((apply_gid_groups(svg_body(&svg)), overlays))
+    Ok(PanelFragment {
+        body: apply_gid_groups(svg_body(&svg)),
+        overlays,
+        legend: collected,
+    })
 }
 
 /// Turn the boundary text elements drawn by `draw_gid_marker` into SVG
@@ -457,10 +480,12 @@ fn cached_panel_fragment(
     Ok(fragment)
 }
 
-/// Figure-level decorations (title, text and border), drawn after all panels.
+/// Figure-level decorations (title, text, legend and border), drawn after all
+/// panels. `legend_entries` holds the rows those panels collected.
 fn decoration_fragment(
     size: (u32, u32),
     decorations: &FigureDecorations<'_>,
+    legend_entries: &[LegendEntry],
     dpi: f64,
 ) -> Result<String, String> {
     let (w, h) = size;
@@ -497,6 +522,19 @@ fn decoration_fragment(
                 *rotation,
                 1.0 / 1.24,
                 family,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        if let Some(legend) = decorations.legend {
+            // The figure legend collects every panel's rows, so it is placed in
+            // figure space: `loc` and `bbox_to_anchor` are figure fractions.
+            draw_figure_legend(
+                &root,
+                (0, 0, w as i32, h as i32),
+                legend_entries,
+                legend,
+                RGBAColor(0, 0, 0, 1.0),
+                dpi,
             )
             .map_err(|e| e.to_string())?;
         }
@@ -558,10 +596,16 @@ pub fn render_svg(
         .par_iter()
         .map(|p| cached_panel_fragment(size, grid, p, top_pad, output.raster))
         .collect::<Result<_, String>>()?;
+    // A figure-level legend lists the rows every panel collected while it drew,
+    // in panel order, so its swatches match the panel legends exactly.
+    let legend_entries: Vec<LegendEntry> = fragments
+        .iter()
+        .flat_map(|fragment| fragment.legend.iter().cloned())
+        .collect();
     let decoration_svg = if decorations.is_empty() {
         None
     } else {
-        Some(decoration_fragment(size, &decorations, dpi)?)
+        Some(decoration_fragment(size, &decorations, &legend_entries, dpi)?)
     };
     let figure_images_svg = figure_images_fragment(size, figure_images)?;
 
@@ -580,7 +624,7 @@ pub fn render_svg(
     let insert_at = body
         .rfind("</svg>")
         .ok_or("rendered SVG has no closing tag")?;
-    let overlay_count = fragments.iter().map(|f| f.1.len()).sum::<usize>();
+    let overlay_count = fragments.iter().map(|f| f.overlays.len()).sum::<usize>();
     let extra = fragments.iter().map(|f| fragment_bytes(f)).sum::<usize>()
         + decoration_svg.as_ref().map_or(0, String::len)
         + figure_images_svg.len()
@@ -594,11 +638,11 @@ pub fn render_svg(
     }
     svg.push_str(&figure_images_svg);
     for fragment in &fragments {
-        svg.push_str(&fragment.0);
+        svg.push_str(&fragment.body);
         svg.push('\n');
     }
     for fragment in &fragments {
-        for overlay in &fragment.1 {
+        for overlay in &fragment.overlays {
             svg.push_str(overlay);
             svg.push('\n');
         }

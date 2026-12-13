@@ -990,6 +990,65 @@ def test_stem_and_specgram_return_matplotlib_containers(tmp_path):
     assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
+def test_fill_between_returns_a_collection(tmp_path):
+    """`fill_between` returns a collection, as Matplotlib does."""
+    fig, ax = plt.subplots()
+    fill = ax.fill_between([0, 1, 2, 3, 4], 0.0, 1.0,
+                           where=[True, True, False, True, True],
+                           label="band", alpha=0.5)
+    assert fill is not None
+    # One path per run, so `where` shows in the handle too.
+    assert len(fill.get_paths()) == 2
+    assert fill.get_label() == "band"
+    assert fill.get_alpha() == pytest.approx(0.5)
+    assert np.allclose(fill.get_facecolor()[0], (0.1215686, 0.4666667, 0.7058824, 1.0))
+    fill.set_alpha(0.8)
+    fill.set_facecolor("red")
+    assert fill.get_alpha() == pytest.approx(0.8)
+    assert np.allclose(fill.get_facecolor()[0], (1.0, 0.0, 0.0, 1.0))
+    svg = fig.savefig(format="svg").decode().upper()
+    assert "#FF0000" in svg
+    # No runs still gives a collection, with no paths.
+    empty = ax.fill_between([0, 1], 0.0, 1.0, where=[False, False])
+    assert empty.get_paths() == []
+
+
+def test_scatter_handle_reports_and_sets_its_colour(tmp_path):
+    """A scatter handle reports RGBA colours and accepts `set_color`."""
+    fig, ax = plt.subplots()
+    dots = ax.scatter([0, 1], [1, 0], c="red")
+    assert np.allclose(dots.get_facecolor(), [[1.0, 0.0, 0.0, 1.0]])
+    dots.set_color("blue")
+    assert np.allclose(dots.get_facecolor(), [[0.0, 0.0, 1.0, 1.0]])
+    svg = fig.savefig(format="svg").decode().upper()
+    assert "#0000FF" in svg
+    assert "#FF0000" not in svg
+    # A stem's marker line is a scatter handle, so it takes `set_color` too.
+    fig2, ax2 = plt.subplots()
+    markerline = ax2.stem([0.5, 1.0]).markerline
+    assert markerline.set_color("green") is markerline
+    r, g, b, a = markerline.get_facecolor()[0]
+    assert (r, b, a) == (0.0, 0.0, 1.0) and g > 0.4
+
+
+def test_polar_bar_handles_report_their_box():
+    """A polar bar reports the theta/r box Matplotlib's rectangle reports."""
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    bar = ax.bar([0.5], [1.0], width=0.4, bottom=0.5)[0]
+    assert bar.get_x() == pytest.approx(0.3)
+    assert bar.get_y() == pytest.approx(0.5)
+    assert bar.get_width() == pytest.approx(0.4)
+    assert bar.get_height() == pytest.approx(1.0)
+    negative = ax.bar([0.5], [-1.0])[0]
+    assert negative.get_y() == pytest.approx(0.0)
+    assert negative.get_height() == pytest.approx(-1.0)
+    edge = ax.bar([0.5], [1.0], width=0.4, align="edge")[0]
+    assert edge.get_x() == pytest.approx(0.5)
+    # The wedge still draws as its curved polygon, not as a rectangle.
+    svg = fig.savefig(format="svg").decode()
+    assert "<polygon" in svg
+
+
 def test_polar_bars_and_theta_limits_clip_to_the_wedge():
     fig, ax = plt.subplots(figsize=(4, 4), subplot_kw={"projection": "polar"})
     ax.set_thetalim(0.0, np.pi / 2)

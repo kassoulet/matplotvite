@@ -22,7 +22,16 @@ from ._axes_decor import _DecorAxes
 from ._axes_field import _FieldAxes
 from ._axes_plot import _AXES_ARTIST_PROPS, _PlotAxes
 from ._axes_stats import _StatsAxes
-from ._containers import _font_family, _font_size, _GridLine, _LegendHandle
+from ._containers import (
+    _BarContainer,
+    _BarHandle,
+    _FillHandle,
+    _font_family,
+    _font_size,
+    _GridLine,
+    _LegendHandle,
+    _ScatterHandle,
+)
 from ._core import (
     tick_target as _tick_target_core,
 )
@@ -821,12 +830,41 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         """The legend handle when a legend is shown, otherwise None."""
         return _LegendHandle(self) if self.show_legend else None
     def get_legend_handles_labels(self, legend_handler_map: Any = None) -> Any:
+        """The handles and labels a legend lists, in Matplotlib's order.
+
+        Lines, fills, scatter collections, patches and collections added to the
+        axes come in creation order, then the bar containers, as Matplotlib
+        lists them. An artist with no label, or with a label starting with an
+        underscore, is left out.
+        """
+        artists = self._legend_artist_handles()
         handles, labels = [], []
-        for entry in self.lines:
-            if entry.get("label"):
-                handles.append(Line2D(entry))
-                labels.append(entry["label"])
+        for seq, _container, label in self._legend_entries():
+            handle = artists.get(seq)
+            if handle is None or label.startswith("_"):
+                continue
+            handles.append(handle)
+            labels.append(label)
         return handles, labels
+
+    def _legend_artist_handles(self) -> Any:
+        """One handle per labelled artist, keyed by its creation stamp."""
+        handles: dict[Any, Any] = {}
+        for entry in self.lines:
+            handles[entry.get("_seq")] = Line2D(entry)
+        for entry in self.scatter_pts:
+            handles[entry.get("_seq")] = _ScatterHandle(entry, self)
+        for entry in self.bands:
+            handles[entry.get("_seq")] = _FillHandle(entry, self)
+        for entry in self.bars:
+            count = int(np.asarray(entry.get("height", [])).size)
+            handles[entry.get("_seq")] = _BarContainer(
+                [_BarHandle(entry, index) for index in range(count)],
+                str(entry.get("label", "")))
+        for artist in self.artists:
+            if isinstance(artist, (Patch, Collection)):
+                handles[getattr(artist, "_seq", None)] = artist
+        return handles
 
 
 

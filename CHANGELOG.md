@@ -11,6 +11,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Added
 
+- `Figure.legend()` draws a real figure-level legend. It lists every labelled
+  artist of every axes in axes order, or the handles it is given, and places
+  the box by `loc` or `bbox_to_anchor` in figure fractions. Each row's swatch
+  comes from the artist that registered it, so a line, bar or scatter row
+  looks the same as in an axes legend. `remove()` hides the legend, `labels=`
+  renames its rows, and a figure with no labelled artists warns as Matplotlib
+  does. The Matplotlib gallery snippets that call `fig.legend(...)` now draw
+  their legend.
 - `jointplot` and `JointGrid` draw a main axes with a top and a right
   marginal axes that share its limits, with the `scatter` and `hist` kinds and
   marginal histogram bars or KDE curves (`marginal_kind="kde"`, built from the
@@ -90,6 +98,21 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `fill_between` and `fill_betweenx` return a handle where Matplotlib returns
+  a `PolyCollection`: `get_paths` gives one outline per run, and `get_label`,
+  `get_facecolor`, `get_alpha`, `set_facecolor`, `set_color` and `set_alpha`
+  read and change the drawn bands. Before, both returned `None`.
+- A scatter handle reports its marker colours through `get_facecolor` (RGBA
+  rows, as `PathCollection` does) and takes `set_color`, so
+  `stem(...).markerline.set_color(...)` works.
+- A polar bar reports its `Rectangle` box: `get_x` and `get_width` give the
+  angle, `get_y` and `get_height` the radius, with the sign Matplotlib keeps.
+  The wedge still draws as its curved polygon.
+- `Axes.get_legend_handles_labels()` lists every labelled artist, not only
+  lines: fills, scatter collections, patches, collections added to the axes
+  and, last, the bar containers, in creation order as Matplotlib lists them.
+  Empty labels and labels starting with an underscore are left out, so the
+  returned pair is a valid `legend(handles=, labels=)` input.
 - Axes placed with `add_axes` or `set_position` keep room for their axis
   descriptions, so an x or y label no longer overlaps the tick labels.
 - Axes placed with `add_axes` keep their exact rectangle with a fixed aspect:

@@ -41,6 +41,26 @@ from ._ticker import (
 )
 
 
+class _PolarBar(Polygon):
+    """A polar bar wedge that reports its `Rectangle` box in theta and r.
+
+    Matplotlib's polar bars are `Rectangle`s, so `get_x`, `get_y`, `get_width`
+    and `get_height` give the angle and radius the bar spans. The wedge still
+    draws as its curved polygon, so `_patch_entry` reads its `get_xy` outline.
+    """
+
+    _polar_wedge = True
+
+    def __init__(self, points: Any, box: Any, **kwargs: Any) -> None:
+        super().__init__(points, closed=True, **kwargs)
+        self._bar_box = tuple(float(value) for value in box)
+
+    def get_x(self) -> Any: return self._bar_box[0]
+    def get_y(self) -> Any: return self._bar_box[1]
+    def get_width(self) -> Any: return self._bar_box[2]
+    def get_height(self) -> Any: return self._bar_box[3]
+
+
 class _Tick:
     """Minimal tick container for projection subclasses."""
 
@@ -370,9 +390,10 @@ class PolarAxes(Axes):
                                           np.concatenate((oy, [0.0]))))
             face = colors[i % len(colors)] if colors else "#1f77b4"
             edge = edges[i % len(edges)] if edges else None
-            patch = Polygon(points, closed=True, facecolor=face, edgecolor=edge,
-                            linewidth=0.0 if line_widths is None else float(line_widths[i]),
-                            alpha=alpha, label=label if not wedges else "")
+            patch = _PolarBar(points, (starts[i], bases[i], widths[i], heights[i]),
+                              facecolor=face, edgecolor=edge,
+                              linewidth=0.0 if line_widths is None else float(line_widths[i]),
+                              alpha=alpha, label=label if not wedges else "")
             # `bar_label` needs the wedge's box in theta/r, which the projected
             # points no longer carry. The box stays unclipped, as Matplotlib's
             # rectangle does, so the label sits at the bar's own centre angle.

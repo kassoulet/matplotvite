@@ -63,6 +63,22 @@ where
     Ok(())
 }
 
+/// Draw the figure-level legend: one box over the whole canvas, built from the
+/// rows every panel collected while it drew.
+pub(crate) fn draw_figure_legend<DB: DrawingBackend>(
+    area: &DrawingArea<DB, plotters::coord::Shift>,
+    rect: (i32, i32, i32, i32),
+    entries: &[LegendEntry],
+    legend: &crate::model::Legend,
+    text: RGBAColor,
+    dpi: f64,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    DB::ErrorType: 'static,
+{
+    legend::draw_figure_legend(area, rect, entries, legend, text, dpi)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_panel<DB: DrawingBackend>(
     area: &DrawingArea<DB, plotters::coord::Shift>,
@@ -73,7 +89,7 @@ pub fn draw_panel<DB: DrawingBackend>(
     draw_images: bool,
     dpi: f64,
     line_scale: f64,
-) -> Result<(), Box<dyn std::error::Error>>
+) -> Result<Vec<LegendEntry>, Box<dyn std::error::Error>>
 where
     DB::ErrorType: 'static,
 {
@@ -505,6 +521,9 @@ where
         draw_images,
         overlays,
     )?;
+    // A figure-level legend lists these rows, so keep them before the panel's
+    // own legend filters and relabels them.
+    let collected = entries.clone();
     legend::draw_legend_section(
         area,
         &mut chart,
@@ -561,5 +580,5 @@ where
             p.font_family.as_str(),
         )?;
     }
-    Ok(())
+    Ok(collected)
 }

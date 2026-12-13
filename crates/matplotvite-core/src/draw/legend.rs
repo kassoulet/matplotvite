@@ -696,6 +696,87 @@ fn swatch_parts(swatch: &LegendSwatch) -> Vec<SwatchPart> {
     parts
 }
 
+/// Keep the rows a legend asks for, in the order it asks for them.
+///
+/// `legend(handles=...)` lists exactly the rows it was given, in its own order.
+/// A row names its artist by creation stamp, so the same handle twice fills two
+/// rows; a stamp the model does not carry falls back to the first free entry
+/// that has the row's label.
+fn legend_rows(entries: &mut Vec<LegendEntry>, legend: &Legend) {
+    let kind = |entry: &LegendEntry| match &entry.swatch {
+        LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
+        LegendSwatch::Rect(_) => 1,
+        LegendSwatch::Collection(_) => 2,
+    };
+    if legend.explicit {
+        let mut taken = vec![false; entries.len()];
+        let mut rows: Vec<LegendEntry> = Vec::with_capacity(legend.order.len());
+        for wanted in &legend.order {
+            let mut slot = None;
+            if wanted.key != 0 {
+                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].key == wanted.key);
+                // The stamp is taken: the same handle again, so repeat its row.
+                if slot.is_none() {
+                    slot = (0..entries.len()).find(|&i| entries[i].key == wanted.key);
+                }
+            }
+            if slot.is_none() {
+                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].label == wanted.label);
+            }
+            let Some(slot) = slot else {
+                continue;
+            };
+            taken[slot] = true;
+            rows.push(entries[slot].clone());
+        }
+        *entries = rows;
+    } else {
+        entries.sort_by_key(|entry| {
+            let seen = legend
+                .order
+                .iter()
+                .position(|row| row.label == entry.label);
+            (seen.unwrap_or(usize::MAX), kind(entry))
+        });
+    }
+    if legend.labels.is_empty() {
+        // Matplotlib hides artists whose label starts with an underscore from
+        // automatic legends (`_nolegend_` is the common sentinel).
+        entries.retain(|entry| !entry.label.starts_with('_'));
+    } else {
+        for (entry, label) in entries.iter_mut().zip(&legend.labels) {
+            entry.label = label.clone();
+        }
+    }
+}
+
+/// Draw a figure-level legend from the rows every panel collected. A figure
+/// legend has no panel to score against, so `loc="best"` takes its first
+/// candidate, the upper right, as Matplotlib does.
+pub(super) fn draw_figure_legend<DB: DrawingBackend>(
+    area: &DrawingArea<DB, plotters::coord::Shift>,
+    rect: (i32, i32, i32, i32),
+    entries: &[LegendEntry],
+    legend: &Legend,
+    text: RGBAColor,
+    dpi: f64,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    DB::ErrorType: 'static,
+{
+    let mut rows = entries.to_vec();
+    legend_rows(&mut rows, legend);
+    draw_legend(
+        area,
+        rect,
+        &rows,
+        legend,
+        &LegendObstacles::default(),
+        text,
+        dpi,
+    )
+}
+
 /// Collect the pixel geometry of drawn artists, then place the custom or
 /// plotters-managed legend. Keeping this together guarantees `loc="best"` sees
 /// exactly the layers that were already drawn.
@@ -723,56 +804,7 @@ where
 {
     // Matplotlib lists handles in artist creation order; artists the model did
     // not stamp keep their draw order after the stamped ones, lines first.
-    let kind = |entry: &LegendEntry| match &entry.swatch {
-        LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
-        LegendSwatch::Rect(_) => 1,
-        LegendSwatch::Collection(_) => 2,
-    };
-    if p.legend.explicit {
-        // `legend(handles=...)` lists exactly the rows it was given, in its own
-        // order. A row names its artist by creation stamp, so the same handle
-        // twice fills two rows; a stamp the model does not carry falls back to
-        // the first free entry that has the row's label.
-        let mut taken = vec![false; entries.len()];
-        let mut rows: Vec<LegendEntry> = Vec::with_capacity(p.legend.order.len());
-        for wanted in &p.legend.order {
-            let mut slot = None;
-            if wanted.key != 0 {
-                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].key == wanted.key);
-                // The stamp is taken: the same handle again, so repeat its row.
-                if slot.is_none() {
-                    slot = (0..entries.len()).find(|&i| entries[i].key == wanted.key);
-                }
-            }
-            if slot.is_none() {
-                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].label == wanted.label);
-            }
-            let Some(slot) = slot else {
-                continue;
-            };
-            taken[slot] = true;
-            rows.push(entries[slot].clone());
-        }
-        *entries = rows;
-    } else {
-        entries.sort_by_key(|entry| {
-            let seen = p
-                .legend
-                .order
-                .iter()
-                .position(|row| row.label == entry.label);
-            (seen.unwrap_or(usize::MAX), kind(entry))
-        });
-    }
-    if p.legend.labels.is_empty() {
-        // Matplotlib hides artists whose label starts with an underscore from
-        // automatic legends (`_nolegend_` is the common sentinel).
-        entries.retain(|entry| !entry.label.starts_with('_'));
-    } else {
-        for (entry, label) in entries.iter_mut().zip(&p.legend.labels) {
-            entry.label = label.clone();
-        }
-    }
+    legend_rows(entries, &p.legend);
     // A plotters legend keeps the full width of its labels and cannot wrap, so
     // a wide label runs past the panel edge. Use the manual renderer whenever
     // the natural box would not fit the axes rectangle it must stay in.

@@ -7,6 +7,7 @@ from ._artists import Line2D, _GroupedBarResult, _spectral_estimates
 from ._containers import (
     _BarContainer,
     _BarHandle,
+    _FillHandle,
     _LineGroupHandle,
     _LineHandle,
     _PieResult,
@@ -796,9 +797,13 @@ class _PlotAxes(_AxesMixinBase):
         x = _as_f64(self._xdate(x))
         a, b = _fill(y1, x.size), _fill(y2, x.size)
         c = color if color is not None else self._next_color(patch=True)
+        bands = []
         for xs, ya, yb in _runs(x, a, b, where):
-            self._append_band(_band(np.concatenate([xs, xs[::-1]]),
-                                    np.concatenate([ya, yb[::-1]]), c, alpha, label))
+            entry = _band(np.concatenate([xs, xs[::-1]]),
+                          np.concatenate([ya, yb[::-1]]), c, alpha, label)
+            self._append_band(entry)
+            bands.append(entry)
+        return _FillHandle(bands, self)
 
     def fill_betweenx(self, y: Any, x1: Any, x2: Any = 0, where: Any = None, step: Any = None,
                       interpolate: Any = False, *, data: Any = None, **kwargs: Any) -> Any:
@@ -807,9 +812,13 @@ class _PlotAxes(_AxesMixinBase):
         y = _as_f64(y)
         a, b = _fill(self._xdate(x1), y.size), _fill(self._xdate(x2), y.size)
         c = color if color is not None else self._next_color(patch=True)
+        bands = []
         for ys, xa, xb in _runs(y, a, b, where):
-            self._append_band(_band(np.concatenate([xa, xb[::-1]]),
-                                    np.concatenate([ys, ys[::-1]]), c, alpha, label))
+            entry = _band(np.concatenate([xa, xb[::-1]]),
+                          np.concatenate([ys, ys[::-1]]), c, alpha, label)
+            self._append_band(entry)
+            bands.append(entry)
+        return _FillHandle(bands, self)
 
     def fill(self, *args: Any, color: Any = None, alpha: Any = None,
              label: Any = "", **kwargs: Any) -> None:

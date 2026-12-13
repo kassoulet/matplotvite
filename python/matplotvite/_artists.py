@@ -604,9 +604,12 @@ def _patch_entry(artist: Any) -> Any:
                     gid=str(_call(artist, "get_gid") or ""),
                     label=str(_call(artist, "get_label") or ""),
                     key=int(getattr(artist, "_seq", 0) or 0))
-    vals = [_call(artist, name) for name in
-            ("get_x", "get_y", "get_width", "get_height")]
-    if all(v is not None for v in vals):
+    # A polar bar reports a `Rectangle` box in theta/r but draws as its curved
+    # polygon, so its outline comes from `get_xy` below, not from the box.
+    vals = ([] if getattr(artist, "_polar_wedge", False)
+            else [_call(artist, name)
+                  for name in ("get_x", "get_y", "get_width", "get_height")])
+    if vals and all(v is not None for v in vals):
         kind = "rect"
         x, y, w, h = (float(v) for v in vals)
     if kind is None and _call(artist, "get_radius") is not None:

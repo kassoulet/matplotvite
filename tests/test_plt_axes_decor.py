@@ -1631,6 +1631,28 @@ def test_legend_false_raises_like_matplotlib(tmp_path):
     assert re.search(r">\s*series-a\s*<", svg)
 
 
+def test_get_legend_handles_labels_lists_every_artist(tmp_path):
+    """Matplotlib lists lines, fills, scatter, patches, then bar containers."""
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="line-a")
+    ax.bar([0, 1], [1, 2], label="bars-a")
+    ax.fill_between([0, 1], [0, 1], [1, 2], label="fill-a")
+    ax.scatter([0, 1], [1, 0], label="dots-a")
+    ax.add_patch(plt.Rectangle((0, 0), 1, 1, label="patch-a"))
+    ax.plot([0, 1], [1, 0], label="line-b")
+    ax.plot([0, 1], [0.5, 0.5], label="_hidden")
+    ax.plot([0, 1], [0.2, 0.8])
+    handles, labels = ax.get_legend_handles_labels()
+    assert labels == ["line-a", "fill-a", "dots-a", "patch-a", "line-b", "bars-a"]
+    assert len(handles) == len(labels)
+    assert [handle.get_label() for handle in handles] == labels
+    # The pair is Matplotlib's `legend(h, l)` input, and every row draws.
+    ax.legend(handles=handles, labels=labels)
+    svg = fig.savefig(format="svg").decode()
+    for label in labels:
+        assert re.search(rf">\s*{label}\s*<", svg)
+
+
 def test_legend_remove_hides_the_legend(tmp_path):
     fig, ax = plt.subplots()
     ax.plot([0, 1], [0, 1], label="series-a")

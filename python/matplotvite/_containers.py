@@ -92,13 +92,17 @@ class _LegendHandle:
         """Hide the legend, as Matplotlib's `Legend.remove`.
 
         A later `legend()` call shows it again, built from the artists it finds
-        then. `Figure.legend()` hands out a handle without axes, which has
-        nothing to hide.
+        then. The target is an axes or a figure: a figure holds its own legend.
         """
-        if self._axes is not None:
-            self._axes.show_legend = False
-            self._axes.legend_labels = None
-            self._axes.legend_handles = None
+        target = self._axes
+        if target is None:
+            return
+        if hasattr(target, "_figure_legend"):
+            target._figure_legend = None
+            return
+        target.show_legend = False
+        target.legend_labels = None
+        target.legend_handles = None
 
     def get_zorder(self) -> Any: return self._zorder
     def set_zorder(self, zorder: Any) -> Any: self._zorder = int(zorder)
@@ -106,6 +110,73 @@ class _LegendHandle:
     def get_title(self) -> Any: return _TextLabel()
     def get_lines(self) -> Any: return []
     def set_draggable(self, value: Any = True, **kwargs: Any) -> Any: return self
+
+
+def _rgba_rows(colors: Any) -> Any:
+    """Colours as an (N, 4) RGBA array, as a Matplotlib collection reports them."""
+    from ._cm import _rgba_tuple
+    values = list(colors)
+    if not values:
+        return np.zeros((0, 4))
+    return np.asarray([_rgba_tuple(color) for color in values], dtype=float)
+
+
+class _FillHandle:
+    """Handle for a filled area, standing in for matplotlib's `PolyCollection`.
+
+    One handle covers every run of a `fill_between` call, so `get_paths` returns
+    one outline per run, and the colour and alpha setters write to all of them.
+    """
+
+    def __init__(self, entries: Any, axes: Any = None) -> None:
+        bands = [entries] if isinstance(entries, dict) else list(entries)
+        self._bands = bands
+        self._e = bands[0] if bands else {}
+        self.axes = axes
+
+    def __len__(self) -> Any: return len(self._bands)
+
+    def get_label(self) -> Any: return str(self._e.get("label", ""))
+
+    def set_label(self, label: Any) -> Any:
+        for band in self._bands:
+            band["label"] = str(label)
+        return self
+
+    def get_paths(self) -> Any:
+        return [np.column_stack([np.asarray(band["x"], dtype=float),
+                                 np.asarray(band["y"], dtype=float)])
+                for band in self._bands]
+
+    def get_facecolor(self) -> Any:
+        return _rgba_rows([self._e.get("color")] if self._bands else [])
+
+    get_edgecolor = get_facecolor
+
+    def get_alpha(self) -> Any: return self._e.get("alpha")
+    def get_zorder(self) -> Any: return 1
+
+    def set_facecolor(self, color: Any) -> Any:
+        value = color if isinstance(color, str) else _norm_color(color)
+        for band in self._bands:
+            band["color"] = value
+        return self
+
+    set_color = set_facecolor
+
+    def set_alpha(self, alpha: Any) -> Any:
+        for band in self._bands:
+            band["alpha"] = float(alpha)
+        return self
+
+    def set_gid(self, gid: Any) -> Any:
+        for band in self._bands:
+            band["gid"] = "" if gid is None else str(gid)
+        return self
+
+    def get_gid(self) -> Any: return self._e.get("gid", "")
+    def set_zorder(self, zorder: Any) -> Any: return self
+    def set_visible(self, visible: Any) -> Any: return self
 
 
 class _BarHandle:
@@ -286,6 +357,12 @@ class _ScatterHandle:
     def get_offsets(self) -> Any:
         return np.column_stack([self._e["x"], self._e["y"]])
 
+    def get_label(self) -> Any: return str(self._e.get("label", ""))
+
+    def set_label(self, label: Any) -> Any:
+        self._e["label"] = str(label)
+        return self
+
     def get_sizes(self) -> Any: return self._e["sizes"]
 
     def set_sizes(self, sizes: Any, dpi: Any = 72.0) -> Any:
@@ -297,6 +374,11 @@ class _ScatterHandle:
         return self
 
     set_facecolor = set_markerfacecolor
+    set_color = set_markerfacecolor
+
+    def get_facecolor(self) -> Any:
+        """The marker colours as RGBA rows, as `PathCollection` reports them."""
+        return _rgba_rows(self._e.get("colors") or [])
 
     set_markeredgecolor = _noop_method(
         "set_markeredgecolor", 'self, color', warn='PathCollection.set_markeredgecolor', returns_self=True)

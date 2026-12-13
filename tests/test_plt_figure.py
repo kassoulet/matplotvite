@@ -381,6 +381,50 @@ def test_savefig_accepts_pad_inches(tmp_path):
     assert target.stat().st_size > 0
 
 
+def test_figure_legend_lists_every_axes_label():
+    """`fig.legend()` draws one legend for the whole figure."""
+    fig, (left, right) = plt.subplots(1, 2)
+    left.plot([0, 1], [0, 1], label="upper-series")
+    right.plot([0, 1], [1, 0], label="lower-series")
+    plain = fig.savefig(format="svg").decode()
+    assert "upper-series" not in plain and "lower-series" not in plain
+    plain_png = fig.savefig(format="png")
+    fig.legend()
+    drawn = fig.savefig(format="svg").decode()
+    upper = re.search(r">\s*upper-series\s*<", drawn)
+    lower = re.search(r">\s*lower-series\s*<", drawn)
+    assert upper and lower
+    # One box holds both rows, so each row gets a swatch line.
+    assert drawn.count("<polyline") > plain.count("<polyline")
+    # The raster output carries the legend too.
+    assert fig.savefig(format="png") != plain_png
+
+
+def test_figure_legend_remove_hides_it():
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="figure-line")
+    legend = fig.legend()
+    assert re.search(r">\s*figure-line\s*<", fig.savefig(format="svg").decode())
+    legend.remove()
+    assert not re.search(r">\s*figure-line\s*<", fig.savefig(format="svg").decode())
+
+
+def test_figure_legend_labels_rename_the_rows():
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], label="artist-label")
+    fig.legend(labels=["shown-label"])
+    svg = fig.savefig(format="svg").decode()
+    assert "shown-label" in svg
+    assert "artist-label" not in svg
+
+
+def test_figure_legend_without_labelled_artists_warns():
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    with pytest.warns(UserWarning, match="No artists with labels found"):
+        fig.legend()
+
+
 def test_decode_png_rejects_decompression_bomb():
 
     from matplotvite import _plotting as p

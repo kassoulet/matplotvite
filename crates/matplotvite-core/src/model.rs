@@ -121,6 +121,9 @@ pub struct RenderOptions {
     /// Images placed directly in figure pixel space, under every panel.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub figure_images: Vec<FigureImage>,
+    /// Figure-level legend: its rows come from every panel, in axes order.
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub figure_legend: Option<Legend>,
 }
 
 /// Figure-level title drawn above the panel grid.

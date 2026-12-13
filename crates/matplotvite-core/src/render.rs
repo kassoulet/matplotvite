@@ -70,6 +70,7 @@ pub fn render_figure(
         suptitle_y,
         figure_texts,
         figure_images,
+        figure_legend,
     } = options;
     register_plotters_fonts();
     let (w, h) = size;
@@ -126,6 +127,7 @@ pub fn render_figure(
         suptitle: title,
         texts: &figure_texts,
         edgecolor: edgecolor.map(|c| c.rgba()),
+        legend: figure_legend.as_ref(),
     };
     let output = RenderOutput {
         dpi,

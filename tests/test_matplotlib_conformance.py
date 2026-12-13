@@ -514,6 +514,33 @@ def test_mismatched_handles_and_labels_warn_like_matplotlib():
     assert str(ours[0].message) == str(theirs[0].message)
 
 
+def _handle_label_scene(scene_plt, ax):
+    ax.plot([0, 1], [0, 1], label="line-a")
+    ax.bar([0, 1], [1, 2], label="bars-a")
+    ax.fill_between([0, 1], [0, 1], [1, 2], label="fill-a")
+    ax.scatter([0, 1], [1, 0], label="dots-a")
+    ax.add_patch(scene_plt.Rectangle((0, 0), 1, 1, label="patch-a"))
+    ax.plot([0, 1], [1, 0], label="line-b")
+    ax.plot([0, 1], [0.5, 0.5], label="_hidden")
+    ax.plot([0, 1], [0.2, 0.8])
+
+
+def test_get_legend_handles_labels_lists_every_artist_like_matplotlib():
+    fig, ax = plt.subplots()
+    _handle_label_scene(plt, ax)
+    ours = ax.get_legend_handles_labels()[1]
+    plt.close(fig)
+    expected = ["line-a", "fill-a", "dots-a", "patch-a", "line-b", "bars-a"]
+    assert ours == expected
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as mpl
+    fig, ax = mpl.subplots()
+    _handle_label_scene(mpl, ax)
+    assert ax.get_legend_handles_labels()[1] == expected
+    mpl.close(fig)
+
+
 def _empty_handles_positional(scene_plt, ax):
     ax.plot([0, 1], [0, 1], label="alpha")
     ax.legend([])
@@ -545,6 +572,21 @@ def _hist_label(scene_plt, ax):
 def test_legend_container_shows_its_own_label_like_matplotlib(scene, word):
     ours, theirs = _both_legends(scene)
     assert ours == theirs == ([word], True)
+
+
+def test_polar_bar_handles_report_matplotlibs_box():
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    bar = ax.bar([0.5], [1.0], width=0.4, bottom=0.5)[0]
+    ours = (bar.get_x(), bar.get_y(), bar.get_width(), bar.get_height())
+    plt.close(fig)
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as mpl
+    fig, ax = mpl.subplots(subplot_kw={"projection": "polar"})
+    bar = ax.bar([0.5], [1.0], width=0.4, bottom=0.5)[0]
+    theirs = (bar.get_x(), bar.get_y(), bar.get_width(), bar.get_height())
+    mpl.close(fig)
+    assert ours == pytest.approx(theirs)
 
 
 def test_polar_bar_label_lands_at_the_bar_end_like_matplotlib():

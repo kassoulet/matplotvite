@@ -3,18 +3,26 @@ import hashlib as _hashlib
 import math as _math
 import os
 from typing import TYPE_CHECKING, Any, Optional
+from warnings import warn
 
 import numpy as np
 
 from ._artists import Patch, Rectangle, _Callbacks, _Canvas, _LayoutEngine, _SubplotPars
 from ._axes import Axes
-from ._containers import _family_override, _font_family, _font_size, _LegendHandle
+from ._containers import (
+    _call,
+    _family_override,
+    _font_family,
+    _font_size,
+    _LegendHandle,
+)
 from ._core import (
     render as _render,
 )
 from ._helpers import (
     _COMPRESSIONS,
     _FIGURE_KWARGS,
+    _LEGEND_KWARGS,
     _MAX_CANVAS_AREA,
     _MAX_CANVAS_DIM,
     _MAX_FIGIMAGE_BYTES,
@@ -32,6 +40,7 @@ from ._helpers import (
     _mathtext,
     _noop_method,
     _norm_color,
+    _normalize_legend_loc,
     _output_format,
     _share_axes,
     _text_props,
@@ -99,6 +108,7 @@ class Figure:
         self._supylabel = ""
         self._figure_texts: list[Any] = []
         self._figure_images: list[Any] = []
+        self._figure_legend: Any = None
         self.artists: list[Any] = []
         self.patches: list[Any] = []
         self._render_cache: Any = None
@@ -390,6 +400,7 @@ class Figure:
         self._supxlabel = self._supylabel = ""
         self._figure_texts = []
         self._figure_images = []
+        self._figure_legend = None
         self.artists = []
         self.patches = []
         self._render_cache = None
@@ -432,7 +443,97 @@ class Figure:
         """Dispatch a pick event to every axes, as `Figure.pick`."""
         return [artist for ax in self.axes for artist in ax.pick(mouseevent)]
 
-    def legend(self, *args: Any, **kwargs: Any) -> Any: return _LegendHandle()
+    def legend(self, *args: Any, loc: Any = None, ncol: Any = None,
+               ncols: Any = None, frameon: Any = None, fontsize: Any = None,
+               title: Any = None, title_fontsize: Any = None,
+               bbox_to_anchor: Any = None, handles: Any = None,
+               labels: Any = None, fontfamily: Any = None,
+               **kwargs: Any) -> _LegendHandle:
+        """Show one legend for the whole figure, built from every axes.
+
+        As in Matplotlib the rows are every labelled artist in axes order, or
+        the `handles` given, and `loc` and `bbox_to_anchor` are figure
+        fractions. A `handles` entry must name an artist the figure draws, so
+        its swatch comes from that artist.
+        """
+        _check_kwargs(kwargs, "legend", _LEGEND_KWARGS)
+        _handles = _labels = None
+        if len(args) == 1:
+            arg = args[0]
+            if isinstance(arg, (list, tuple)) and arg and isinstance(arg[0], str):
+                _labels = arg
+            elif isinstance(arg, str):
+                loc = arg
+            else:
+                _handles = arg
+        elif len(args) >= 2:
+            _handles, _labels = args[0], args[1]
+        if handles is not None:
+            _handles = handles
+        handle_list = None if _handles is None else list(_handles)
+        explicit_labels = labels if labels is not None else _labels
+        if (handle_list is not None and explicit_labels is not None
+                and len(handle_list) != len(explicit_labels)):
+            warn("Mismatched number of handles and labels: "
+                 f"len(handles) = {len(handle_list)} "
+                 f"len(labels) = {len(explicit_labels)}", stacklevel=2)
+        rows = self._legend_rows(handle_list)
+        text_labels = [] if explicit_labels is None else [str(v) for v in explicit_labels]
+        if not text_labels:
+            rows = [row for row in rows if not row["label"].startswith("_")]
+        if not rows:
+            warn("No artists with labels found to put in legend.  Note that "
+                 "artists whose label start with an underscore are ignored "
+                 "when legend() is called with no argument.", stacklevel=2)
+        default_size = rcParams.get("legend.fontsize", rcParams.get("font.size", 10.0))
+        size = float(default_size) if fontsize is None else _font_size(fontsize, default_size)
+        title_size = size * 1.1 if title_fontsize is None else _font_size(title_fontsize, 11.0)
+        plan = dict(show=True, loc="best", ncol=1, frameon=True,
+                    fontsize=size, family=_font_family(),
+                    title="", title_fontsize=title_size,
+                    anchor=None, labels=text_labels[:len(rows)], order=rows,
+                    explicit=handle_list is not None)
+        if isinstance(loc, (tuple, list)):
+            plan["anchor"] = (float(loc[0]), float(loc[1]))
+            plan["loc"] = "lower left"
+        else:
+            normalized_loc = _normalize_legend_loc(loc)
+            if normalized_loc is not None:
+                plan["loc"] = normalized_loc
+        cols = ncol if ncol is not None else ncols
+        if cols is not None:
+            plan["ncol"] = max(1, int(cols))
+        if frameon is not None:
+            plan["frameon"] = bool(frameon)
+        if title is not None:
+            plan["title"] = _mathtext(title, _font_family(fontfamily))
+        if fontfamily is not None:
+            plan["family"] = _font_family(fontfamily)
+        if bbox_to_anchor is not None:
+            if hasattr(bbox_to_anchor, "get_points"):
+                bbox_to_anchor = np.asarray(bbox_to_anchor.get_points()).ravel()
+            anchor = [float(v) for v in np.asarray(bbox_to_anchor).ravel()]
+            if len(anchor) not in (2, 4):
+                raise ValueError("bbox_to_anchor needs 2 or 4 values")
+            plan["anchor"] = (anchor[0], anchor[1])
+        self._figure_legend = plan
+        return _LegendHandle(self)
+
+    def _legend_rows(self, handles: Any) -> Any:
+        """The rows a figure legend lists: one per handle, or every labelled
+        artist of every axes in axes order.
+
+        The renderer labels each row with the artist it came from, so a row is
+        a label, not a swatch; the swatch is the one that artist draws.
+        """
+        rows: list[dict[str, Any]] = []
+        if handles is None:
+            for ax in self.axes:
+                for _seq, _container, label in ax._legend_entries():
+                    rows.append(dict(key=0, label=str(label)))
+            return rows
+        return [dict(key=0, label=str(_call(handle, "get_label") or ""))
+                for handle in handles]
     def figimage(self, X: Any, xo: Any = 0, yo: Any = 0, alpha: Any = None, norm: Any = None, cmap: Any = None,
                  vmin: Any = None, vmax: Any = None, origin: Any = None, resize: Any = False, **kwargs: Any) -> Any:
         """Place an image directly on the figure at pixel offsets from the
@@ -645,6 +746,7 @@ class Figure:
             "suptitle_x": self._suptitle["x"] if self._suptitle else 0.5,
             "suptitle_y": self._suptitle["y"] if self._suptitle else 0.98,
             "figure_texts": self._figure_texts,
+            "figure_legend": self._figure_legend,
             "figure_images": [(e["data"], e["cmap"], e["vmin"], e["vmax"],
                               e["alpha"], True, e["xo"], e["yo"])
                              for e in self._figure_images],
