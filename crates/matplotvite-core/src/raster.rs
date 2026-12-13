@@ -16,6 +16,10 @@ use crate::scale::ScaleBackend;
 /// samples; two samples left visible steps along a shallow curve.
 pub(crate) const OVERSAMPLE: u32 = 3;
 
+/// Samples per axis for a frame drawn while a gesture moves. Two samples leave
+/// a shallow curve slightly stepped, and cost a little more than half of three.
+pub(crate) const PREVIEW_SAMPLES: u32 = 2;
+
 /// Match the figure-canvas budget in `lib.rs`.
 const MAX_CANVAS_AREA: u64 = 67_108_864;
 
@@ -88,6 +92,24 @@ fn oversample_scale(size: (u32, u32), max: u32) -> u32 {
     1
 }
 
+/// Fill an RGB buffer with one background colour, a row at a time.
+///
+/// A frame at three samples per axis fills a large buffer, so the fill copies
+/// whole rows from the first one instead of storing three bytes per pixel.
+fn fill_background(rgb: &mut [u8], width: u32, background: [u8; 3]) {
+    let stride = width as usize * 3;
+    if stride == 0 || rgb.len() < stride {
+        return;
+    }
+    let (first, rest) = rgb.split_at_mut(stride);
+    for pixel in first.as_chunks_mut::<3>().0 {
+        *pixel = background;
+    }
+    for row in rest.chunks_mut(stride) {
+        row.copy_from_slice(first);
+    }
+}
+
 fn downsample(
     rgb: &[u8],
     width: u32,
@@ -112,67 +134,46 @@ fn downsample(
         return Ok(pixmap);
     }
 
-    // The common path is exactly 2x2. Compute four source pixels at a time
-    // and write whole rows in parallel over the destination pixmap.
-    if scale == 2 {
-        pixmap
-            .pixels_mut()
-            .par_chunks_mut(row_len)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let top = y * scale as usize * source_stride;
-                let bottom = top + source_stride;
-                for (x, dst) in row.iter_mut().enumerate() {
-                    let left = x * 6;
-                    let mut r = 0u32;
-                    let mut g = 0u32;
-                    let mut b = 0u32;
-                    for offset in [top + left, top + left + 3, bottom + left, bottom + left + 3] {
-                        r += rgb[offset] as u32;
-                        g += rgb[offset + 1] as u32;
-                        b += rgb[offset + 2] as u32;
+    // One destination row reads the `scale` source rows below it. Each source
+    // row is read as whole slices of `scale` pixels, so the sums run without a
+    // bounds check per sample, and each worker keeps one accumulator.
+    let block = scale * scale;
+    let stride = 3 * scale as usize;
+    pixmap
+        .pixels_mut()
+        .par_chunks_mut(row_len)
+        .enumerate()
+        .map_init(
+            || vec![0u32; row_len * 3],
+            |sums, (y, row)| {
+                sums.fill(0);
+                for sample_row in 0..scale as usize {
+                    let start = (y * scale as usize + sample_row) * source_stride;
+                    let Some(source) = rgb.get(start..start + source_stride) else {
+                        continue;
+                    };
+                    for (cell, sum) in source.chunks_exact(stride).zip(sums.as_chunks_mut::<3>().0)
+                    {
+                        for pixel in cell.as_chunks::<3>().0 {
+                            sum[0] += u32::from(pixel[0]);
+                            sum[1] += u32::from(pixel[1]);
+                            sum[2] += u32::from(pixel[2]);
+                        }
                     }
+                }
+                for (dst, sum) in row.iter_mut().zip(sums.as_chunks::<3>().0) {
                     if let Some(px) = tiny_skia::PremultipliedColorU8::from_rgba(
-                        (r / 4) as u8,
-                        (g / 4) as u8,
-                        (b / 4) as u8,
+                        (sum[0] / block) as u8,
+                        (sum[1] / block) as u8,
+                        (sum[2] / block) as u8,
                         255,
                     ) {
                         *dst = px;
                     }
                 }
-            });
-        return Ok(pixmap);
-    }
-
-    let samples = (scale * scale) as u64;
-    pixmap
-        .pixels_mut()
-        .par_chunks_mut(row_len)
-        .enumerate()
-        .for_each(|(y, row)| {
-            for (x, dst) in row.iter_mut().enumerate() {
-                let (mut r, mut g, mut b) = (0u64, 0u64, 0u64);
-                for sy in 0..scale {
-                    for sx in 0..scale {
-                        let px = x * scale as usize + sx as usize;
-                        let py = y * scale as usize + sy as usize;
-                        let offset = (py * width as usize * scale as usize + px) * 3;
-                        r += rgb[offset] as u64;
-                        g += rgb[offset + 1] as u64;
-                        b += rgb[offset + 2] as u64;
-                    }
-                }
-                if let Some(px) = tiny_skia::PremultipliedColorU8::from_rgba(
-                    (r / samples) as u8,
-                    (g / samples) as u8,
-                    (b / samples) as u8,
-                    255,
-                ) {
-                    *dst = px;
-                }
-            }
-        });
+            },
+        )
+        .for_each(drop);
     Ok(pixmap)
 }
 
@@ -186,9 +187,7 @@ fn render_panel(
     let (pw, ph) = (rect.w, rect.h);
     let (bw, bh) = (pw * scale, ph * scale);
     let mut rgb = vec![0u8; bw as usize * bh as usize * 3];
-    for px in rgb.as_chunks_mut::<3>().0 {
-        *px = background;
-    }
+    fill_background(&mut rgb, bw, background);
     {
         let backend = BitMapBackend::with_buffer(&mut rgb, (bw, bh));
         let area = ScaleBackend::new(backend, scale).into_drawing_area();
@@ -318,8 +317,8 @@ pub fn direct_eligible(panels: &[Panel]) -> bool {
 /// Render all panels directly into one opaque RGBA pixmap.
 ///
 /// `max_samples` is the most samples per axis this frame may take; a window
-/// frame drawn during a gesture asks for one, so it costs a third of the pixel
-/// work of a saved figure.
+/// frame drawn during a gesture asks for two, so it costs less than a saved
+/// figure at three.
 pub fn render_png(
     size: (u32, u32),
     grid: (usize, usize),
@@ -396,6 +395,91 @@ mod tests {
         // The last pixel keeps its own colour, and every pixel is opaque.
         assert_eq!(&out.data()[..4], &[0, 3, 6, 255]);
         assert_eq!(&out.data()[20..24], &[45, 48, 51, 255]);
+    }
+
+    #[test]
+    fn three_samples_average_their_block() {
+        // One destination pixel over a 3x3 block of distinct colours.
+        let (width, height) = (2u32, 2u32);
+        let scale = 3u32;
+        let mut rgb = vec![0u8; (width * scale * height * scale * 3) as usize];
+        for (index, pixel) in rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            *pixel = [index as u8, (index * 2) as u8, 200];
+        }
+        let out = downsample(&rgb, width, height, scale).unwrap();
+        assert_eq!((out.width(), out.height()), (width, height));
+        // The first block holds source pixels 0..3 and 6..9 of rows 0 to 2.
+        let mut sum = [0u32; 3];
+        for y in 0..scale as usize {
+            for x in 0..scale as usize {
+                let index = y * (width * scale) as usize + x;
+                sum[0] += index as u32;
+                sum[1] += (index * 2) as u32;
+                sum[2] += 200;
+            }
+        }
+        assert_eq!(
+            &out.data()[..4],
+            &[
+                (sum[0] / 9) as u8,
+                (sum[1] / 9) as u8,
+                (sum[2] / 9) as u8,
+                255
+            ]
+        );
+        // The last block reads the far corner of the buffer.
+        let last = out.data()[12..16].to_vec();
+        assert_eq!(last[2], 200);
+        assert!(last[0] > 0, "the last block is not left empty");
+    }
+
+    #[test]
+    fn three_samples_match_a_naive_average() {
+        // A frame must not change because the reduction now runs a row at a
+        // time, so every block is compared with a plain average.
+        let (width, height, scale) = (17u32, 9u32, 3u32);
+        let (bw, bh) = (width * scale, height * scale);
+        let mut state = 12345u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) as u8
+        };
+        let rgb: Vec<u8> = (0..bw * bh * 3).map(|_| next()).collect();
+        let out = downsample(&rgb, width, height, scale).unwrap();
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let mut sum = [0u32; 3];
+                for sy in 0..scale as usize {
+                    for sx in 0..scale as usize {
+                        let offset =
+                            ((y * scale as usize + sy) * bw as usize + x * scale as usize + sx) * 3;
+                        for channel in 0..3 {
+                            sum[channel] += u32::from(rgb[offset + channel]);
+                        }
+                    }
+                }
+                let pixel = out.data()[(y * width as usize + x) * 4..][..4].to_vec();
+                assert_eq!(
+                    pixel,
+                    vec![
+                        (sum[0] / 9) as u8,
+                        (sum[1] / 9) as u8,
+                        (sum[2] / 9) as u8,
+                        255
+                    ],
+                    "pixel {x},{y}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_background_fill_covers_every_row() {
+        let mut rgb = vec![0u8; 4 * 3 * 3];
+        super::fill_background(&mut rgb, 4, [1, 2, 3]);
+        for pixel in rgb.as_chunks::<3>().0 {
+            assert_eq!(pixel, &[1, 2, 3]);
+        }
     }
 
     #[test]

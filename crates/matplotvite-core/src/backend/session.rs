@@ -243,15 +243,12 @@ impl Session {
     /// Take a copy of the view, so a background task can draw it while the
     /// window keeps following the pointer.
     ///
-    /// A preview is drawn at half the window's size and stretched by the
-    /// window, so every render path costs a quarter of the pixels while a
-    /// gesture moves; the full frame follows at the window's own size.
+    /// Both frames are drawn at the window's own size, so the window never
+    /// stretches a smaller image; a preview takes fewer samples per axis,
+    /// which is where its saving comes from.
     pub fn job(&self, detail: Detail) -> FrameJob {
         FrameJob {
-            size: match detail {
-                Detail::Full => self.size,
-                Detail::Preview => half_size(self.size),
-            },
+            size: self.size,
             grid: self.grid,
             panels: self.panels.clone(),
             options: self.options.clone(),
@@ -445,11 +442,6 @@ impl Session {
             })
             .map(|(index, _)| index)
     }
-}
-
-/// Half of `size` on each axis, never smaller than one pixel.
-fn half_size((width, height): (u32, u32)) -> (u32, u32) {
-    ((width / 2).max(1), (height / 2).max(1))
 }
 
 /// Measure one panel's plotting area without drawing pixels.
@@ -780,14 +772,19 @@ mod tests {
     }
 
     #[test]
-    fn a_preview_frame_is_drawn_at_half_the_window_size() {
+    fn a_preview_frame_is_drawn_at_the_window_size() {
         let mut figure = session();
         figure.options.dpi = 100.0;
+        // A gesture draws no smaller image, so the window never stretches it.
         let preview = figure.job(Detail::Preview).render().expect("a preview");
-        // The window stretches it, so a gesture costs a quarter of the pixels.
-        assert_eq!((preview.0, preview.1), (320, 240));
         let full = figure.job(Detail::Full).render().expect("a full frame");
+        assert_eq!((preview.0, preview.1), (640, 480));
         assert_eq!((full.0, full.1), (640, 480));
+        assert_eq!(
+            preview.2.len(),
+            full.2.len(),
+            "one frame size, one pixel count"
+        );
         // A tiny window still draws a frame.
         let mut tiny = session();
         tiny.options.dpi = 100.0;

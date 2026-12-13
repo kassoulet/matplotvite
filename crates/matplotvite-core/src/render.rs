@@ -7,7 +7,7 @@ use crate::export::{
 };
 use crate::fonts::register_plotters_fonts;
 use crate::model::{Panel, PngCompression, RenderOptions, Suptitle};
-use crate::raster::{direct_eligible, render_png, render_png_cached, OVERSAMPLE};
+use crate::raster::{direct_eligible, render_png, render_png_cached, OVERSAMPLE, PREVIEW_SAMPLES};
 
 /// Why a figure could not be rendered.
 #[derive(Debug)]
@@ -54,10 +54,9 @@ impl From<String> for RenderError {
 pub enum Detail {
     /// The frame a save writes, at three samples per axis.
     Full,
-    /// A frame for a gesture in flight: drawn at half the window's size and
-    /// stretched by the window, with two samples per axis. That is a quarter
-    /// of the pixels of a full frame on every render path, and still smooth
-    /// along a curve.
+    /// A frame for a gesture in flight, at the window's own size with two
+    /// samples per axis instead of three. The window never stretches it, so a
+    /// curve stays sharp and its steps only show at the closest look.
     Preview,
 }
 
@@ -147,7 +146,7 @@ pub(crate) fn render_rgba_cached(
         // a preview two.
         let samples = match detail {
             Detail::Full => OVERSAMPLE,
-            Detail::Preview => 2,
+            Detail::Preview => PREVIEW_SAMPLES,
         };
         let pixmap = render_png_cached(size, grid, panels, background, samples, cache)?;
         return Ok((pixmap.width(), pixmap.height(), pixmap.data().to_vec()));
