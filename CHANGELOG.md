@@ -90,6 +90,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- A gridline handle from `ax.get_xgridlines()`/`get_ygridlines()` stops
+  reaching the axes after `ax.clear()`, as in Matplotlib, which rebuilds those
+  artists. Before, the old handle still wrote to the axes, so a colour set on
+  it carried over to the next plot instead of the default grid.
+- `bar_label()` marks the wedges of a polar `bar()` call. Before, a polar
+  container holds `Polygon` artists, which have no bar internals, so the call
+  raised `AttributeError`. A container of other artists now raises a
+  `TypeError` that names what the call needs.
 - Axes placed with `add_axes` or `set_position` keep room for their axis
   descriptions, so an x or y label no longer overlaps the tick labels.
 - Axes placed with `add_axes` keep their exact rectangle with a fixed aspect:

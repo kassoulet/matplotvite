@@ -398,12 +398,24 @@ class _ViolinBody:
 
 
 class _GridLine:
-    """One axis gridline handle, backed by the axes' grid state."""
+    """One axis gridline handle, backed by the axes' grid state.
+
+    Matplotlib rebuilds its gridline artists in `clear()`, so a handle taken
+    from the old axes keeps the values it had and stops reaching the axes. The
+    epoch records the build the handle came from.
+    """
 
     def __init__(self, axes: Any, axis: Any, which: Any) -> None:
         self.axes = axes
         self._axis = axis
         self._which = which
+        self._epoch = getattr(axes, "_grid_epoch", 0)
+        self._frozen = {
+            "visible": bool(getattr(axes, self._visible_attr(), False)),
+            "color": getattr(axes, f"{self._prefix()}color", None),
+            "linewidth": getattr(axes, f"{self._prefix()}linewidth", None),
+            "alpha": getattr(axes, f"{self._prefix()}alpha", None),
+        }
 
     def _prefix(self) -> Any:
         return "grid_" if self._which == "major" else "grid_minor_"
@@ -411,34 +423,43 @@ class _GridLine:
     def _visible_attr(self) -> Any:
         return "show_grid" if self._which == "major" else "grid_minor_show"
 
+    def _live(self) -> bool:
+        """True while the handle belongs to the axes' current grid."""
+        return getattr(self.axes, "_grid_epoch", 0) == self._epoch
+
+    def _get(self, name: Any, attr: Any) -> Any:
+        return getattr(self.axes, attr, None) if self._live() else self._frozen[name]
+
+    def _set(self, name: Any, attr: Any, value: Any) -> Any:
+        self._frozen[name] = value
+        if self._live():
+            setattr(self.axes, attr, value)
+        return self
+
     def get_visible(self) -> Any:
-        return bool(getattr(self.axes, self._visible_attr(), False))
+        return bool(self._get("visible", self._visible_attr()))
 
     def set_visible(self, visible: Any) -> Any:
-        setattr(self.axes, self._visible_attr(), bool(visible))
-        return self
+        return self._set("visible", self._visible_attr(), bool(visible))
 
     def get_color(self) -> Any:
-        return getattr(self.axes, f"{self._prefix()}color", None)
+        return self._get("color", f"{self._prefix()}color")
 
     def set_color(self, color: Any) -> Any:
-        setattr(self.axes, f"{self._prefix()}color", _norm_color(color))
-        return self
+        return self._set("color", f"{self._prefix()}color", _norm_color(color))
 
     def get_linewidth(self) -> Any:
-        return getattr(self.axes, f"{self._prefix()}linewidth", None)
+        return self._get("linewidth", f"{self._prefix()}linewidth")
 
     def set_linewidth(self, width: Any) -> Any:
-        setattr(self.axes, f"{self._prefix()}linewidth", float(width))
-        return self
+        return self._set("linewidth", f"{self._prefix()}linewidth", float(width))
 
     def get_alpha(self) -> Any:
-        return getattr(self.axes, f"{self._prefix()}alpha", None)
+        return self._get("alpha", f"{self._prefix()}alpha")
 
     def set_alpha(self, alpha: Any) -> Any:
-        setattr(self.axes, f"{self._prefix()}alpha",
-                None if alpha is None else float(alpha))
-        return self
+        return self._set("alpha", f"{self._prefix()}alpha",
+                         None if alpha is None else float(alpha))
 
 
 class _LineHandle:

@@ -373,6 +373,11 @@ class PolarAxes(Axes):
             patch = Polygon(points, closed=True, facecolor=face, edgecolor=edge,
                             linewidth=0.0 if line_widths is None else float(line_widths[i]),
                             alpha=alpha, label=label if not wedges else "")
+            # `bar_label` needs the wedge's box in theta/r, which the projected
+            # points no longer carry. The box stays unclipped, as Matplotlib's
+            # rectangle does, so the label sits at the bar's own centre angle.
+            patch._bar_label_box = ((float(starts[i]) + float(ends[i])) / 2.0,
+                                    abs(float(widths[i])), r0, r1 - r0)
             self.add_patch(patch)
             wedges.append(patch)
         self._update_polar_limits()

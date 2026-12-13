@@ -405,3 +405,25 @@ def test_live_matplotlib_agrees_on_the_pinned_values():
     from matplotlib import dates as mdates
     for moment in (dt.datetime(1970, 1, 1), dt.datetime(2021, 1, 1, 6, 30)):
         assert plt.dates.date2num(moment) == pytest.approx(mdates.date2num(moment))
+
+
+def test_polar_bar_label_lands_at_the_bar_end_like_matplotlib():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as mpl
+    fig, ax = mpl.subplots(subplot_kw={"projection": "polar"})
+    labels = ax.bar_label(ax.bar([0.0, 1.0], [1.0, 2.0], width=0.5))
+    # Matplotlib keeps the label anchor in theta/r, so compare in those terms.
+    theirs = [(float(item.xy[0]), float(item.xy[1]), item.get_text())
+              for item in labels]
+    mpl.close(fig)
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    ax.bar_label(ax.bar([0.0, 1.0], [1.0, 2.0], width=0.5))
+    ours = [(float(np.arctan2(entry[1], entry[0])),
+             float(np.hypot(entry[0], entry[1])), entry[2])
+            for entry in ax.texts]
+    plt.close(fig)
+    assert [item[2] for item in ours] == [item[2] for item in theirs] == ["1", "2"]
+    for mine, other in zip(ours, theirs):
+        assert mine[0] == pytest.approx(other[0])
+        assert mine[1] == pytest.approx(other[1])

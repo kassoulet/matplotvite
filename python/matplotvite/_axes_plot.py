@@ -649,26 +649,40 @@ class _PlotAxes(_AxesMixinBase):
             raise ValueError("labels must have one entry per bar")
         out = []
         for i, handle in enumerate(handles):
-            group = handle._e
-            index = handle._index
-            if group.get("vertical", True):
-                length = float(group["height"][index])
-                x = float(group["left"][index] + group["width"][index] / 2.0)
-                anchor = float(group["bottom"][index])
-                if label_type == "edge":
-                    y, va, shift = anchor + length, "bottom", (0.0, float(padding))
+            box = getattr(handle, "_bar_label_box", None)
+            if box is not None:
+                # A polar bar keeps its box in theta/r, so its label anchor goes
+                # through the same projection as the wedge.
+                centre, _width, bottom, height = (float(v) for v in box)
+                length = height
+                radius = bottom + height if label_type == "edge" else bottom + height / 2.0
+                x, y = (float(v) for v in self._polar_xy(centre, radius))
+                ha, va = "center", "bottom" if label_type == "edge" else "center"
+                shift = (0.0, float(padding)) if label_type == "edge" else (0.0, 0.0)
+            elif hasattr(handle, "_e"):
+                group = handle._e
+                index = handle._index
+                if group.get("vertical", True):
+                    length = float(group["height"][index])
+                    x = float(group["left"][index] + group["width"][index] / 2.0)
+                    anchor = float(group["bottom"][index])
+                    if label_type == "edge":
+                        y, va, shift = anchor + length, "bottom", (0.0, float(padding))
+                    else:
+                        y, va, shift = anchor + length / 2.0, "center", (0.0, 0.0)
+                    ha = "center"
                 else:
-                    y, va, shift = anchor + length / 2.0, "center", (0.0, 0.0)
-                ha = "center"
+                    length = float(group["width"][index])
+                    y = float(group["bottom"][index] + group["height"][index] / 2.0)
+                    anchor = float(group["left"][index])
+                    if label_type == "edge":
+                        x, ha, shift = anchor + length, "left", (float(padding), 0.0)
+                    else:
+                        x, ha, shift = anchor + length / 2.0, "center", (0.0, 0.0)
+                    va = "center"
             else:
-                length = float(group["width"][index])
-                y = float(group["bottom"][index] + group["height"][index] / 2.0)
-                anchor = float(group["left"][index])
-                if label_type == "edge":
-                    x, ha, shift = anchor + length, "left", (float(padding), 0.0)
-                else:
-                    x, ha, shift = anchor + length / 2.0, "center", (0.0, 0.0)
-                va = "center"
+                raise TypeError("bar_label() needs bar handles, "
+                                f"got {type(handle).__name__}")
             if texts is not None:
                 text = texts[i]
             elif callable(fmt):

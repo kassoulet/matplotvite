@@ -1008,6 +1008,20 @@ def test_polar_bars_and_theta_limits_clip_to_the_wedge():
     assert blue < 5
 
 
+def test_polar_bar_label_marks_each_wedge():
+    fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
+    container = ax.bar([0.0, np.pi / 2], [1.0, 2.0], width=0.4)
+    assert ax.bar_label(container) == ["1", "2"]
+    first, second = ax.texts[0][:2], ax.texts[1][:2]
+    assert np.hypot(*first) == pytest.approx(1.0)
+    assert np.hypot(*second) == pytest.approx(2.0)
+    # A container of other artists says what it needs, instead of raising an
+    # AttributeError from the bar internals.
+    with pytest.raises(TypeError, match="needs bar handles"):
+        ax.bar_label([object()])
+    plt.close(fig)
+
+
 def test_polar_bar_linewidths_accept_one_value_per_wedge(tmp_path):
     fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
     bars = ax.bar([0.0, np.pi / 2], [1.0, 1.0], width=np.pi / 4,

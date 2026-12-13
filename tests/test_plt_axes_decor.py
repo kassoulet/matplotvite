@@ -413,6 +413,29 @@ def test_axes_margins_and_gridline_handles():
     ax.redraw_in_frame()
 
 
+def test_a_saved_gridline_goes_inert_after_clear():
+    fig, ax = plt.subplots()
+    ax.grid(True)
+    saved = ax.get_xgridlines()[0]
+    saved.set_color("red")
+    assert ax.get_xgridlines()[0].get_color() == "#ff0000"
+    ax.clear()
+    # Matplotlib answers with new gridline artists after `clear()`.
+    assert ax.get_xgridlines()[0] is not saved
+    saved.set_color("blue")
+    saved.set_visible(False)
+    # The old handle still takes the values, but nothing reads them.
+    assert saved.get_color() == "#0000ff" and not saved.get_visible()
+    ax.plot([0, 1], [0, 1])
+    ax.grid(True)
+    grid = ax.get_xgridlines()[0]
+    # The old handle no longer reaches the axes, so the new plot keeps the
+    # default grid colour the renderer reads from `rcParams["grid.color"]`.
+    assert grid.get_color() == plt.rcParams["grid.color"]
+    assert grid.get_visible()
+    plt.close(fig)
+
+
 def test_axes_label_outer_hides_inner_tick_labels():
     fig, axs = plt.subplots(2, 2)
     for ax in axs.ravel():

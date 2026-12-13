@@ -72,6 +72,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         if args:
             pos = 0
         self._artist_seq = 0
+        # Bumped by `clear()`; a gridline handle from an older build is stale.
+        self._grid_epoch = 0
         self.pos, self.lines, self.texts = pos, [], []
         self._subplotspec = None
         self.images, self.annotations = [], []
@@ -1221,6 +1223,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.tick_params_y.clear()
         self.tick_params_box.clear()
         self._artist_seq = 0
+        self._grid_epoch += 1
         self.legend_loc, self.legend_ncol = "best", 1
         self.legend_frameon, self.legend_fontsize = True, None
         self.legend_title, self.legend_title_fontsize = "", None
