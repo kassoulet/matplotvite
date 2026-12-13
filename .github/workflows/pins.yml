@@ -1,0 +1,86 @@
+name: Refresh the pinned requirements
+
+# The `.txt` files under `.github/requirements` are compiled output: `uv pip
+# compile` resolves them against live PyPI, so any upstream release makes the
+# committed pins stale and the `requirements` hook fails on the next push. That
+# turned `main` red twice for `filelock` alone (4.5.2 and 4.5.3). Recompile on a
+# schedule, so the drift arrives as a pull request instead of blocking someone
+# else's push.
+on:
+  schedule:
+    # Weekly, offset from CodeQL (Tue 03:17), Fuzz (Wed 04:41) and Scorecard
+    # (Mon 04:31).
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    name: refresh the pins
+    runs-on: ubuntu-latest
+    env:
+      # A pull request opened with `github.token` does not start the CI
+      # workflow, so its `prek checks` status never appears. Set a fine-grained
+      # token with contents and pull-requests write access to make CI run on the
+      # pull request; without it the pins are still refreshed and only the checks
+      # are missing.
+      GH_TOKEN: ${{ secrets.PIN_REFRESH_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Push the branch with the token above, not the one checkout would
+          # leave behind on its own.
+          token: ${{ env.GH_TOKEN }}
+      # `tools/check_requirements.py` runs `uv pip compile`, so install the
+      # version the `requirements` hook pins to get the same resolution.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+      - name: Recompile the pins
+        run: python3 tools/check_requirements.py --write
+      - name: Open or update the pull request
+        run: |
+          set -eu
+          if git diff --quiet; then
+            echo "the pins are current, nothing to refresh"
+            exit 0
+          fi
+          branch=pins-refresh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/requirements
+          git commit -F - <<'MESSAGE'
+          Refresh the pinned requirements
+
+          `uv pip compile` resolves the `.in` files against live PyPI, so an
+          upstream release makes the committed pins stale and the
+          `requirements` hook fails on the next push. Recompile them on a
+          schedule, so the drift arrives as a pull request instead.
+          MESSAGE
+          git push --force origin "HEAD:$branch"
+          # Each run replaces the branch, so an open pull request picks up the
+          # new pins by itself; only the first run has to open one.
+          number=$(gh pr list --head "$branch" --state open --json number \
+            --jq '.[].number' | head -n 1)
+          if [ -n "$number" ]; then
+            echo "updated the open pull request #$number"
+            exit 0
+          fi
+          body=$(cat <<'BODY'
+          The pinned requirement files are stale: a dependency released a new
+          version since the last refresh, so the `requirements` hook fails on the
+          next push. This PR recompiles them with the uv version that hook pins.
+
+          Merge it when the checks are green. Each weekly run replaces this
+          branch, so do not add commits here.
+          BODY
+          )
+          gh pr create --base main --head "$branch" \
+            --title "Refresh the pinned requirements" --body "$body"
