@@ -81,12 +81,15 @@ Before 1.0, a minor release may contain a breaking change; see
   full frame; the window also keeps a summary of every dense series between its
   frames, so a 2M-point series is read once and a preview frame draws in 20 ms
   instead of 49 ms. A pointer move lays the axes out once instead of twice,
-  which took the move's own work from 28 ms to 14 ms on a 2M-point figure. The
-  window draws the pixels the renderer writes instead of encoding and decoding
-  a PNG for every frame. Every frame is
-  now drawn in a background task, so the window keeps answering the pointer
-  while a large figure is drawn; one frame is drawn at a time, and a frame
-  older than the one on screen is dropped. The full frame follows when the
+  which took the move's own work from 28 ms to 14 ms on a 2M-point figure, and
+  a frame drawn at fixed limits no longer scans every point to find a data
+  range it will not use: on the same figure a frame drawn while the view moves
+  took 9 ms instead of 20 ms, and the sharp frame that follows 44 ms instead of
+  76 ms. The window draws the pixels the renderer writes instead of encoding
+  and decoding a PNG for every frame. Every frame is now drawn in a background
+  task, so the window keeps answering the pointer while a large figure is
+  drawn; one frame is drawn at a time, and a frame older than the one on
+  screen is dropped. The full frame follows when the
   gesture stops, at once when a drag is released.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the

@@ -120,6 +120,21 @@ pub fn aspect_datalim(
     }
 }
 
+/// The data ranges a drawn frame needs.
+///
+/// This is [`panel_ranges`], unless an explicit limit fixes both axes: then
+/// [`axis_bounds`] ignores the ranges, and the scan is skipped. The scan reads
+/// every point of the panel and is the largest cost of a frame on a dense
+/// figure, and a gesture sets both limits, so every frame that follows the
+/// pointer skips it. The values returned are placeholders, and must only reach
+/// `axis_bounds` with the limits that skip them.
+pub fn panel_ranges_for_frame(p: &Panel) -> (f64, f64, f64, f64) {
+    if p.x.lim.is_some() && p.y.lim.is_some() {
+        return (0.0, 1.0, 0.0, 1.0);
+    }
+    panel_ranges(p)
+}
+
 /// Raw data ranges for a panel: series values plus image extents. Explicit
 /// limits are applied later by [`axis_bounds`], after any log transform.
 pub fn panel_ranges(p: &Panel) -> (f64, f64, f64, f64) {
@@ -320,7 +335,30 @@ pub fn tick_target(pixels: f64, pixels_per_label: f64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Series;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_frame_at_fixed_limits_skips_the_data_scan() {
+        let panel = Panel {
+            series: vec![Series {
+                x: vec![5.0, 6.0].into(),
+                y: vec![7.0, 8.0].into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut fixed = panel.clone();
+        fixed.x.lim = Some((1.0, 2.0));
+        fixed.y.lim = Some((3.0, 4.0));
+        // Both axes are fixed, so a frame takes the limits and reads no data,
+        // and the values are not the data's range.
+        assert_eq!(panel_ranges_for_frame(&fixed), (0.0, 1.0, 0.0, 1.0));
+        assert_eq!(panel_ranges(&fixed), (5.0, 6.0, 7.0, 8.0));
+        // A free axis still autoscales from the data, so the scan stays.
+        fixed.y.lim = None;
+        assert_eq!(panel_ranges_for_frame(&fixed), (5.0, 6.0, 7.0, 8.0));
+    }
 
     #[test]
     fn padded_range_adds_five_percent_on_each_side() {

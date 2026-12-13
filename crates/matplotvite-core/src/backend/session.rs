@@ -14,7 +14,7 @@ use plotters_backend::{BackendColor, BackendCoord, DrawingErrorKind};
 
 use crate::decimate::DecimationCache;
 use crate::draw::measure_axes;
-use crate::layout::{axis_bounds, panel_ranges};
+use crate::layout::{axis_bounds, panel_ranges_for_frame};
 use crate::model::{AxisSpec, Panel, PlotArea, RenderOptions};
 use crate::raster::{direct_eligible, panel_rect, PanelRect};
 use crate::render::{render_figure, render_rgba_cached, Detail, RenderError};
@@ -474,7 +474,8 @@ fn log_base(panel: &Panel) -> f64 {
 /// The visible ranges in the space the renderer lays the axes out in.
 fn axis_limits(panel: &Panel) -> ((f64, f64), (f64, f64)) {
     let base = log_base(panel);
-    let (x0, x1, y0, y1) = panel_ranges(panel);
+    // A gesture sets the limits it moves, so a step reads no data range.
+    let (x0, x1, y0, y1) = panel_ranges_for_frame(panel);
     let x = axis_bounds(
         (to_axis(&panel.x, x0, base), to_axis(&panel.x, x1, base)),
         panel

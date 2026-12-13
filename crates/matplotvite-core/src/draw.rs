@@ -5,7 +5,9 @@ use plotters::style::IntoFont;
 
 use crate::color::color;
 use crate::image::{base64, image_png_for_size, image_rgb};
-use crate::layout::{aspect_datalim, auto_ticks, axis_bounds, panel_ranges, range, tick_target};
+use crate::layout::{
+    aspect_datalim, auto_ticks, axis_bounds, panel_ranges_for_frame, range, tick_target,
+};
 use crate::model::{
     DrawStyle, LegendEntry, LegendSwatch, Marker, OwnedArray1, Panel, PlotArea, PngCompression,
 };
@@ -134,7 +136,9 @@ where
         .map(|c| c.rgba())
         .unwrap_or_else(|| color("#000000"));
     let twin_reserve = p.twin_reserve.as_str();
-    let (mut x0, mut x1, mut y0, mut y1) = panel_ranges(p);
+    // A panel whose limits are fixed needs no data range: the scan of every
+    // point is skipped, and `axis_bounds` below takes the limits.
+    let (mut x0, mut x1, mut y0, mut y1) = panel_ranges_for_frame(p);
     // Log axes are laid out in log10 space: the ranges and every mapped point are
     // transformed, and the tick labels are converted back to powers of ten.
     let base = if p.log_base > 1.0 { p.log_base } else { 10.0 };
