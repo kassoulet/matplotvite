@@ -407,8 +407,6 @@ enum Message {
     Event(Event),
     Home,
     Save,
-    /// The bar's close button, which ends the window.
-    Close,
     /// One step of the headless test hook.
     Test(usize),
     /// The window's id, its screen's size in logical pixels, and the pixels it
@@ -456,7 +454,6 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
             state.save();
             Task::none()
         }
-        Message::Close => iced::exit(),
         Message::Test(step) => state.test_step(step),
         Message::Screen(id, screen, scale) => state.opened(id, screen, scale),
         Message::Frame(frame) => state.drew(frame),
@@ -473,15 +470,13 @@ fn bar_button(label: &'static str, message: Message) -> Element<'static, Message
 }
 
 fn view(state: &Figure) -> Element<'_, Message> {
+    // The window keeps the platform's title bar, so the close button sits there
+    // as in any other app; the bar holds only what the figure needs.
     let bar = row![
         bar_button("Home", Message::Home),
         bar_button("Save", Message::Save),
         text(&state.readout).size(11),
         text(&state.status).size(11),
-        // The close button sits at the right edge, away from the buttons the
-        // gestures use.
-        iced::widget::Space::new().width(Length::Fill),
-        bar_button("Close", Message::Close),
     ]
     .width(Length::Fill)
     .spacing(6)
@@ -546,6 +541,9 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
         .subscription(subscription)
         .window(window::Settings {
             size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
+            // The platform draws the decorations, so the title bar holds the
+            // close button and the window ends the way any other window does.
+            decorations: true,
             ..window::Settings::default()
         })
         .run()

@@ -13,7 +13,8 @@ The window needs a display server and a build with the ``iced`` feature:
     maturin develop --release --features iced
     python examples/show.py
 
-Then use the bar above the figure (Home, Save and Close) or these gestures:
+Then use the bar above the figure (Home and Save), the window's close button,
+or these gestures:
 
 - wheel: zoom about the pointer (Shift limits it to x, Ctrl to y)
 - the bar shows the data under the pointer as it moves
