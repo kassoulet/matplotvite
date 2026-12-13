@@ -429,8 +429,8 @@ class Figure:
         and the figure is drawn again in the window. The arrow keys pan and
         plus and minus zoom, on the panel under the pointer. A bar above the
         figure has Home and Save buttons and shows the data values under the
-        pointer, and the window keeps its title bar, so the close button sits
-        there. Ctrl+S, or Cmd+S on macOS, writes `matplotvite-figure.png` in
+        pointer, and the window draws its own title bar, with a close button at
+        its right. Ctrl+S, or Cmd+S on macOS, writes `matplotvite-figure.png` in
         the working directory, and a taken name gets a number: the figure is
         written at its own size and at the current limits, and the window shows
         the saved path. The window has no file dialog. A build without a

@@ -12,10 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use iced::alignment::{Horizontal, Vertical};
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::mouse::{self, Button, ScrollDelta};
-use iced::widget::{button, column, row, text};
-use iced::{window, Element, Event, Length, Point, Size, Subscription, Task};
+use iced::widget::{button, column, container, mouse_area, row, text, Space, Stack};
+use iced::{
+    window, Background, Color, Element, Event, Length, Point, Size, Subscription, Task, Theme,
+};
 
 use super::save::{self, save_frame, working_dir};
 use super::{
@@ -23,8 +26,20 @@ use super::{
     BAR_HEIGHT,
 };
 
-/// Window title shown by the platform.
+/// Window title shown in the title bar.
 const TITLE: &str = "Matplotvite";
+
+/// Height of the title bar the window draws itself, in pixels.
+const TITLE_HEIGHT: f32 = 26.0;
+
+/// The rows the window keeps above the figure: its title bar and its bar.
+const CHROME_HEIGHT: f32 = TITLE_HEIGHT + BAR_HEIGHT;
+
+/// Width of the title bar's close button, in pixels.
+const CLOSE_WIDTH: f32 = 32.0;
+
+/// Width of a border that resizes the window, in pixels.
+const GRIP: f32 = 5.0;
 
 /// How long the test hook waits between two gestures, so the window can draw.
 const TEST_STEP: Duration = Duration::from_millis(100);
@@ -111,6 +126,9 @@ struct Figure {
     size: Size,
     /// The directory of the test hook, when it runs.
     test: Option<PathBuf>,
+    /// The window's id, which the title bar uses to move, resize and maximize
+    /// the window. The window reports it when it opens.
+    window: Option<window::Id>,
     /// The frames the window wants and the one job that draws them.
     frames: Frames,
 }
@@ -128,8 +146,9 @@ impl Figure {
             readout: String::new(),
             status: String::new(),
             scale: 1.0,
-            size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
+            size: Size::new(width as f32, height as f32 + CHROME_HEIGHT),
             test: test_window_dir(),
+            window: None,
             frames: Frames::default(),
         }
     }
@@ -177,7 +196,7 @@ impl Figure {
         let pixels = |length: f32| (length * self.scale).round().max(1.0) as u32;
         let width = pixels(size.width);
         let height = pixels(size.height)
-            .saturating_sub(pixels(BAR_HEIGHT))
+            .saturating_sub(pixels(CHROME_HEIGHT))
             .max(1);
         if self.session.resize(width, height) {
             return self.redraw();
@@ -204,6 +223,7 @@ impl Figure {
     /// that no display holds, so the window is cut to the screen first; the
     /// figure is then drawn once, at the size it ends up with.
     fn opened(&mut self, id: window::Id, screen: Option<Size>, scale: f32) -> Task<Message> {
+        self.window = Some(id);
         let fitted = screen.and_then(|screen| fit_window(self.size, screen));
         if let Some(size) = fitted {
             self.size = size;
@@ -231,7 +251,7 @@ impl Figure {
     ///
     /// Returns true when the view moved, so the caller draws it again.
     fn follow(&mut self, position: Point) -> bool {
-        let y = (f64::from(position.y) - f64::from(BAR_HEIGHT)) * f64::from(self.scale);
+        let y = (f64::from(position.y) - f64::from(CHROME_HEIGHT)) * f64::from(self.scale);
         self.on_bar = y < 0.0;
         if self.on_bar {
             // The bar holds no data, and a drag pauses while the pointer is on
@@ -394,6 +414,22 @@ impl Figure {
         task
     }
 
+    /// Drag the window by its title bar, as a window manager does.
+    fn drag_window(&mut self) -> Task<Message> {
+        self.window.map_or_else(Task::none, window::drag)
+    }
+
+    /// Maximize the window, or put it back, on a double click of its title.
+    fn maximize(&mut self) -> Task<Message> {
+        self.window.map_or_else(Task::none, window::toggle_maximize)
+    }
+
+    /// Resize the window from one of its borders.
+    fn resize_window(&mut self, direction: window::Direction) -> Task<Message> {
+        self.window
+            .map_or_else(Task::none, |id| window::drag_resize(id, direction))
+    }
+
     /// Save the figure at its own size, at the limits on screen.
     fn save(&mut self) {
         let dir = working_dir();
@@ -407,6 +443,15 @@ enum Message {
     Event(Event),
     Home,
     Save,
+    /// The title bar's close button, which ends the window.
+    Close,
+    /// A press on the title bar, which moves the window.
+    Drag,
+    /// A double click on the title bar, which maximizes the window or puts it
+    /// back.
+    Maximize,
+    /// A press on one of the window's borders, which resizes it.
+    Resize(window::Direction),
     /// One step of the headless test hook.
     Test(usize),
     /// The window's id, its screen's size in logical pixels, and the pixels it
@@ -454,6 +499,10 @@ fn update(state: &mut Figure, message: Message) -> Task<Message> {
             state.save();
             Task::none()
         }
+        Message::Close => iced::exit(),
+        Message::Drag => state.drag_window(),
+        Message::Maximize => state.maximize(),
+        Message::Resize(direction) => state.resize_window(direction),
         Message::Test(step) => state.test_step(step),
         Message::Screen(id, screen, scale) => state.opened(id, screen, scale),
         Message::Frame(frame) => state.drew(frame),
@@ -469,9 +518,126 @@ fn bar_button(label: &'static str, message: Message) -> Element<'static, Message
         .into()
 }
 
+/// The close button's look: it shows nothing until the pointer is on it, then
+/// the red of a window's own close button.
+fn close_style(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = button::Style {
+        text_color: theme.extended_palette().background.weak.text,
+        ..button::Style::default()
+    };
+    if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        style.background = Some(Background::Color(Color::from_rgb(0.78, 0.16, 0.16)));
+        style.text_color = Color::WHITE;
+    }
+    style
+}
+
+/// The window's own decorations: the title, which moves the window, and the
+/// close button at the right edge.
+fn title_bar() -> Element<'static, Message> {
+    let handle = mouse_area(
+        container(text(TITLE).size(11))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding([0, 8])
+            .align_y(Vertical::Center),
+    )
+    .on_press(Message::Drag)
+    .on_double_click(Message::Maximize)
+    .interaction(mouse::Interaction::Grab);
+    let close = button(text("\u{2715}").size(12))
+        .width(Length::Fixed(CLOSE_WIDTH))
+        .height(Length::Fill)
+        .padding(0)
+        .style(close_style)
+        .on_press(Message::Close);
+    container(
+        row![handle, close]
+            .spacing(0)
+            .height(Length::Fixed(TITLE_HEIGHT)),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(theme.extended_palette().background.weak.color.into()),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// One border of the window: a press on it resizes the window, which a window
+/// without platform decorations cannot do otherwise.
+fn grip(direction: window::Direction) -> Element<'static, Message> {
+    use window::Direction;
+    let corner = GRIP * 2.0;
+    let (width, height, x, y, interaction) = match direction {
+        Direction::North => (
+            Length::Fill,
+            Length::Fixed(GRIP),
+            Horizontal::Left,
+            Vertical::Top,
+            mouse::Interaction::ResizingVertically,
+        ),
+        Direction::South => (
+            Length::Fill,
+            Length::Fixed(GRIP),
+            Horizontal::Left,
+            Vertical::Bottom,
+            mouse::Interaction::ResizingVertically,
+        ),
+        Direction::West => (
+            Length::Fixed(GRIP),
+            Length::Fill,
+            Horizontal::Left,
+            Vertical::Top,
+            mouse::Interaction::ResizingHorizontally,
+        ),
+        Direction::East => (
+            Length::Fixed(GRIP),
+            Length::Fill,
+            Horizontal::Right,
+            Vertical::Top,
+            mouse::Interaction::ResizingHorizontally,
+        ),
+        Direction::NorthWest => (
+            Length::Fixed(corner),
+            Length::Fixed(corner),
+            Horizontal::Left,
+            Vertical::Top,
+            mouse::Interaction::ResizingDiagonallyUp,
+        ),
+        Direction::NorthEast => (
+            Length::Fixed(corner),
+            Length::Fixed(corner),
+            Horizontal::Right,
+            Vertical::Top,
+            mouse::Interaction::ResizingDiagonallyDown,
+        ),
+        Direction::SouthWest => (
+            Length::Fixed(corner),
+            Length::Fixed(corner),
+            Horizontal::Left,
+            Vertical::Bottom,
+            mouse::Interaction::ResizingDiagonallyDown,
+        ),
+        Direction::SouthEast => (
+            Length::Fixed(corner),
+            Length::Fixed(corner),
+            Horizontal::Right,
+            Vertical::Bottom,
+            mouse::Interaction::ResizingDiagonallyUp,
+        ),
+    };
+    let area = mouse_area(Space::new().width(width).height(height))
+        .on_press(Message::Resize(direction))
+        .interaction(interaction);
+    container(area)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(x)
+        .align_y(y)
+        .into()
+}
+
 fn view(state: &Figure) -> Element<'_, Message> {
-    // The window keeps the platform's title bar, so the close button sits there
-    // as in any other app; the bar holds only what the figure needs.
     let bar = row![
         bar_button("Home", Message::Home),
         bar_button("Save", Message::Save),
@@ -482,16 +648,31 @@ fn view(state: &Figure) -> Element<'_, Message> {
     .spacing(6)
     .padding(2)
     .height(Length::Fixed(BAR_HEIGHT));
-    // The bar takes the top, so the figure starts under it and its pixels map
-    // one to one, with no offset math in the renderer.
-    column![
+    // The title bar takes the top and the bar follows it, so the figure starts
+    // under both and its pixels map one to one, with no offset in the renderer.
+    let content = column![
+        title_bar(),
         bar,
         iced::widget::image(state.image.clone())
             .width(Length::Fill)
             .height(Length::Fill),
     ]
-    .spacing(0)
-    .into()
+    .spacing(0);
+    // The window draws its own decorations, so its borders resize it.
+    let mut window = Stack::with_children([content.into()]);
+    for direction in [
+        window::Direction::North,
+        window::Direction::South,
+        window::Direction::West,
+        window::Direction::East,
+        window::Direction::NorthWest,
+        window::Direction::NorthEast,
+        window::Direction::SouthWest,
+        window::Direction::SouthEast,
+    ] {
+        window = window.push(grip(direction));
+    }
+    window.into()
 }
 
 fn subscription(_state: &Figure) -> Subscription<Message> {
@@ -500,10 +681,10 @@ fn subscription(_state: &Figure) -> Subscription<Message> {
 
 /// Show an interactive session in an Iced window, and block until it closes.
 ///
-/// The window starts at the figure's size plus the bar, capped to fit a typical
-/// screen, and is then capped again to the screen it opened on, in that
-/// screen's own pixels. A resize lays the figure out again at the window's
-/// size, so the image is never stretched.
+/// The window starts at the figure's size plus its title bar and bar, capped
+/// to fit a typical screen, and is then capped again to the screen it opened
+/// on, in that screen's own pixels. A resize lays the figure out again at the
+/// window's size, so the image is never stretched.
 pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
     require_display()?;
     let (width, height) = session.size();
@@ -540,10 +721,11 @@ pub(super) fn show_session(mut session: Session) -> Result<(), ShowError> {
         .title(TITLE)
         .subscription(subscription)
         .window(window::Settings {
-            size: Size::new(width as f32, height as f32 + BAR_HEIGHT),
-            // The platform draws the decorations, so the title bar holds the
-            // close button and the window ends the way any other window does.
-            decorations: true,
+            size: Size::new(width as f32, height as f32 + CHROME_HEIGHT),
+            // The view draws the decorations, so the title bar and its close
+            // button look the same on every platform, including a session that
+            // draws no title bar of its own.
+            decorations: false,
             ..window::Settings::default()
         })
         .run()
@@ -618,11 +800,11 @@ mod tests {
             read("key-zoom.png"),
             "the plus key must zoom"
         );
-        // The window grows by the bar, so a 300 px window keeps 278 px.
+        // The window grows by its title bar and bar, so 300 px keeps 252 px.
         assert_eq!(
             &read("resize.png")[16..24],
-            &[0, 0, 1, 144, 0, 0, 1, 22],
-            "a resize must draw a 400x278 figure"
+            &[0, 0, 1, 144, 0, 0, 0, 252],
+            "a resize must draw a 400x252 figure"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -632,7 +814,7 @@ mod tests {
     #[test]
     fn a_window_bigger_than_its_screen_is_clamped() {
         // 1440x900 plus the bar, on a screen that shows 960x540 logical pixels.
-        let asked = Size::new(1440.0, 900.0 + BAR_HEIGHT);
+        let asked = Size::new(1440.0, 900.0 + CHROME_HEIGHT);
         assert_eq!(
             fit_window(asked, Size::new(960.0, 540.0)),
             Some(Size::new(960.0, 540.0))
@@ -643,7 +825,7 @@ mod tests {
             Some(Size::new(1440.0, 540.0))
         );
         // A window that fits is left alone.
-        assert_eq!(fit_window(asked, Size::new(1440.0, 922.0)), None);
+        assert_eq!(fit_window(asked, Size::new(1440.0, 948.0)), None);
         assert_eq!(fit_window(asked, Size::new(1920.0, 1080.0)), None);
     }
 
@@ -652,17 +834,17 @@ mod tests {
     #[test]
     fn a_high_density_screen_draws_the_figure_at_its_own_pixels() {
         let mut figure = figure(std::env::temp_dir());
-        let _ = figure.resize(Size::new(640.0, 300.0 + BAR_HEIGHT));
+        let _ = figure.resize(Size::new(640.0, 300.0 + CHROME_HEIGHT));
         assert_eq!(figure.session.size(), (640, 300));
         let _ = figure.rescale(2.0);
         assert_eq!(figure.session.size(), (1280, 600));
         // The pointer is logical and the figure is physical, so the pointer
         // lands on the pixel it points at.
-        figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
+        figure.follow(Point::new(320.0, CHROME_HEIGHT + 150.0));
         assert_eq!(figure.cursor, (640.0, 300.0));
         let _ = figure.rescale(1.0);
         assert_eq!(figure.session.size(), (640, 300));
-        figure.follow(Point::new(320.0, BAR_HEIGHT + 150.0));
+        figure.follow(Point::new(320.0, CHROME_HEIGHT + 150.0));
         assert_eq!(figure.cursor, (320.0, 150.0));
     }
 
@@ -730,7 +912,7 @@ mod tests {
         let frame = figure.session.job().render().expect("a frame");
         let _ = figure.drew(Some(frame));
         assert!(figure.frames.drawing());
-        let _ = figure.resize(Size::new(500.0, 400.0 + BAR_HEIGHT));
+        let _ = figure.resize(Size::new(500.0, 400.0 + CHROME_HEIGHT));
         assert_eq!(figure.session.size(), (500, 400));
         assert!(
             figure.frames.waiting(),
@@ -767,14 +949,14 @@ mod tests {
         let before = frame(&figure);
         // Press on the right panel and drag 40 px to the right. The window puts
         // the figure under the bar, so a figure pixel is the bar's height lower.
-        let on_figure = |x: f32, y: f32| Point::new(x, y + BAR_HEIGHT);
+        let on_figure = |x: f32, y: f32| Point::new(x, y + CHROME_HEIGHT);
         figure.follow(on_figure(480.0, 150.0));
         figure.press();
         figure.follow(on_figure(520.0, 150.0));
         let panned = frame(&figure);
         assert_ne!(before, panned, "the drag must pan");
         // Go up onto the bar, then come back to the same figure pixel.
-        figure.follow(Point::new(520.0, BAR_HEIGHT / 2.0));
+        figure.follow(Point::new(520.0, CHROME_HEIGHT / 2.0));
         assert!(figure.on_bar, "a pointer on the bar is not on the figure");
         figure.follow(on_figure(520.0, 150.0));
         assert!(!figure.on_bar, "the pointer is back on the figure");

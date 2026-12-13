@@ -94,8 +94,8 @@ matplotlib program runs unchanged too:
 
 The window follows its own size and draws the figure again on every change.
 A white bar above the figure has ``Home`` and ``Save`` buttons and shows the
-data values under the pointer, and the window keeps its title bar, so the close
-button sits there. The same actions work as gestures:
+data values under the pointer, and the window draws its own title bar above it,
+with a close button at its right. The same actions work as gestures:
 
 .. list-table::
    :header-rows: 1

@@ -44,7 +44,7 @@ everything underneath:
   feature yet, so build the extension from a source checkout with
   `maturin develop --release --features iced`. The window shows a small bar
   with Home and Save buttons and a readout of the cursor's x and y values. The
-  close button is the window's own, in its title bar.
+  window draws its own title bar, with a close button at its right.
 - **Not 3-D.** `Axes3D` accepts the API but draws flat. `tripcolor`/`tricontour`
   and other specialised matplotlib modules are not implemented.
 - **Not finished.** The project is experimental and does not cover the full
@@ -124,8 +124,8 @@ zooms about the pointer, a drag pans, `Home` resets, the
 arrow keys pan and `+`/`-` zoom. `Ctrl+S` (`Cmd+S` on macOS) writes
 `matplotvite-figure.png` in the working directory and shows the path it wrote.
 A bar at the top, above the figure, has Home and Save buttons and shows the
-cursor's x and y values. The window keeps the platform's title bar, so the
-close button is the one any window has. See
+cursor's x and y values. The window draws its own title bar above that bar, with
+a close button at its right. See
 [`examples/show.py`](examples/show.py).
 
 The [installation and quickstart guide](https://kassoulet.github.io/matplotvite/api/quickstart.html)
@@ -157,9 +157,9 @@ Add `--features iced` to build the window backend, so `show()` opens a window
 instead of warning: `maturin develop --release --features iced`. The window
 draws with tiny-skia on the CPU and needs no system packages: it loads the
 display libraries when it opens. It has a bar above the figure with Home and
-Save buttons and a readout of the cursor's x and y values, the close button
-sits in the window's title bar, and it has no file dialog, so Ctrl+S writes
-`matplotvite-figure.png` in the working directory.
+Save buttons and a readout of the cursor's x and y values, the window's own
+title bar has a close button at its right, and it has no file dialog, so Ctrl+S
+writes `matplotvite-figure.png` in the working directory.
 
 ### Python support
 

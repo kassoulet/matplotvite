@@ -157,8 +157,8 @@ mod iced_window {
         assert_ne!(key_panned, key_zoomed, "the plus key must zoom the view");
         assert_eq!(
             png_size(&resized),
-            (400 * scale, 278 * scale),
-            "a resize must draw the figure at the window's new size, under the 22 px bar"
+            (400 * scale, 252 * scale),
+            "a resize must draw the figure at the window's new size, under the title bar and bar"
         );
         let saved = read("matplotvite-figure.png");
         assert_eq!(
