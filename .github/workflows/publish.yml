@@ -4,8 +4,16 @@ on:
   push:
     tags:
       - "v*"
-  # Re-run an interrupted upload for an existing tag without tagging again.
+  # Re-run an interrupted upload for an existing tag without tagging again, or
+  # run the whole path with `dry_run` set to check it without publishing.
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: >-
+          Download the CI artifacts, run twine check and the wheel smoke test,
+          then stop before the upload
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -144,12 +152,21 @@ jobs:
           print(f"matplotvite {matplotvite.__version__} rendered {len(png)} PNG bytes")
           PY
       - name: Attest wheel and sdist provenance
+        if: ${{ !inputs.dry_run }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.whl
             dist/*.tar.gz
+      # A dry run stops here: everything above this line is what the checks and
+      # the smoke test read, and nothing below it may touch PyPI or a release.
+      - name: Dry run, nothing uploaded
+        if: ${{ inputs.dry_run }}
+        run: |
+          ls -l dist
+          echo "Dry run: twine check and the wheel smoke test passed, nothing was uploaded." >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the wheels and sdist to PyPI
+        if: ${{ !inputs.dry_run }}
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           command: upload
@@ -157,8 +174,9 @@ jobs:
           args: --skip-existing --non-interactive dist/*
       - name: Create or update the GitHub release
         # Only a tagged run names a release; a manual PyPI re-upload must not
-        # invent one for the branch it happened to run from.
-        if: github.ref_type == 'tag'
+        # invent one for the branch it happened to run from, and a dry run
+        # publishes nothing at all.
+        if: ${{ github.ref_type == 'tag' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -175,8 +193,9 @@ jobs:
   sbom:
     name: SBOM
     needs: publish
-    # A manual dispatch has no GitHub release to attach the SBOM to.
-    if: github.ref_type == 'tag'
+    # A manual dispatch has no GitHub release to attach the SBOM to, and a dry
+    # run must not touch a release either.
+    if: ${{ github.ref_type == 'tag' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
