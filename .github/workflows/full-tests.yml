@@ -1,0 +1,108 @@
+name: Full test suite
+
+# CI's wheel matrix runs `pytest` against the installed wheel on every
+# supported interpreter, but three groups of tests cannot pass there:
+#   - `tests/test_gallery_smoke.py` is skipped unless `--galleries` is given;
+#   - `tests/test_sdist.py` skips when maturin is absent;
+#   - the harvest, parity and visual-comparison tests skip without the
+#     Matplotlib sdist and the gallery checkouts.
+# This workflow runs the whole suite, gallery regeneration included, on the
+# newest supported interpreter only, from a source build with maturin present.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full:
+    name: full suite (py3.14)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
+      - name: Cache the Matplotlib sdist and tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dist/sdist
+            dist/mpl-sdist
+          key: mpl-sdist-3.11.2
+      - name: Cache the Matplotlib and Seaborn examples
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dist/mpl-src
+            dist/sns-src
+          key: galleries-mpl-3.11.2-sns-0.13.2
+      - name: Build the extension and install the test dependencies
+        # The wheel jobs cover the installed wheel, so this one tests the source
+        # build. maturin also has to be installed for `tests/test_sdist.py`,
+        # which builds an sdist instead of skipping.
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          uv pip install --require-hashes -r .github/requirements/build.txt
+          uv pip install --require-hashes -r .github/requirements/test.txt
+          # The visual-comparison test also needs its comparison toolchain.
+          uv pip install --require-hashes -r .github/requirements/corpus.txt
+          maturin develop --release
+      - name: Fetch the Matplotlib sdist
+        run: |
+          if find dist/mpl-sdist -path '*/lib/matplotlib/tests' -type d | grep -q .; then
+            exit 0
+          fi
+          # Pinned to the immutable files.pythonhosted.org URL and checked
+          # against PyPI's published SHA-256 instead of resolving through pip.
+          mkdir -p dist/sdist dist/mpl-sdist
+          curl -fsSL -o dist/sdist/matplotlib-3.11.2.tar.gz \
+            https://files.pythonhosted.org/packages/e7/c8/9aa712a0afb882649424dd8de8ad9aa6235e796e84c6052e8f6dc1598d0d/matplotlib-3.11.2.tar.gz
+          echo "cec596316640f2b394b8f0daa0ea61a8eae82d017b620b9f202befb972a59ea4  dist/sdist/matplotlib-3.11.2.tar.gz" | sha256sum -c -
+          tar -xzf dist/sdist/matplotlib-3.11.2.tar.gz -C dist/mpl-sdist
+      - name: Fetch the Matplotlib examples
+        run: |
+          if [ -d dist/mpl-src/galleries/examples ]; then
+            exit 0
+          fi
+          git clone --depth 1 --filter=blob:none --sparse -b v3.11.2 \
+            https://github.com/matplotlib/matplotlib dist/mpl-src
+          git -C dist/mpl-src sparse-checkout set galleries/examples
+      - name: Fetch the Seaborn examples
+        run: |
+          if [ -d dist/sns-src/examples ]; then
+            exit 0
+          fi
+          git clone --depth 1 --filter=blob:none --sparse -b v0.13.2 \
+            https://github.com/mwaskom/seaborn dist/sns-src
+          git -C dist/sns-src sparse-checkout set examples
+      - name: Run every test, gallery regeneration included
+        env:
+          MPLBACKEND: Agg
+          # The 3.14 leg of the wheel matrix installs the pinned Matplotlib, so
+          # the conformance snapshot must match it here too instead of skipping.
+          MPLVITE_CONFORMANCE_STRICT: "1"
+        run: |
+          . .venv/bin/activate
+          python -m pytest -q -rs --galleries
