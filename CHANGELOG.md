@@ -11,6 +11,11 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Added
 
+- A free-threaded `cp314-cp314t` wheel for Linux x86_64 is published next to the
+  stable-ABI wheels. A free-threaded CPython 3.14 cannot load the `cp310-abi3`
+  wheel, because the stable ABI does not cover free-threaded builds before 3.15,
+  so those users had to build from source. The full test suite also runs on the
+  free-threaded 3.14 build now.
 - `Figure.legend()` draws a real figure-level legend. It lists every labelled
   artist of every axes in axes order, or the handles it is given, and places
   the box by `loc` or `bbox_to_anchor` in figure fractions. Each row's swatch

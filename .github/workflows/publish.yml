@@ -87,6 +87,15 @@ jobs:
             target: x86_64-unknown-linux-gnu
             manylinux: auto
             interpreter: python3.13
+          # Free-threaded CPython 3.14 cannot load the stable-ABI wheel, because
+          # abi3 does not cover it before 3.15, so it gets its own wheel. One
+          # platform only: free-threaded users elsewhere install from the sdist.
+          - name: linux-x86_64-cp314t
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: auto
+            interpreter: python3.14t
+            free_threaded: true
           - name: linux-aarch64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
@@ -130,7 +139,13 @@ jobs:
           # Same stable-ABI wheel as CI: one cp310-abi3 build serves every
           # interpreter above 3.10, so the matrix only varies by platform.
           # musllinux cross images autodetect Python; manylinux needs it named.
-          args: --release --out dist ${{ matrix.interpreter && format('--interpreter {0}', matrix.interpreter) || '' }}
+          # The free-threaded entry names a 3.14t interpreter and drops the
+          # default `abi3` feature, which that interpreter cannot use, so maturin
+          # tags its wheel cp314-cp314t instead of cp310-abi3.
+          args: >-
+            --release --out dist
+            ${{ matrix.interpreter && format('--interpreter {0}', matrix.interpreter) || '' }}
+            ${{ matrix.free_threaded && '--no-default-features --features python' || '' }}
       - name: Build the sdist
         # The tarball is platform independent, so exactly one job builds it.
         if: matrix.name == 'linux-x86_64'
