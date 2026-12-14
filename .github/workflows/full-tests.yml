@@ -8,10 +8,18 @@ name: Full test suite
 #     Matplotlib sdist and the gallery checkouts.
 # This workflow runs the whole suite, gallery regeneration included, on the
 # newest supported interpreter only, from a source build with maturin present.
+#
+# It runs on main, nightly and on request, not on pull requests: it takes around
+# 20 minutes, and the pull request checks already cover the same tests through
+# the wheel matrix. A nightly run keeps the skipped tests covered even on quiet
+# days.
 
 on:
   push:
-  pull_request:
+    branches: [main]
+  schedule:
+    # Nightly, at 02:19 UTC, so it does not start with the weekly runs.
+    - cron: "19 2 * * *"
   workflow_dispatch:
 
 permissions:
