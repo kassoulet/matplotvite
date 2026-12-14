@@ -153,6 +153,10 @@ jobs:
       - name: Run the test suite
         env:
           MPLBACKEND: Agg
+          # The snapshot is pinned to Matplotlib 3.11.2 on Python 3.14, and the
+          # free-threaded build reports the same pair, so a mismatch here must
+          # fail instead of skipping like it does outside CI.
+          MPLVITE_CONFORMANCE_STRICT: "1"
         run: |
           . .venv/bin/activate
           # Fail loudly if the interpreter still holds the GIL, because then this
