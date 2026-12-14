@@ -119,7 +119,7 @@ uv pip install maturin numpy
 maturin develop --release
 ```
 
-The build needs Rust 1.88+ (the MSRV), `maturin`, and CPython with development
+The build needs Rust 1.89+ (the MSRV), `maturin`, and CPython with development
 headers.
 
 ### Python support
@@ -221,7 +221,7 @@ NumPy.
 | Text | `ab_glyph` plus the `usvg`/`svg2pdf` font stack | Rust; only the embedded DejaVu Sans and Geist faces are loaded |
 | Data / parallelism | `ndarray`, `rayon` | Rust |
 | Fonts | DejaVu Sans regular/bold, Geist serif/mono TTFs | Bitstream Vera / OFL, embedded in the binary (see `assets/fonts/`) |
-| Build | Rust 1.88+ (MSRV), `maturin`, CPython (with development headers) | NumPy is only needed to import the built module |
+| Build | Rust 1.89+ (MSRV), `maturin`, CPython (with development headers) | NumPy is only needed to import the built module |
 
 The font stack also pulls in `fontdb`, `ttf-parser`, `rustybuzz`, `subsetter`,
 `libc` and `memmap2` indirectly. They are not direct dependencies and need no
@@ -622,7 +622,7 @@ hand-assembled PDF path is not changed on its own.
 CI also runs `cargo deny check` to enforce the licence, duplicate-version,
 banned-crate and registry-source policies. The `svg2pdf 0.13` dependency tree
 is the one documented exception to the duplicate-version rule. The MSRV check
-compiles with Rust 1.88.
+compiles with Rust 1.89.
 
 ## Contributing
 

@@ -41,6 +41,9 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
+- The minimum supported Rust version is 1.89, because `usvg` 0.51 requires it.
+  `usvg` 0.51 takes the font database as a resolver next to the options now,
+  instead of a field inside them.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps

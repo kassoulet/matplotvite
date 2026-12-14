@@ -735,13 +735,21 @@ fn figure_images_fragment(size: (u32, u32), images: &[FigureImage]) -> Result<St
     Ok(out)
 }
 
-/// Geometric bounds of the drawn content, including strokes and text, in\n/// canvas pixels. The figure background is deliberately absent from `svg`.
-fn svg_bounds(svg: &str, (w, h): (u32, u32)) -> Option<Bbox> {
-    let opts = usvg::Options {
-        fontdb: fontdb(),
+/// Parse `svg` with the embedded font database.
+///
+/// usvg takes the fonts as a resolver next to the options, not inside them.
+fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
+    let resolver = usvg::FontdbResolver::new(fontdb);
+    let resolvers = usvg::Resolvers {
+        font: &resolver,
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(svg, &opts).ok()?;
+    usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).map_err(|e| e.to_string())
+}
+
+/// Geometric bounds of the drawn content, including strokes and text, in\n/// canvas pixels. The figure background is deliberately absent from `svg`.
+fn svg_bounds(svg: &str, (w, h): (u32, u32)) -> Option<Bbox> {
+    let tree = parse_svg(svg).ok()?;
     let rect = tree.root().abs_stroke_bounding_box()?;
     if !rect.width().is_finite() || !rect.height().is_finite() {
         return None;
@@ -764,11 +772,7 @@ pub fn rasterize(
     h: u32,
     transparent: bool,
 ) -> Result<tiny_skia::Pixmap, String> {
-    let opts = usvg::Options {
-        fontdb: fontdb(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_str(svg, &opts).map_err(|e| e.to_string())?;
+    let tree = parse_svg(svg)?;
     let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("failed to allocate pixmap")?;
     if !transparent {
         pixmap.fill(tiny_skia::Color::WHITE);
