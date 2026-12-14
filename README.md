@@ -197,9 +197,11 @@ has the full matrix and the methodology.
 
 ### Thread safety
 
-The pyplot helpers keep a process-wide figure registry protected by a lock.
-`Figure` and `Axes` objects are independent of each other, so use the
-object-oriented API for concurrent work.
+The pyplot helpers keep a process-wide figure registry protected by a lock,
+and each thread has its own current figure: `plt.plot()` draws on the figure its
+thread created or activated last. Two threads must not change one `Figure` or
+`Axes` at the same time. `Figure` objects are independent of each other, so the
+object-oriented API is the simplest path for concurrent work.
 
 ## Dependencies
 

@@ -562,7 +562,6 @@ from ._pyplot import (
     _ScalarFormatter,
     _TestingUnits,
     _backend,
-    _current_fig,
     _figure_lock,
     _find_figure_locked,
     _is_artist_sequence,

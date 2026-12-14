@@ -18,9 +18,34 @@ from ._helpers import (
     _state_setter,
 )
 
-_current_fig = None
 _backend = "agg"
 _figure_lock = threading.RLock()
+# The current figure belongs to the thread that made it current, so a thread
+# keeps drawing on the figure it created whatever other threads do. Figure
+# numbers and the registry stay process-wide.
+_thread_state = threading.local()
+
+
+def _current_figure() -> Optional[Figure]:
+    """Return the figure this thread made current last."""
+    return getattr(_thread_state, "figure", None)
+
+
+def _set_current_figure(fig: Optional[Figure]) -> None:
+    """Make `fig` the current figure of this thread."""
+    _thread_state.figure = fig
+
+
+def _clear_stale_current() -> None:
+    """Keep this thread's current figure only while it is still open.
+
+    A number can be reused after `close("all")`, so the figure itself, and not
+    its number, decides whether the figure is still the one this thread works
+    on.
+    """
+    current = _current_figure()
+    if current is not None and _find_figure_locked(current) is None:
+        _set_current_figure(None)
 
 
 def _find_figure_locked(fig: Any) -> Optional[int]:
@@ -40,13 +65,12 @@ def _find_figure_locked(fig: Any) -> Optional[int]:
 
 
 def _new_figure_locked(number: int, label: Any = None, **kwargs: Any) -> Figure:
-    global _current_fig
     fig = Figure(**kwargs)
     fig.number = number
     if label is not None:
         fig.set_label(label)
     _figures[number] = fig
-    _current_fig = number
+    _set_current_figure(fig)
     return fig
 
 
@@ -57,10 +81,10 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
     A leading sequence sets `figsize`, as elsewhere in this facade. A leading
     integer or string is the matplotlib figure number or label; `num=` is also
     accepted. The registry is process-wide and guarded by a lock, while the
-    object-oriented `Figure` API is the thread-safe path.
+    current figure is per thread, so `plt` calls stay on the figure the calling
+    thread created.
     """
     _check_kwargs(kwargs, "figure", _FIGURE_KWARGS)
-    global _current_fig
     if args:
         first = args[0]
         if isinstance(first, (tuple, list, np.ndarray)):
@@ -79,21 +103,21 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
         if isinstance(num, Figure):
             number = _find_figure_locked(num)
             if number is not None:
-                _current_fig = number
+                _set_current_figure(num)
                 return num
             number = getattr(num, "number", None)
             if not isinstance(number, int) or number in _figures:
                 number = max(_figures, default=0) + 1
             num.number = number
             _figures[number] = num
-            _current_fig = number
+            _set_current_figure(num)
             return num
         if num is not None and not isinstance(num, (int, np.integer, str)):
             raise TypeError("figure number must be an integer or a string label")
         if isinstance(num, str):
             number = _find_figure_locked(num)
             if number is not None:
-                _current_fig = number
+                _set_current_figure(_figures[number])
                 return _figures[number]
             number = max(_figures, default=0) + 1
             return _new_figure_locked(number, label=num, figsize=figsize, dpi=dpi,
@@ -101,7 +125,7 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
         if num is not None:
             number = int(num)
             if number in _figures:
-                _current_fig = number
+                _set_current_figure(_figures[number])
                 return _figures[number]
         else:
             number = max(_figures, default=0) + 1
@@ -110,12 +134,11 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
 
 
 def gcf() -> Figure:
-    """Return the current figure, creating one if none exists."""
+    """Return this thread's current figure, creating one if it has none."""
     with _figure_lock:
-        if _current_fig is not None:
-            current = _figures.get(_current_fig)
-            if current is not None:
-                return current
+        current = _current_figure()
+        if current is not None and _find_figure_locked(current) is not None:
+            return current
         return figure()
 
 
@@ -125,18 +148,18 @@ def gca() -> Any:
 
 
 def close(fig: Any = None) -> Any:
-    """Close the current figure, a numbered/labelled figure, or all figures."""
-    global _current_fig
+    """Close this thread's current figure, a numbered/labelled figure, or all
+    figures."""
     with _figure_lock:
         if fig is None:
-            if _current_fig is None:
-                return
-            _figures.pop(_current_fig, None)
-            _current_fig = max(_figures, default=None)
+            number = _find_figure_locked(_current_figure())
+            if number is not None:
+                _figures.pop(number, None)
+            _clear_stale_current()
             return
         if isinstance(fig, str) and fig == "all":
             _figures.clear()
-            _current_fig = None
+            _clear_stale_current()
             return
         if not isinstance(fig, (Figure, int, np.integer, str)):
             raise TypeError("close() expects a figure number, label, Figure or 'all'")
@@ -144,8 +167,7 @@ def close(fig: Any = None) -> Any:
         if number is None:
             return
         _figures.pop(number, None)
-        if _current_fig == number:
-            _current_fig = max(_figures, default=None)
+        _clear_stale_current()
 
 
 def get_fignums() -> list[int]:
@@ -678,14 +700,13 @@ def sca(ax: Any) -> Any:
     fig = ax._fig
     if fig is None:
         raise ValueError("sca() requires an Axes that belongs to a figure")
-    global _current_fig
     with _figure_lock:
         number = _find_figure_locked(fig)
         if number is None:
             number = max(_figures, default=0) + 1
             fig.number = number
             _figures[number] = fig
-        _current_fig = number
+        _set_current_figure(fig)
     fig.sca(ax)
 
 

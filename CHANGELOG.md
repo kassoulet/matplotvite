@@ -98,6 +98,17 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- The stateful `plt` facade keeps its current figure per thread. Before, the
+  current figure was one value for the process, and `plt.plot()` read it after
+  the registry lock was released, so two threads that each created a figure
+  could draw on the same one: a 4-thread run put 5 of 200 plots on the wrong
+  figure. `figure()`, `subplots()` and `sca()` now set only the calling thread's
+  current figure, while figure numbers and the registry stay process-wide. A
+  thread keeps the figure itself, not its number, so a number reused after
+  `close("all")` cannot pull a thread onto another thread's figure, and an
+  already closed figure is not closed twice. `close()` leaves the thread with
+  no current figure, so its next `plt` call starts a new one instead of
+  adopting a figure another thread owns.
 - `fill_between` and `fill_betweenx` return a handle where Matplotlib returns
   a `PolyCollection`: `get_paths` gives one outline per run, and `get_label`,
   `get_facecolor`, `get_alpha`, `set_facecolor`, `set_color` and `set_alpha`

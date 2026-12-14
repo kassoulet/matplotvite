@@ -712,6 +712,56 @@ def test_pyplot_registry_allocates_unique_numbers_from_threads():
         plt.close("all")
 
 
+def test_pyplot_current_figure_belongs_to_the_thread_that_created_it():
+    from concurrent.futures import ThreadPoolExecutor
+
+    plt.close("all")
+    try:
+        def draw(seed):
+            plt.figure()
+            plt.plot([0, 1], [seed, seed + 1])
+            return plt.gcf().number
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            numbers = list(pool.map(draw, range(24)))
+        assert len(set(numbers)) == 24
+        assert plt.get_fignums() == sorted(numbers)
+        for number in numbers:
+            fig = plt.figure(number)
+            assert sum(len(ax.lines) for ax in fig.axes) == 1
+    finally:
+        plt.close("all")
+
+
+def test_pyplot_current_figure_ignores_a_number_reused_by_another_thread():
+    import threading
+
+    plt.close("all")
+    try:
+        mine = plt.figure()
+        other = {}
+
+        def work():
+            plt.close("all")
+            other["fig"] = plt.figure()          # takes number 1 again
+            other["fig"].add_subplot(111).plot([0, 1], [0, 1])
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+        assert other["fig"] is not mine
+        assert other["fig"].number == mine.number
+        plt.close()                               # must not close the other figure
+        assert plt.get_fignums() == [other["fig"].number]
+        plt.plot([0, 1], [1, 0])
+        current = plt.gcf()
+        assert current is not mine and current is not other["fig"]
+        assert len(current.axes[0].lines) == 1
+        assert len(other["fig"].axes[0].lines) == 1
+    finally:
+        plt.close("all")
+
+
 def test_stem_plot(tmp_path):
     plt.figure()
     ax = plt.gca()

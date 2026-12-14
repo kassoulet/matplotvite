@@ -218,7 +218,8 @@ image row scaling and some raster operations are parallelised as well.
 
 The object-oriented `Figure`/`Axes` API is the thread-safe path: figures hold
 their own state once created. The pyplot shims keep a process-wide figure
-registry, guarded by a lock only for registration and current-figure selection.
+registry, guarded by a lock, and a per-thread current figure, so a thread's
+`plt` calls stay on the figure that thread created.
 
 ## Data and compatibility boundaries
 
