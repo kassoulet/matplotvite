@@ -114,3 +114,49 @@ jobs:
         run: |
           . .venv/bin/activate
           python -m pytest -q -rs --galleries
+
+  free-threaded:
+    # The per-thread pyplot current figure only matters once the GIL is gone, so
+    # this job runs the suite on the free-threaded 3.14 build. It is a second
+    # job rather than a matrix leg because the extension needs a different
+    # build: abi3 is unavailable on a free-threaded interpreter before 3.15.
+    name: full suite (py3.14t)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The `t` suffix selects the free-threaded build of the interpreter.
+          python-version: "3.14t"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
+      - name: Build the extension and install the test dependencies
+        # The hash-pinned .txt files are compiled for the standard build, so they
+        # carry no free-threaded wheels; this job installs the same pins from
+        # their .in sources instead of failing the hash check.
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          uv pip install -r .github/requirements/build.in
+          uv pip install -r .github/requirements/test.in
+          maturin develop --release --no-default-features --features python
+      - name: Run the test suite
+        env:
+          MPLBACKEND: Agg
+        run: |
+          . .venv/bin/activate
+          # Fail loudly if the interpreter still holds the GIL, because then this
+          # job would not exercise the threading code at all.
+          python -c "import sys; assert not sys._is_gil_enabled(), 'the GIL is enabled'"
+          python -m pytest -q -rs

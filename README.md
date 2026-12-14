@@ -126,8 +126,9 @@ headers.
 
 Matplotvite supports CPython 3.10 through 3.14. CI tests every supported minor
 version at least once, using the stable-ABI wheel on Linux. On macOS and
-Windows it uses the current hosted interpreters. PyPy and free-threaded builds
-are not tested.
+Windows it uses the current hosted interpreters. The free-threaded 3.14 build
+runs the full test suite from a source build in the full test suite workflow.
+PyPy is not tested.
 
 CPython 3.9 reached its upstream end-of-life on 31 October 2025 and is no longer
 supported. 3.10 reached its end-of-life on 31 October 2026 but is still

@@ -15,7 +15,10 @@ repository = "https://github.com/kassoulet/matplotvite"
 
 [workspace.dependencies]
 ndarray = "0.17"
-pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
+# The stable ABI is a matplotvite-py feature, not a workspace one: Python 3.14
+# free-threaded builds cannot use the limited API before 3.15, so the
+# free-threaded test job has to build with the `abi3` feature switched off.
+pyo3 = { version = "0.30", features = ["extension-module"] }
 numpy = "0.30"
 
 [profile.release]
