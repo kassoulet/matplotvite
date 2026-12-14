@@ -142,14 +142,13 @@ jobs:
             .github/requirements/*.txt
           prune-cache: true
       - name: Build the extension and install the test dependencies
-        # The hash-pinned .txt files are compiled for the standard build, so they
-        # carry no free-threaded wheels; this job installs the same pins from
-        # their .in sources instead of failing the hash check.
+        # The universal hash pins cover the free-threaded wheels too, so this job
+        # installs with --require-hashes like every other job.
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          uv pip install -r .github/requirements/build.in
-          uv pip install -r .github/requirements/test.in
+          uv pip install --require-hashes -r .github/requirements/build.txt
+          uv pip install --require-hashes -r .github/requirements/test.txt
           maturin develop --release --no-default-features --features python
       - name: Run the test suite
         env:
