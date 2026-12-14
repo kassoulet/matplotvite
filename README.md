@@ -110,10 +110,11 @@ Wheels are published to PyPI from each `v*` version tag:
 
 The wheels use CPython's stable ABI (`cp310-abi3`), so one wheel covers CPython
 3.10 and newer. A free-threaded CPython 3.14 cannot load that wheel, because the
-stable ABI does not cover free-threaded builds before 3.15, so a Linux x86_64
-`cp314-cp314t` wheel is published as well. Every other platform, and every
-distinct free-threaded platform, installs from the sdist. The latest release is
-0.7.0, and every later version tag publishes automatically.
+stable ABI does not cover free-threaded builds before 3.15, so `cp314-cp314t`
+wheels are published for Linux x86_64, macOS (arm64, x86_64) and Windows (x64)
+as well. Every other platform, and the remaining free-threaded ones, installs
+from the sdist. The latest release is 0.7.0, and every later version tag
+publishes automatically.
 
 ### Build from source
 
