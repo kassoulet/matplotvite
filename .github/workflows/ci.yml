@@ -180,13 +180,16 @@ jobs:
         # the linux-x86_64 wheel (also the sdist) to keep the wheel tests alive.
         include: ${{ fromJSON(
           (startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))
-          && '[{"name":"linux-x86_64","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.13"},{"name":"linux-x86_64-cp314t","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.14t","free_threaded":"1"},{"name":"linux-aarch64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.13"},{"name":"musllinux-x86_64","os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","interpreter":""},{"name":"musllinux-aarch64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl","manylinux":"musllinux_1_2","interpreter":""},{"name":"macos-arm64","os":"macos-latest","target":"aarch64-apple-darwin","interpreter":"python"},{"name":"macos-x86_64","os":"macos-15-intel","target":"x86_64-apple-darwin","interpreter":"python"},{"name":"windows-x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc","interpreter":"python"},{"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","interpreter":"python"}]'
+          && '[{"name":"linux-x86_64","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.13"},{"name":"linux-x86_64-cp314t","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.14t","free_threaded":"1"},{"name":"linux-aarch64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.13"},{"name":"musllinux-x86_64","os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","manylinux":"musllinux_1_2","interpreter":""},{"name":"musllinux-aarch64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl","manylinux":"musllinux_1_2","interpreter":""},{"name":"macos-arm64","os":"macos-latest","target":"aarch64-apple-darwin","interpreter":"python"},{"name":"macos-arm64-cp314t","os":"macos-latest","target":"aarch64-apple-darwin","interpreter":"python","build_python":"3.14t","free_threaded":"1"},{"name":"macos-x86_64","os":"macos-15-intel","target":"x86_64-apple-darwin","interpreter":"python"},{"name":"macos-x86_64-cp314t","os":"macos-15-intel","target":"x86_64-apple-darwin","interpreter":"python","build_python":"3.14t","free_threaded":"1"},{"name":"windows-x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc","interpreter":"python"},{"name":"windows-x86_64-cp314t","os":"windows-latest","target":"x86_64-pc-windows-msvc","interpreter":"python","build_python":"3.14t","free_threaded":"1"},{"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","interpreter":"python"}]'
           || '[{"name":"linux-x86_64","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.13"},{"name":"linux-x86_64-cp314t","os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","manylinux":"auto","interpreter":"python3.14t","free_threaded":"1"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          # The free-threaded entries build for the interpreter they name, and
+          # macOS and Windows have no manylinux container to supply one, so
+          # those install it on the runner. Every other entry keeps 3.13.
+          python-version: ${{ matrix.build_python || '3.13' }}
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.target }}
@@ -347,7 +350,8 @@ jobs:
     # The stable-ABI wheel cannot load on a free-threaded interpreter before
     # Python 3.15, so the cp314t wheel gets its own installed-wheel test. It
     # runs on every ref, not only on a tag, so a broken build fails before a
-    # release rather than during one.
+    # release rather than during one. The macOS and Windows legs are in the job
+    # below, which runs where those wheels are built.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -377,6 +381,59 @@ jobs:
       - name: Run the test suite against the installed wheel
         # The repo root is not on sys.path ahead of site-packages, so these
         # imports resolve to the installed wheel rather than the source tree.
+        env:
+          MPLBACKEND: Agg
+          # The pinned Matplotlib 3.11.2 on Python 3.14 matches the snapshot the
+          # free-threaded build reports too, so a drift must fail here.
+          MPLVITE_CONFORMANCE_STRICT: "1"
+        run: |
+          python -c "import sys; assert not sys._is_gil_enabled(), 'the GIL is enabled'"
+          python -m pytest -q
+
+  free-threaded-wheel-desktop:
+    name: wheel test (py3.14t free-threaded, ${{ matrix.platform }})
+    needs: wheels
+    # The macOS and Windows wheels only exist on tags and release/ branches, so
+    # these legs run there; the Linux leg above covers every ref.
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            os: macos-latest
+          - platform: macos-x86_64
+            os: macos-15-intel
+          - platform: windows-x86_64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # The `t` suffix selects the free-threaded build of the interpreter.
+          python-version: "3.14t"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel-${{ matrix.platform }}-cp314t
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
+      - name: Install the built wheel
+        # A free-threaded interpreter refuses the stable-ABI wheel, so this
+        # install fails if the cp314t build ever falls back to abi3.
+        shell: bash
+        run: |
+          uv pip install --system --require-hashes -r .github/requirements/test.txt
+          uv pip install --system --no-index --no-deps dist/*.whl
+      - name: Run the test suite against the installed wheel
         env:
           MPLBACKEND: Agg
           # The pinned Matplotlib 3.11.2 on Python 3.14 matches the snapshot the
