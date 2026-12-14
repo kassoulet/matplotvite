@@ -286,4 +286,7 @@ documented in the README.
 - `prek` and CI run formatting, Clippy, Rust tests, Bandit, and the security
   audit. `prek checks` is a required status check for `main`.
 - Wheel CI builds stable-ABI (`cp310-abi3`) wheels for manylinux and musllinux
-  (x86_64, aarch64), macOS (arm64, x86_64), and Windows (x64, arm64).
+  (x86_64, aarch64), macOS (arm64, x86_64), and Windows (x64, arm64), plus a
+  free-threaded `cp314-cp314t` manylinux x86_64 wheel that has its own
+  installed-wheel test. The release uploads those tested artifacts instead of
+  building a second set.
