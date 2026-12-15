@@ -8,12 +8,16 @@ from tools.gallery_backend import ENV_VAR, backend_label
 
 
 def test_backend_label_defaults_to_matplotvite_and_reads_ruviz(monkeypatch):
+    import matplotvite
+
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "plotters")
     monkeypatch.delenv(ENV_VAR, raising=False)
     assert backend_label() == "matplotvite"
 
     monkeypatch.setenv(ENV_VAR, "plotters")
     assert backend_label() == "matplotvite"
 
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "ruviz")
     monkeypatch.setenv(ENV_VAR, "ruviz")
     assert backend_label() == "matplotvite (ruviz)"
 
@@ -22,8 +26,41 @@ def test_backend_label_defaults_to_matplotvite_and_reads_ruviz(monkeypatch):
         backend_label()
 
 
+def test_backend_label_rejects_a_mismatched_build(monkeypatch):
+    import matplotvite
+
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "plotters")
+    monkeypatch.setenv(ENV_VAR, "ruviz")
+    with pytest.raises(RuntimeError, match=ENV_VAR):
+        backend_label()
+
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "ruviz")
+    monkeypatch.setenv(ENV_VAR, "plotters")
+    with pytest.raises(RuntimeError, match="plotters"):
+        backend_label()
+
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    with pytest.raises(RuntimeError, match="ruviz"):
+        backend_label()
+
+
+def test_harvest_gallery_checks_the_backend_before_rendering(tmp_path, monkeypatch):
+    import matplotvite
+
+    from tools.harvest_matplotlib import harvest_gallery
+
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "plotters")
+    monkeypatch.setenv(ENV_VAR, "ruviz")
+    with pytest.raises(RuntimeError, match=ENV_VAR):
+        harvest_gallery(tmp_path, tmp_path / "out", tmp_path / "manifest.json")
+    assert not (tmp_path / "out").exists()
+
+
 def test_ruviz_gallery_links_and_svg_page(tmp_path):
-    from tools.pages_gallery import generate_galleries_html, generate_svg_comparison_html
+    from tools.pages_gallery import (
+        generate_galleries_html,
+        generate_svg_comparison_html,
+    )
 
     for directory in ("visual-svg", "visual-svg-ruviz"):
         gallery = tmp_path / directory

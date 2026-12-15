@@ -24,12 +24,21 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
     svg = find("SVG")
     cold = find("Cold CLI")
 
-    def metric(label, result, detail=""):
+    def ruviz_ms(result):
+        value = result.get("ruviz_ms")
+        return float(value) if value is not None else None
+
+    def metric(label, result):
         if result:
-            value = f"{result['rs_ms']:.2f} ms"
-            detail = f"matplotlib {result['mpl_ms']:.2f} ms"
+            value = f"{float(result['rs_ms']):.2f} ms"
+            detail_parts = []
+            if ruviz_ms(result) is not None:
+                detail_parts.append(f"ruviz {ruviz_ms(result):.2f} ms")
+            detail_parts.append(f"matplotlib {float(result['mpl_ms']):.2f} ms")
+            detail = " · ".join(detail_parts)
         else:
             value = "n/a"
+            detail = ""
         return f"""
         <div class="metric-card">
           <p class="metric-label">{html.escape(label)}</p>
@@ -39,9 +48,9 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
 
     metric_cards = "".join(
         [
-            metric("PNG, 1,000 points", png_1k),
-            metric("SVG export, 1,000 points", svg),
-            metric("Cold process, plot, and save", cold),
+            metric("PNG, 1,000 points · plotters", png_1k),
+            metric("SVG export, 1,000 points · plotters", svg),
+            metric("Cold process, plot, and save · plotters", cold),
         ]
     )
 
@@ -49,7 +58,21 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
     for result in results:
         rs_ms = float(result["rs_ms"])
         mpl_ms = float(result["mpl_ms"])
-        best = max(rs_ms, mpl_ms)
+        ruviz_value = ruviz_ms(result)
+        times = [value for value in (rs_ms, ruviz_value, mpl_ms) if value is not None]
+        best = max(times)
+        if ruviz_value is None:
+            ruviz_bars = '<div class="bar-label">ruviz n/a</div>'
+        else:
+            ruviz_bars = f"""
+            <div class="bar-track"><div class="bar-fill ruviz" style="width:{ruviz_value / best * 100:.1f}%"></div></div>
+            <div class="bar-label">ruviz {ruviz_value:.2f} ms</div>"""
+        ruviz_speedup = ""
+        if ruviz_value is not None and ruviz_value > 0:
+            ruviz_speedup = (
+                "<div class=\"speedup-row\"><span class=\"speedup-backend\">ruviz</span> "
+                f"{speedup_label(mpl_ms / ruviz_value)}</div>"
+            )
         rows.append(
             f"""
         <div class="benchmark-row">
@@ -58,28 +81,46 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
             <span class="bench-title">{html.escape(str(result['name']))}</span>
           </div>
           <div class="bar-pair">
-            <div class="bar-track"><div class="bar-fill matplotvite" style="width:{rs_ms / best * 100:.1f}%"></div></div>
-            <div class="bar-label">Matplotvite {rs_ms:.2f} ms</div>
+            <div class="bar-track"><div class="bar-fill plotters" style="width:{rs_ms / best * 100:.1f}%"></div></div>
+            <div class="bar-label">plotters {rs_ms:.2f} ms</div>{ruviz_bars}
             <div class="bar-track"><div class="bar-fill matplotlib" style="width:{mpl_ms / best * 100:.1f}%"></div></div>
             <div class="bar-label">matplotlib {mpl_ms:.2f} ms</div>
           </div>
-          <div class="bench-speedup">{speedup_label(float(result['speedup']))}</div>
+          <div class="bench-speedup">
+            <div class="speedup-row"><span class="speedup-backend">plotters</span> {speedup_label(float(result['speedup']))}</div>
+            {ruviz_speedup}
+          </div>
         </div>"""
         )
     comparison_rows = "\n".join(rows)
 
-    table_rows = [
-        f"""
+    table_rows = []
+    for result in results:
+        ruviz_value = ruviz_ms(result)
+        ruviz_cell = f"{ruviz_value:.2f}" if ruviz_value is not None else "n/a"
+        if ruviz_value is not None and ruviz_value > 0:
+            ruviz_ratio = result.get("ruviz_speedup")
+            if ruviz_ratio is None:
+                ruviz_ratio = float(result["mpl_ms"]) / ruviz_value
+            ratio_value = float(ruviz_ratio)
+            ruviz_ratio_cell = (
+                f"{ratio_value:.1f}×" if ratio_value >= 1.0 else f"{ratio_value:.2f}×"
+            )
+        else:
+            ruviz_ratio_cell = "n/a"
+        table_rows.append(
+            f"""
           <tr>
             <td>{html.escape(str(result['name']))}</td>
             <td class="category-label">{html.escape(str(result.get('category', 'General')))}</td>
             <td class="num">{int(result.get('points', 0)):,}</td>
             <td class="num">{float(result['rs_ms']):.2f}</td>
+            <td class="num">{ruviz_cell}</td>
             <td class="num">{float(result['mpl_ms']):.2f}</td>
             <td class="num">{float(result['speedup']):.1f}×</td>
+            <td class="num">{ruviz_ratio_cell}</td>
           </tr>"""
-        for result in results
-    ]
+        )
     table_html = "\n".join(table_rows)
 
     return f"""<!DOCTYPE html>
@@ -88,7 +129,7 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Matplotvite — Performance measurements</title>
-  <meta name="description" content="Measured end-to-end latency for Matplotvite and matplotlib on static plotting workloads, with the benchmark method and environment.">
+  <meta name="description" content="Measured end-to-end latency for the Matplotvite plotters and ruviz backends and matplotlib on static plotting workloads, with the benchmark method and environment.">
   <style>
     {shared_css()}
     {benchmark_css()}
@@ -104,7 +145,8 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
     <p class="hero-subtitle">
       End-to-end wall-clock time for data transfer, layout, rasterization or
       vector serialization, and writing the output file. Measurements compare
-      Matplotvite with matplotlib's Agg backend on the same figures and data.
+      Matplotvite's plotters backend (the default), the ruviz backend, and
+      matplotlib's Agg backend on the same figures and data.
     </p>
     <ul class="hero-meta">
       <li>Single Linux x86_64 host</li>
@@ -120,8 +162,10 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
     <section class="section-block">
       <h2 class="block-title">End-to-end latency</h2>
       <p class="block-desc">
-        Each bar is the measured latency for one scenario. The speedup column
-        reports the matplotlib time divided by the Matplotvite time.
+        Each group of bars is the measured latency for one scenario with the
+        plotters, ruviz, and matplotlib backends. The speedup column reports
+        the matplotlib time divided by each Matplotvite backend time. The
+        table shows n/a when a backend cannot run a case.
       </p>
       {comparison_rows}
     </section>
@@ -130,7 +174,8 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
       <h2 class="block-title">Latency versus input size</h2>
       <p class="block-desc">
         The scaling chart was rendered by Matplotvite itself. The x-axis is
-        log10(points); the reference line marks 0.5 ms.
+        log10(points); the reference line marks 0.5 ms. It compares the
+        plotters and ruviz backends for a single line written to PNG.
       </p>
       <figure class="scaling-figure">
         <img src="benchmark_scaling.png" alt="Latency scaling with input size">
@@ -147,9 +192,11 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
               <th>Scenario</th>
               <th>Category</th>
               <th class="num">Points</th>
-              <th class="num">Matplotvite (ms)</th>
+              <th class="num">plotters (ms)</th>
+              <th class="num">ruviz (ms)</th>
               <th class="num">matplotlib (ms)</th>
-              <th class="num">Ratio</th>
+              <th class="num">matplotlib / plotters</th>
+              <th class="num">matplotlib / ruviz</th>
             </tr>
           </thead>
           <tbody>
@@ -200,7 +247,7 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
       matplotlib: {html.escape(str(sys_info.get("matplotlib_version", "3.11.2")))};
       Matplotvite: {html.escape(str(sys_info.get("matplotvite_version", matplotvite.__version__)))}<br>
       Measured: {html.escape(str(sys_info.get("timestamp", "unknown")))}<br>
-      Reproduce: <code>python tools/benchmark.py</code>
+      Reproduce: <code>python tools/benchmark.py</code> for the plotters build and for the ruviz build
     </div>
   </main>
 

@@ -12,6 +12,7 @@ from typing import Any
 
 from . import _plotting
 from ._core import __version__
+from ._core import backend_name as _core_backend_name
 from ._plotting import (  # noqa: F401
     DAILY,
     DPI,
@@ -250,6 +251,11 @@ from ._plotting import (  # noqa: F401
 )
 
 
+def backend_name() -> str:
+    """Return the active plotting backend: ``"plotters"`` or ``"ruviz"``."""
+    return _core_backend_name()
+
+
 def __getattr__(name: Any) -> Any:
     """Keep the old module-level internals reachable through the facade."""
     return getattr(_plotting, name)
@@ -451,6 +457,7 @@ __all__ = (
     "axline",
     "axvline",
     "axvspan",
+    "backend_name",
     "bar",
     "bar_label",
     "barh",

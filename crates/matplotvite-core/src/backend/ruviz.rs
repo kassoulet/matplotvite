@@ -660,6 +660,43 @@ fn base_plot(
     plot
 }
 
+/// Above this many cells, a 2-D image is embedded as a raster instead of one
+/// SVG rect per cell.
+const MAX_SVG_HEATMAP_CELLS: usize = 16_384;
+
+fn image_interpolation(name: &str) -> ImageInterpolation {
+    if matches!(name, "nearest" | "none") {
+        ImageInterpolation::Nearest
+    } else {
+        ImageInterpolation::Bilinear
+    }
+}
+
+fn image_config(
+    extent: (f64, f64, f64, f64),
+    inverted_y: bool,
+    interpolation: ImageInterpolation,
+) -> ImageConfig {
+    ImageConfig::new()
+        .extent(extent.0, extent.1, extent.2, extent.3)
+        .origin(if inverted_y {
+            ImageOrigin::Lower
+        } else {
+            ImageOrigin::Upper
+        })
+        .interpolation(interpolation)
+}
+
+fn heatmap_config(extent: (f64, f64, f64, f64), inverted_y: bool) -> HeatmapConfig {
+    HeatmapConfig::new()
+        .extent(extent.0, extent.1, extent.2, extent.3)
+        .origin(if inverted_y {
+            HeatmapOrigin::Lower
+        } else {
+            HeatmapOrigin::Upper
+        })
+}
+
 fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
     for item in &p.images {
         let (data, cmap, vmin, vmax, extent, _origin_upper, opacity, interpolation) = item;
@@ -684,27 +721,40 @@ fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
         } else {
             (xmin, xmax, ymin, ymax)
         };
+        let interp = image_interpolation(interpolation);
+        let opacity = opacity.clamp(0.0, 1.0);
         match shape {
             [h, w] => {
-                let rows: Vec<Vec<f64>> = (0..*h)
-                    .map(|y| (0..*w).map(|x| arr[[y, x]]).collect())
-                    .collect();
-                let mut cfg = HeatmapConfig::new()
-                    .cmap(cmap.name())
-                    .extent(xmin, xmax, ymin, ymax)
-                    .origin(if inverted_y {
-                        HeatmapOrigin::Lower
-                    } else {
-                        HeatmapOrigin::Upper
-                    });
-                if let Some(lo) = vmin {
-                    cfg = cfg.vmin(*lo);
+                if (*h).saturating_mul(*w) > MAX_SVG_HEATMAP_CELLS {
+                    let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
+                    let span = if hi > lo { hi - lo } else { 1.0 };
+                    let (width, height) = (*w as u32, *h as u32);
+                    let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                    for y in 0..*h {
+                        for x in 0..*w {
+                            let c = cmap.sample((arr[[y, x]] - lo) / span);
+                            let a = crate::image::scaled_alpha(f64::from(c[3]), opacity);
+                            pixels.extend_from_slice(&[c[0], c[1], c[2], a]);
+                        }
+                    }
+                    let image = RuvizImage::new(width, height, pixels);
+                    let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
+                    plot = plot.image_with(&image, cfg).into_plot();
+                } else {
+                    let rows: Vec<Vec<f64>> = (0..*h)
+                        .map(|y| (0..*w).map(|x| arr[[y, x]]).collect())
+                        .collect();
+                    let mut cfg =
+                        heatmap_config((xmin, xmax, ymin, ymax), inverted_y).cmap(cmap.name());
+                    if let Some(lo) = vmin {
+                        cfg = cfg.vmin(*lo);
+                    }
+                    if let Some(hi) = vmax {
+                        cfg = cfg.vmax(*hi);
+                    }
+                    cfg = cfg.alpha(opacity as f32).colorbar(false);
+                    plot = plot.heatmap_with(&rows, cfg).into_plot();
                 }
-                if let Some(hi) = vmax {
-                    cfg = cfg.vmax(*hi);
-                }
-                cfg = cfg.colorbar(false);
-                plot = plot.heatmap_with(&rows, cfg).into_plot();
             }
             [h, w, channels] if (*channels == 3 || *channels == 4) => {
                 let (width, height) = (*w as u32, *h as u32);
@@ -715,27 +765,15 @@ fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
                             (arr[[y, x, i]].clamp(0.0, 1.0) * 255.0).round() as u8
                         };
                         let a = if *channels == 4 {
-                            (f64::from(ch(3)) * opacity.clamp(0.0, 1.0)).round() as u8
+                            crate::image::scaled_alpha(f64::from(ch(3)), opacity)
                         } else {
-                            (255.0 * opacity.clamp(0.0, 1.0)).round() as u8
+                            crate::image::scaled_alpha(255.0, opacity)
                         };
                         pixels.extend_from_slice(&[ch(0), ch(1), ch(2), a]);
                     }
                 }
                 let image = RuvizImage::new(width, height, pixels);
-                let interp = if matches!(interpolation.as_str(), "nearest" | "none") {
-                    ImageInterpolation::Nearest
-                } else {
-                    ImageInterpolation::Bilinear
-                };
-                let cfg = ImageConfig::new()
-                    .extent(xmin, xmax, ymin, ymax)
-                    .origin(if inverted_y {
-                        ImageOrigin::Lower
-                    } else {
-                        ImageOrigin::Upper
-                    })
-                    .interpolation(interp);
+                let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
                 plot = plot.image_with(&image, cfg).into_plot();
             }
             _ => return Err("imshow expects a 2-D array or an (H, W, 3|4) RGB(A) array".into()),

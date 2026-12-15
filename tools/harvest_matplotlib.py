@@ -32,7 +32,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 try:
-    from tools.gallery_backend import backend_label
+    from tools.gallery_backend import backend_label, check_backend
     from tools.mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -81,7 +81,7 @@ try:
         render_matplotlib,
     )
 except ModuleNotFoundError:  # `python tools/harvest_matplotlib.py`
-    from gallery_backend import backend_label
+    from gallery_backend import backend_label, check_backend
     from mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -194,6 +194,7 @@ def harvest_gallery(tests_root: pathlib.Path, out: pathlib.Path,
     With `changed_from`, only cases whose snippet or expected-image hash differs
     from the checked-in metadata are rendered.
     """
+    check_backend()
     report_missing_metrics_converters()
     cases = harvest(tests_root)
     if changed_from is not None:
@@ -329,6 +330,7 @@ def main() -> int:
         parser.error("corpus metadata options are only valid for baseline images")
     if args.limit is not None and args.limit <= 0:
         parser.error("--limit must be positive")
+    check_backend()
     default_out = "dist/mpl-examples" if args.examples else "dist/mpl-corpus"
     args.out = args.out or pathlib.Path(default_out)
     args.json_out = args.json_out or args.out / "manifest.json"
@@ -367,6 +369,7 @@ def harvest_examples_gallery(source: pathlib.Path, out: pathlib.Path,
                              references: bool = True,
                              limit: int | None = None) -> int:
     """Render every gallery example and report the ones our API cannot express."""
+    check_backend()
     examples_root = find_examples_root(source)
     if examples_root is None:
         print(f"No gallery examples found under {source}.")

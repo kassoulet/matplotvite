@@ -49,6 +49,42 @@ six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
    ax.plot(np.arange(5), np.arange(5) ** 2)
    fig.savefig("plot.png")
 
+ruviz backend
+-------------
+
+The default build uses the plotters backend. The optional ruviz backend is
+built from source with Cargo or maturin; published wheels use the default
+backend.
+
+.. code-block:: bash
+
+   # Native builder with only ruviz
+   cargo build -p matplotvite --no-default-features --features ruviz
+
+   # Python extension with only ruviz
+   maturin develop --release --no-default-features --features python,abi3,ruviz
+
+   # Add ruviz to the default features
+   maturin develop --release --features ruviz
+
+The ruviz backend needs Rust 1.92 or newer. The default plotters build keeps
+the project MSRV at Rust 1.89. Call ``matplotvite.backend_name()`` to check
+which backend a build uses. The gallery tools fail when
+``MATPLOTVITE_GALLERY_BACKEND`` does not match ``matplotvite.backend_name()``.
+
+Known limits:
+
+- Figure layout and rendering details, such as plot margins and marker sizes,
+  can differ from the default plotters backend. The two backends do not
+  produce identical files.
+- When both the ``plotters`` and ``ruviz`` features are enabled, ruviz takes
+  precedence.
+- A ruviz-only build has no direct bitmap path. Raster formats (PNG, WebP
+  and EPS) go through SVG rasterisation; the direct path for some opaque PNGs
+  needs the ``plotters`` feature.
+- A 1,000,000-point scatter plot exceeds ruviz's SVG node limit, so the
+  benchmark page shows n/a for that case.
+
 .. toctree::
    :maxdepth: 2
    :caption: Guide

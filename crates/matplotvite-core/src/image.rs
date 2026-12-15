@@ -39,8 +39,27 @@ pub fn base64(data: &[u8]) -> String {
 }
 
 /// Scale an 8-bit alpha channel by the constant image opacity.
-fn scaled_alpha(value: f64, opacity: f64) -> u8 {
+pub(crate) fn scaled_alpha(value: f64, opacity: f64) -> u8 {
     (value * opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8
+}
+
+/// Resolve the colour range used to normalise a scalar image.
+pub(crate) fn image_value_range(
+    a: &ArrayViewD<'_, f64>,
+    vmin: Option<f64>,
+    vmax: Option<f64>,
+) -> (f64, f64) {
+    let mut lo = f64::MAX;
+    let mut hi = f64::MIN;
+    for v in a.iter().copied().filter(|v| v.is_finite()) {
+        lo = lo.min(v);
+        hi = hi.max(v);
+    }
+    if lo > hi {
+        (0.0, 1.0)
+    } else {
+        (vmin.unwrap_or(lo), vmax.unwrap_or(hi))
+    }
 }
 
 /// Matplotlib's `antialiased` keeps nearest sampling until an image is shrunk
@@ -140,17 +159,7 @@ pub fn image_pixmap_parts(
     let (lo, hi) = if rgb {
         (0.0, 1.0)
     } else {
-        let mut lo = f64::MAX;
-        let mut hi = f64::MIN;
-        for v in a.iter().copied().filter(|v| v.is_finite()) {
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        if lo > hi {
-            (0.0, 1.0)
-        } else {
-            (vmin.unwrap_or(lo), vmax.unwrap_or(hi))
-        }
+        image_value_range(&a, vmin, vmax)
     };
     let span = if hi > lo { hi - lo } else { 1.0 };
     let mut pm = tiny_skia::Pixmap::new(width, height).ok_or("failed to allocate image")?;

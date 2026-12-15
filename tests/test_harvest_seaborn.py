@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from tools.harvest_seaborn import (
     calls_in,
     classify,
@@ -10,6 +12,18 @@ from tools.harvest_seaborn import (
     harvest,
     write_gallery,
 )
+
+
+def test_write_gallery_rejects_a_mismatched_backend(tmp_path, monkeypatch):
+    import matplotvite
+
+    from tools.gallery_backend import ENV_VAR
+
+    monkeypatch.setattr(matplotvite, "backend_name", lambda: "plotters")
+    monkeypatch.setenv(ENV_VAR, "ruviz")
+    with pytest.raises(RuntimeError, match=ENV_VAR):
+        write_gallery([], tmp_path / "out")
+    assert not (tmp_path / "out").exists()
 
 
 def test_theming_only_example_passes():

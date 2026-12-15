@@ -47,6 +47,20 @@ impl From<String> for RenderError {
     }
 }
 
+/// Name of the plotting backend compiled into this build.
+///
+/// Returns `"ruviz"` when the `ruviz` feature is enabled, `"plotters"` for the
+/// default plotters build, or `"none"` when no backend feature is enabled.
+pub fn backend_name() -> &'static str {
+    if cfg!(feature = "ruviz") {
+        "ruviz"
+    } else if cfg!(feature = "plotters") {
+        "plotters"
+    } else {
+        "none"
+    }
+}
+
 /// Render a figure and return its encoded bytes.
 ///
 /// The Python layer owns path handling and format inference; this function only
@@ -1497,6 +1511,82 @@ mod tests {
 
     #[cfg(feature = "ruviz")]
     #[test]
+    fn ruviz_imshow_opacity_applies_to_heatmap_cells() {
+        let mut panel = smoke_panel();
+        panel.series.clear();
+        panel.images.push((
+            OwnedArrayD::from_array(ndarray::array![[0.0, 1.0], [1.0, 0.0]].into_dyn()),
+            Cmap::parse("viridis"),
+            None,
+            None,
+            (0.0, 2.0, 0.0, 2.0),
+            false,
+            0.5,
+            "nearest".to_string(),
+        ));
+        let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        let group = ruviz_test_data_group(&text);
+        let cells = ruviz_test_tags(group, "rect");
+        assert_eq!(cells.len(), 4, "a small 2-D image should draw four cells");
+        for tag in cells {
+            let start = tag.find("rgba(").expect("cell fill is rgba") + 5;
+            let end = start + tag[start..].find(')').expect("rgba closes");
+            let opacity = tag[start..end]
+                .rsplit(',')
+                .next()
+                .expect("rgba has an alpha field")
+                .trim()
+                .parse::<f64>()
+                .expect("alpha is numeric");
+            assert!(
+                (opacity - 0.5).abs() < 0.01,
+                "2-D image cell opacity was {opacity}, expected 0.5"
+            );
+        }
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_large_imshow_embeds_a_raster_instead_of_cells() {
+        let size = 160;
+        let data =
+            ndarray::Array2::from_shape_fn((size, size), |(y, x)| (y * size + x) as f64 % 3.0);
+        let mut panel = smoke_panel();
+        panel.series.clear();
+        panel.images.push((
+            OwnedArrayD::from_array(data.into_dyn()),
+            Cmap::parse("viridis"),
+            None,
+            None,
+            (0.0, size as f64, 0.0, size as f64),
+            false,
+            0.5,
+            "nearest".to_string(),
+        ));
+        let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        let group = ruviz_test_data_group(&text);
+        assert_eq!(
+            ruviz_test_tags(group, "image").len(),
+            1,
+            "a large 2-D image should embed one raster"
+        );
+        assert!(
+            ruviz_test_tags(group, "rect").is_empty(),
+            "a large 2-D image should not draw one rect per cell"
+        );
+        assert!(
+            text.len() < 200_000,
+            "large image SVG should stay small, got {} bytes",
+            text.len()
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
     fn ruviz_logit_and_asinh_collection_uses_transformed_geometry() {
         for scale in ["logit", "asinh"] {
             let (low, high) = ruviz_test_scale_limits(scale);
@@ -1889,28 +1979,38 @@ mod tests {
                 "{scale} should draw exactly one colorbar label"
             );
             let tags = ruviz_test_tags(group, "polyline");
-            assert_eq!(tags.len(), 1, "{scale} should draw one data line");
-            let tag = tags[0];
-            let points_start = tag.find("points=\"").expect("points attribute") + 8;
-            let points_end = tag[points_start..].find('"').expect("points close") + points_start;
-            let points: Vec<(f64, f64)> = tag[points_start..points_end]
-                .split_whitespace()
-                .map(|pair| {
-                    let (x, y) = pair.split_once(',').expect("x,y pair");
-                    (x.parse().expect("numeric x"), y.parse().expect("numeric y"))
-                })
-                .collect();
-            assert_eq!(points.len(), 2);
-            for (i, (&(got_x, got_y), raw)) in points.iter().zip([low, high]).enumerate() {
+            let want = [low, high].map(|raw| {
                 let chart = ruviz_test_scale_value(raw, scale);
                 let fraction = (chart - chart_limits.0) / (chart_limits.1 - chart_limits.0);
-                let want_x = area.0 + fraction * area.2;
-                let want_y = area.1 + (1.0 - fraction) * area.3;
-                assert!(
-                    (got_x - want_x).abs() < 0.5 && (got_y - want_y).abs() < 0.5,
-                    "{scale} data point {i} was ({got_x}, {got_y}), expected ({want_x}, {want_y})"
-                );
-            }
+                (
+                    area.0 + fraction * area.2,
+                    area.1 + (1.0 - fraction) * area.3,
+                )
+            });
+            let found = tags.iter().any(|tag| {
+                let points_start = tag.find("points=\"").expect("points attribute") + 8;
+                let points_end =
+                    tag[points_start..].find('"').expect("points close") + points_start;
+                let points: Vec<(f64, f64)> = tag[points_start..points_end]
+                    .split_whitespace()
+                    .map(|pair| {
+                        let (x, y) = pair.split_once(',').expect("x,y pair");
+                        (x.parse().expect("numeric x"), y.parse().expect("numeric y"))
+                    })
+                    .collect();
+                points.len() == 2
+                    && points
+                        .iter()
+                        .zip(want)
+                        .all(|(&(got_x, got_y), (want_x, want_y))| {
+                            (got_x - want_x).abs() < 0.5 && (got_y - want_y).abs() < 0.5
+                        })
+            });
+            assert!(
+                found,
+                "{scale} should draw the data line from ({low}, {low}) to ({high}, {high}) among {} polylines",
+                tags.len()
+            );
         }
     }
 

@@ -150,7 +150,8 @@ maturin develop --release --no-default-features --features python,abi3,ruviz
 
 When both `plotters` and `ruviz` are enabled, `ruviz` takes precedence. The
 `ruviz` backend needs Rust 1.92 or newer. The default build keeps its MSRV at
-Rust 1.89.
+Rust 1.89. Call `matplotvite.backend_name()` to check which backend a build
+uses.
 
 ### Python support
 
@@ -185,32 +186,35 @@ installed wheel to catch stubs that no longer match the code.
 ## Measured performance
 
 These are typical end-to-end timings from `tools/benchmark.py`, comparing
-against matplotlib's Agg backend on the same figures and data. The ratio
-depends on the machine and its load, so it is not a general guarantee.
+Matplotvite's plotters and ruviz backends against matplotlib's Agg backend on
+the same figures and data. Timings depend on the machine and its load, so they
+are not a general guarantee.
 
-| Workload | Matplotvite | matplotlib | Ratio |
+| Workload | plotters | ruviz | matplotlib |
 |---|---:|---:|---:|
-| Single line, 100 points, PNG | 5.43 ms | 75.64 ms | 13.9× |
-| Single line, 1,000 points, PNG | 2.28 ms | 75.27 ms | 33.1× |
-| Single line, 10,000 points, PNG | 2.75 ms | 79.42 ms | 28.9× |
-| Single line, 100,000 points, PNG | 6.83 ms | 104.79 ms | 15.3× |
-| Five series, 2,000 points each, PNG | 4.67 ms | 121.10 ms | 25.9× |
-| 2×2 subplot grid, PNG | 3.43 ms | 121.71 ms | 35.5× |
-| Scatter, 5,000 points, PNG | 6.00 ms | 139.29 ms | 23.2× |
-| Scatter, 50,000 points, PNG | 6.74 ms | 69.90 ms | 10.4× |
-| Bar chart, 20 categories, PNG | 5.13 ms | 117.63 ms | 22.9× |
-| Filled contours, 160×160, PNG | 7.21 ms | 60.39 ms | 8.4× |
-| Hexagonal bins, 5,000 points, PNG | 7.95 ms | 85.03 ms | 10.7× |
-| SVG export, 1,000 points | 0.31 ms | 66.52 ms | 211.8× |
-| PDF export, 1,000 points | 1.73 ms | 64.80 ms | 37.4× |
-| Cold CLI process, plot, and save | 113.20 ms | 460.70 ms | 4.1× |
+| Single line, 100 points, PNG | 5.88 ms | 4.99 ms | 79.50 ms |
+| Single line, 1,000 points, PNG | 3.80 ms | 4.91 ms | 73.56 ms |
+| Single line, 10,000 points, PNG | 4.31 ms | 13.21 ms | 79.02 ms |
+| Single line, 100,000 points, PNG | 6.85 ms | 136.67 ms | 101.62 ms |
+| Five series, 2,000 points each, PNG | 6.29 ms | 12.04 ms | 109.48 ms |
+| 2×2 subplot grid, PNG | 5.85 ms | 10.60 ms | 125.42 ms |
+| Scatter, 5,000 points, PNG | 6.64 ms | 33.35 ms | 150.72 ms |
+| Scatter, 50,000 points, PNG | 6.10 ms | 287.19 ms | 90.18 ms |
+| Bar chart, 20 categories, PNG | 5.64 ms | 6.04 ms | 106.21 ms |
+| Filled contours, 160×160, PNG | 8.52 ms | 370.11 ms | 59.87 ms |
+| Hexagonal bins, 5,000 points, PNG | 9.87 ms | 786.94 ms | 84.37 ms |
+| SVG export, 1,000 points | 0.52 ms | 1.07 ms | 66.20 ms |
+| PDF export, 1,000 points | 2.55 ms | 7.92 ms | 62.08 ms |
+| Cold CLI process, plot, and save | 221.20 ms | 204.10 ms | 710.50 ms |
 
-Measured on a Linux x86_64 host (Python 3.14, matplotlib 3.11.2). Timings vary
-with machine load, so reproduce them on your target system. The full suite
-has 25 workloads and also covers histograms, box and violin plots, contour
-lines, images and quad meshes, 2-D histograms, quiver fields, datetime axes and
-repeated saves. The [benchmark page](https://kassoulet.github.io/matplotvite/benchmarks.html)
-has the full matrix and the methodology.
+Measured on a Linux x86_64 host (Python 3.12.3, matplotlib 3.11.2, Matplotvite
+0.7.0). Timings vary with machine load, so reproduce them on your target
+system. The full suite has 34 workloads and also covers histograms, box and
+violin plots, contour lines, images and quad meshes, 2-D histograms, quiver
+fields, datetime axes and repeated saves. The 1,000,000-point scatter case has
+no ruviz value because it exceeds ruviz's SVG node limit. The
+[benchmark page](https://kassoulet.github.io/matplotvite/benchmarks.html) has
+the full matrix, ratios and methodology.
 
 ### Why it is fast
 
@@ -543,8 +547,10 @@ build the extension with `maturin develop --release --no-default-features --feat
 python,abi3,ruviz`, set `MATPLOTVITE_GALLERY_BACKEND=ruviz`, and use the same
 commands with `-ruviz` output directories (for example
 `--out dist/mpl-corpus-ruviz`, `--out dist/mpl-examples-ruviz` and
-`dist/visual-svg-ruviz`). The Pages build runs both backends and links the
-ruviz gallery beside each default gallery.
+`dist/visual-svg-ruviz`). The gallery tools fail when
+`MATPLOTVITE_GALLERY_BACKEND` does not match `matplotvite.backend_name()`. The
+Pages build runs both backends and links the ruviz gallery beside each default
+gallery.
 
 Results on the matplotlib 3.11.2 checkout used here:
 

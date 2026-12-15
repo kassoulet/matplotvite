@@ -4,8 +4,10 @@ CI builds the extension with ``ruviz`` enabled and runs this file with
 ``MATPLOTVITE_TEST_BACKEND=ruviz`` so a fallback to plotters fails the job.
 """
 
+import json
 import os
 import re
+from pathlib import Path
 
 import matplotvite as plt
 import numpy as np
@@ -30,28 +32,11 @@ def _has_color(svg: str, name: str) -> bool:
     return hex_color in upper or f"rgb({red},{green},{blue})" in svg
 
 
-def _backend_from_svg(svg: str) -> str:
-    # ruviz prefixes its clip ids per panel; plotters writes no clip paths.
-    return "ruviz" if re.search(r'<clipPath id="p0-', svg) else "plotters"
-
-
-def _sample_svg() -> str:
-    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
-    try:
-        ax.plot([0, 1, 2], [0, 1, 4], color="red", label="curve")
-        ax.set_title("sample")
-        ax.legend()
-        return fig.savefig(format="svg").decode()
-    finally:
-        plt.close(fig)
-
-
-def test_built_backend_matches_requested_backend():
-    backend = _backend_from_svg(_sample_svg())
+def test_active_backend_matches_requested_backend():
+    backend = plt.backend_name()
+    assert backend in {"plotters", "ruviz"}
     if EXPECTED_BACKEND:
         assert backend == EXPECTED_BACKEND
-    else:
-        assert backend in {"plotters", "ruviz"}
 
 
 def test_python_extension_renders_every_format():
@@ -240,7 +225,7 @@ def test_logit_and_asinh_filled_contours_keep_lines():
             plt.close(fig)
 
         assert "<polygon" in svg, f"{scale} should draw filled contours"
-        if _backend_from_svg(svg) == "ruviz":
+        if plt.backend_name() == "ruviz":
             polylines = re.findall(r"<polyline[^>]*>", svg)
             assert polylines, f"{scale} filled contours should keep contour lines"
             strokes = {
@@ -468,6 +453,44 @@ def test_legend_best_avoids_data():
     assert legend_x("upper right") > 200.0
 
 
+def test_imshow_alpha_keeps_opacity():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        values = np.linspace(0, 1, 64).reshape(8, 8)
+        ax.imshow(values, cmap="viridis", alpha=0.5)
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    if plt.backend_name() != "ruviz":
+        return
+    cells = [
+        tag for tag in re.findall(r"<rect[^>]*>", svg)
+        if 'fill="rgba(' in tag
+    ]
+    assert cells, "ruviz should draw translucent heatmap cells"
+    for tag in cells:
+        rgba = tag.split('fill="rgba(', 1)[1].split(")", 1)[0]
+        alpha = float(rgba.rsplit(",", 1)[1])
+        assert abs(alpha - 0.5) < 0.01, tag
+
+
+def test_large_imshow_uses_embedded_image():
+    size = 160
+    values = (np.arange(size * size) % 7).reshape(size, size)
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.imshow(values, cmap="viridis")
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    assert "<image" in svg
+    assert len(svg) < 200_000
+    if plt.backend_name() == "ruviz":
+        assert len(re.findall(r"<rect[^>]*>", svg)) < 20
+
+
 def test_contour_color_and_linewidth_overrides():
     coords = np.linspace(0.0, 1.0, 5)
     z = np.array([
@@ -485,7 +508,7 @@ def test_contour_color_and_linewidth_overrides():
     finally:
         plt.close(fig)
 
-    scale = 100.0 / 72.0 if _backend_from_svg(svg) == "ruviz" else 1.0
+    scale = 100.0 / 72.0 if plt.backend_name() == "ruviz" else 1.0
     polylines = re.findall(r"<polyline[^>]*>", svg)
     for color, width in (("#FF0000", 2.0), ("#0000FF", 4.0)):
         tags = [tag for tag in polylines if f'stroke="{color}"' in tag]
@@ -505,3 +528,216 @@ def test_contour_color_and_linewidth_overrides():
     polygons = re.findall(r"<polygon[^>]*>", svg)
     for color in ("#FF0000", "#0000FF"):
         assert any(f'fill="{color}"' in tag for tag in polygons), color
+
+
+GEOMETRY_TOLERANCE = 0.01
+_PLOTTERS_GEOMETRY = json.loads(
+    Path(__file__).with_name("ruviz_plotters_geometry.json").read_text(encoding="utf-8")
+)
+
+
+def _attr(tag, name):
+    match = re.search(rf'\s{name}="([^"]+)"', tag)
+    assert match is not None, tag
+    return float(match.group(1))
+
+
+def _plot_area(svg):
+    clip = re.search(
+        r'<clipPath[^>]*>\s*<rect x="([0-9.]+)" y="([0-9.]+)" '
+        r'width="([0-9.]+)" height="([0-9.]+)"',
+        svg,
+    )
+    if clip:
+        x, y, width, height = (float(value) for value in clip.groups())
+        return x, y, width, height
+    white = re.findall(
+        r'<rect x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" '
+        r'height="([0-9.]+)"[^>]*fill="#FFFFFF"[^>]*stroke="none"',
+        svg,
+    )
+    boxes = [
+        tuple(float(value) for value in box)
+        for box in white
+        if float(box[0]) > 0 or float(box[1]) > 0
+    ]
+    assert boxes, "plotters plot area not found"
+    x, y, width, height = boxes[0]
+    return x, y, width, height
+
+
+def _point_fractions(x, y, area):
+    left, top, width, height = area
+    return [(x - left) / width, (y - top) / height]
+
+
+def _box_fractions(x, y, width, height, area):
+    left, top, area_width, area_height = area
+    return [
+        (x - left) / area_width,
+        (y - top) / area_height,
+        width / area_width,
+        height / area_height,
+    ]
+
+
+def _points(tag):
+    points = re.search(r'\spoints="([^"]+)"', tag)
+    assert points is not None, tag
+    return [
+        tuple(float(value) for value in pair.split(","))
+        for pair in points.group(1).split()
+    ]
+
+
+def _assert_geometry(actual, expected, label):
+    assert len(actual) == len(expected), f"{label}: shapes differ: {actual}"
+    for index, (got, want) in enumerate(zip(actual, expected)):
+        assert len(got) == len(want), f"{label} shape {index}: {got} vs {want}"
+        for axis, (got_value, want_value) in enumerate(zip(got, want)):
+            assert abs(got_value - want_value) <= GEOMETRY_TOLERANCE, (
+                f"{label} shape {index} value {axis} was {got_value:.4f}, "
+                f"plotters reference is {want_value:.4f}"
+            )
+
+
+def _polyline_geometry(svg, color):
+    area = _plot_area(svg)
+    lines = [
+        tag for tag in re.findall(r"<polyline[^>]*>", svg)
+        if f'stroke="{color}"' in tag.lower()
+    ]
+    assert lines, f"{color} polyline not found"
+    main = max(lines, key=lambda tag: len(_points(tag)))
+    return [_point_fractions(x, y, area) for x, y in _points(main)]
+
+
+def _bar_geometry(svg):
+    area = _plot_area(svg)
+    boxes = [
+        (
+            _attr(tag, "x"),
+            _attr(tag, "y"),
+            _attr(tag, "width"),
+            _attr(tag, "height"),
+        )
+        for tag in re.findall(r"<rect[^>]*>", svg)
+        if 'fill="#ff7f0e"' in tag.lower()
+    ]
+    boxes.sort()
+    return [
+        _box_fractions(x, y, width, height, area)
+        for x, y, width, height in boxes
+    ]
+
+
+def _scatter_geometry(svg):
+    area = _plot_area(svg)
+    markers = [
+        (_attr(tag, "cx"), _attr(tag, "cy"))
+        for tag in re.findall(r"<circle[^>]*>", svg)
+        if 'fill="#1f77b4"' in tag.lower()
+    ]
+    markers.sort()
+    return [_point_fractions(x, y, area) for x, y in markers]
+
+
+def _image_geometry(svg):
+    area = _plot_area(svg)
+    return [
+        _box_fractions(
+            _attr(tag, "x"),
+            _attr(tag, "y"),
+            _attr(tag, "width"),
+            _attr(tag, "height"),
+            area,
+        )
+        for tag in re.findall(r"<image[^>]*>", svg)
+    ]
+
+
+def _render_svg(draw):
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        draw(ax)
+        return fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+
+# Reference values come from the plotters backend, so these tests also run
+# against plotters to keep the fixture aligned with the default backend.
+def test_line_geometry_matches_plotters():
+    def draw(ax):
+        ax.plot([0, 5, 10], [-1, 0, 1], color="#1f77b4", linewidth=2)
+        ax.set_xlim(0, 10)
+        ax.set_ylim(-1, 1)
+
+    svg = _render_svg(draw)
+    _assert_geometry(
+        _polyline_geometry(svg, "#1f77b4"), _PLOTTERS_GEOMETRY["line"], "line"
+    )
+
+
+def test_step_geometry_matches_plotters():
+    def draw(ax):
+        ax.step([0, 2, 4, 6], [0, 2, 1, 3], where="post",
+                color="#d62728", linewidth=2)
+        ax.set_xlim(0, 6)
+        ax.set_ylim(0, 3)
+
+    svg = _render_svg(draw)
+    _assert_geometry(
+        _polyline_geometry(svg, "#d62728"), _PLOTTERS_GEOMETRY["step"], "step"
+    )
+
+
+def test_log_scale_geometry_matches_plotters():
+    def draw(ax):
+        ax.plot([1, 10, 100], [1, 10, 100], color="#2ca02c", linewidth=2)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlim(1, 100)
+        ax.set_ylim(1, 100)
+
+    svg = _render_svg(draw)
+    _assert_geometry(
+        _polyline_geometry(svg, "#2ca02c"),
+        _PLOTTERS_GEOMETRY["log_line"],
+        "log_line",
+    )
+
+
+def test_bar_geometry_matches_plotters():
+    def draw(ax):
+        ax.bar([1, 3, 5], [2, 4, 3], width=1.0, color="#ff7f0e")
+        ax.set_xlim(0, 6)
+        ax.set_ylim(0, 5)
+
+    svg = _render_svg(draw)
+    _assert_geometry(_bar_geometry(svg), _PLOTTERS_GEOMETRY["bars"], "bars")
+
+
+def test_scatter_geometry_matches_plotters():
+    def draw(ax):
+        ax.scatter([1, 4, 5], [2, 4, 1], s=[40, 100, 60])
+        ax.set_xlim(0, 6)
+        ax.set_ylim(0, 5)
+
+    svg = _render_svg(draw)
+    _assert_geometry(
+        _scatter_geometry(svg), _PLOTTERS_GEOMETRY["scatter"], "scatter"
+    )
+
+
+def test_image_geometry_matches_plotters():
+    values = (np.arange(200 * 200) % 256).astype(float) / 255.0
+
+    def draw(ax):
+        ax.imshow(values.reshape(200, 200), cmap="viridis",
+                  extent=(2, 6, 1, 4))
+        ax.set_xlim(0, 8)
+        ax.set_ylim(0, 5)
+
+    svg = _render_svg(draw)
+    _assert_geometry(_image_geometry(svg), _PLOTTERS_GEOMETRY["image"], "image")

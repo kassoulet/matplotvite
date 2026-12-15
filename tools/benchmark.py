@@ -77,6 +77,7 @@ def run_benchmarks(quick: bool = False) -> dict[str, object]:
         "python_version": platform.python_version(),
         "matplotlib_version": matplotlib.__version__,
         "matplotvite_version": rs_plt.__version__,
+        "backend": rs_plt.backend_name(),
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
     }
 

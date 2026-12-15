@@ -8,12 +8,19 @@ use matplotvite_core::cmap_data;
 use matplotvite_core::export::render_pdf_pages;
 use matplotvite_core::layout;
 use matplotvite_core::model::{Panel, RenderOptions};
-use matplotvite_core::render::render_figure;
+use matplotvite_core::render::{backend_name, render_figure};
 use matplotvite_core::scale as scales;
 use matplotvite_core::stats;
 
 use crate::cmap_py;
 use crate::cmap_py::Colormap;
+
+/// Name of the active plotting backend: `"plotters"` or `"ruviz"`.
+#[pyfunction]
+#[pyo3(name = "backend_name")]
+fn backend_name_py() -> &'static str {
+    backend_name()
+}
 
 /// Render a figure and return its encoded bytes. All drawing and validation
 /// happen off the GIL; only the Python exception mapping runs with it held.
@@ -229,6 +236,7 @@ fn margin_pad_py(lo: f64, hi: f64, fraction: f64) -> f64 {
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add_function(wrap_pyfunction!(backend_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(colormaps, m)?)?;
     m.add_function(wrap_pyfunction!(cmap_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(register_colormap_py, m)?)?;

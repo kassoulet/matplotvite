@@ -23,10 +23,10 @@ import matplotvite
 
 try:
     from tools import snippet_runner as _snippet_runner
-    from tools.gallery_backend import backend_label
+    from tools.gallery_backend import backend_label, check_backend
 except ModuleNotFoundError:  # `python tools/visual_compare.py`
     import snippet_runner as _snippet_runner
-    from gallery_backend import backend_label
+    from gallery_backend import backend_label, check_backend
 
 x = np.linspace(0, 10, 200)
 CASES = {
@@ -240,6 +240,7 @@ def main() -> int:
                         help="save both libraries with this format before comparing "
                              "(svg exercises the vector export path)")
     args = parser.parse_args()
+    check_backend()
     args.outdir.mkdir(parents=True, exist_ok=True)
 
     cases = {**CASES, **gallery_cases()}

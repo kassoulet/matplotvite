@@ -55,11 +55,17 @@ def test_benchmark_data_structure():
     for item in results:
         assert "name" in item
         assert "rs_ms" in item
+        assert "ruviz_ms" in item
         assert "mpl_ms" in item
         assert "speedup" in item
+        assert "ruviz_speedup" in item
         assert item["rs_ms"] > 0
         assert item["mpl_ms"] > 0
         assert item["speedup"] > 0, f"Expected a positive speedup for {item['name']}"
+        if item["ruviz_ms"] is not None:
+            assert item["ruviz_ms"] > 0
+            assert item["ruviz_speedup"] > 0, f"Expected a positive ruviz speedup for {item['name']}"
+    assert any(item["ruviz_ms"] is not None for item in results)
 
 
 def test_benchmark_guard_warns_unless_fail_is_requested(tmp_path, monkeypatch, capsys):
@@ -144,6 +150,9 @@ def test_build_pages_generation(tmp_path):
     assert "Static rendering benchmarks" in bench_html
     assert "End-to-end latency" in bench_html
     assert "faster" in bench_html
+    assert "plotters" in bench_html
+    assert "ruviz" in bench_html
+    assert "bar-fill ruviz" in bench_html
     assert "Engineered for Extreme Speed" not in bench_html
 
     # Every Prism asset must carry an SRI digest so a tampered CDN file is rejected.
