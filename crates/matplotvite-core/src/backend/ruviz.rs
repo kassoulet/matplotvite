@@ -137,21 +137,12 @@ fn panel_dpi(p: &Panel) -> f64 {
     p.dpi.round().clamp(16.0, 600.0)
 }
 
-/// ruviz rejects panels smaller than 100x100 pixels. Render small panels at
-/// that minimum and scale the result back to the requested size.
+/// ruviz clamps each side to at least one inch and rejects canvases smaller
+/// than 100x100 pixels. Render small panels at that minimum and scale the
+/// result back to the requested size.
 fn panel_render_size(p: &Panel, width: u32, height: u32) -> (u32, u32) {
-    let dpi = panel_dpi(p);
-    let width_in = width as f64 / dpi;
-    let height_in = height as f64 / dpi;
-    if width_in >= 1.0 && height_in >= 1.0 {
-        return (width, height);
-    }
-    let logical = |pixels: u32| -> u32 {
-        ((f64::from(pixels) * 100.0 / dpi).round() as u32)
-            .max(1)
-            .max(100)
-    };
-    (logical(width), logical(height))
+    let min = (panel_dpi(p).ceil() as u32).max(100);
+    (width.max(min), height.max(min))
 }
 
 /// Convert a matplotlib marker area (`s`, in points squared) to ruviz's
@@ -485,12 +476,91 @@ fn panel_font_family(p: &Panel) -> &str {
     }
 }
 
+/// Margins for ruviz's plot layout: reserve room for a panel colorbar, a
+/// twin axis, or large tick labels. `None` keeps ruviz's defaults.
+fn panel_margins(
+    p: &Panel,
+    width: u32,
+    height: u32,
+    figure_size: (u32, u32),
+) -> Option<MarginConfig> {
+    if let Some((_, _, _, _, _, _, _, orientation, _, _, _)) = &p.colorbar {
+        // ruviz only reserves a right margin for its own vertical colorbar.
+        // Reserve the same space ourselves, and a bottom band for a horizontal
+        // colorbar, so the custom panel-level colorbar never covers the data.
+        let horizontal = orientation.as_str() == "horizontal";
+        let right = if horizontal {
+            0.1
+        } else {
+            (125.0 / f64::from(width)).clamp(0.1, 0.45) as f32
+        };
+        let bottom = if horizontal {
+            (110.0 / f64::from(height)).clamp(0.11, 0.45) as f32
+        } else {
+            0.11
+        };
+        return Some(MarginConfig::Proportional {
+            left: 0.125,
+            right,
+            top: 0.12,
+            bottom,
+        });
+    }
+    if !p.twin_reserve.is_empty() {
+        // Both panels share the same margins, so the overlay's right or top
+        // axis sits in the gap instead of on top of the primary axes.
+        let gap_x = (p.twin_gap * f64::from(figure_size.0)).round() as f32;
+        let gap_y = (p.twin_gap * f64::from(figure_size.1)).round() as f32;
+        let right = if p.twin_reserve == "y" {
+            ((10.0 + gap_x) / width as f32).clamp(0.1, 0.45)
+        } else {
+            0.1
+        };
+        let top = if p.twin_reserve == "x" {
+            ((10.0 + gap_y) / height as f32).clamp(0.12, 0.45)
+        } else {
+            0.06
+        };
+        return Some(MarginConfig::Proportional {
+            left: 0.125,
+            right,
+            top,
+            bottom: 0.11,
+        });
+    }
+    if p.ticks.xstyle.labelsize > 10.0 || p.ticks.ystyle.labelsize > 10.0 {
+        // ruviz keeps fixed margins when tick labels grow. Reserve extra space
+        // from the label size so large labels do not cover the plot area.
+        let extra_x = ((p.ticks.xstyle.labelsize - 10.0).max(0.0) * 1.2 / 72.0) as f32;
+        let extra_y = ((p.ticks.ystyle.labelsize - 10.0).max(0.0) * 1.2 / 72.0) as f32;
+        let left =
+            (0.3168 + if p.y.label.is_empty() { 0.0 } else { 0.2223 } + extra_y).clamp(0.05, 0.7);
+        let bottom =
+            (0.2681 + if p.x.label.is_empty() { 0.0 } else { 0.2222 } + extra_x).clamp(0.05, 0.7);
+        let top = (0.0694
+            + if p.title.is_empty() {
+                0.0
+            } else {
+                (p.title_size.unwrap_or(12.0).max(6.0) * 1.2 / 72.0 + 0.1) as f32
+            })
+        .clamp(0.05, 0.45);
+        return Some(MarginConfig::Fixed {
+            left,
+            right: 0.5391,
+            top,
+            bottom,
+        });
+    }
+    None
+}
+
 fn base_plot(
     p: &Panel,
     width: u32,
     height: u32,
     figure_size: (u32, u32),
     manual: Option<&ManualAxes>,
+    render_size: (u32, u32),
 ) -> Plot {
     let fg = p.foreground.map(|c| rgba(c.rgba())).unwrap_or(Color::BLACK);
     let grid_color = p
@@ -524,89 +594,14 @@ fn base_plot(
         theme = theme.tick_marks(false);
     }
     let dpi = panel_dpi(p);
-    let width_in = width as f32 / dpi as f32;
-    let height_in = height as f32 / dpi as f32;
+    let (render_w, render_h) = render_size;
     let mut plot = Plot::new();
-    if let Some((_, _, _, _, _, _, _, orientation, _, _, _)) = &p.colorbar {
-        // ruviz only reserves a right margin for its own vertical colorbar.
-        // Reserve the same space ourselves, and a bottom band for a horizontal
-        // colorbar, so the custom panel-level colorbar never covers the data.
-        let horizontal = orientation.as_str() == "horizontal";
-        let right = if horizontal {
-            0.1
-        } else {
-            (125.0 / f64::from(width)).clamp(0.1, 0.45) as f32
-        };
-        let bottom = if horizontal {
-            (110.0 / f64::from(height)).clamp(0.11, 0.45) as f32
-        } else {
-            0.11
-        };
-        let config = PlotConfig::builder()
-            .margins(MarginConfig::Proportional {
-                left: 0.125,
-                right,
-                top: 0.12,
-                bottom,
-            })
-            .build();
-        plot = plot.plot_config(config);
-    } else if !p.twin_reserve.is_empty() {
-        // Both panels share the same margins, so the overlay's right or top
-        // axis sits in the gap instead of on top of the primary axes.
-        let gap_x = (p.twin_gap * f64::from(figure_size.0)).round() as f32;
-        let gap_y = (p.twin_gap * f64::from(figure_size.1)).round() as f32;
-        let right = if p.twin_reserve == "y" {
-            ((10.0 + gap_x) / width as f32).clamp(0.1, 0.45)
-        } else {
-            0.1
-        };
-        let top = if p.twin_reserve == "x" {
-            ((10.0 + gap_y) / height as f32).clamp(0.12, 0.45)
-        } else {
-            0.06
-        };
-        let config = PlotConfig::builder()
-            .margins(MarginConfig::Proportional {
-                left: 0.125,
-                right,
-                top,
-                bottom: 0.11,
-            })
-            .build();
-        plot = plot.plot_config(config);
-    } else if p.ticks.xstyle.labelsize > 10.0 || p.ticks.ystyle.labelsize > 10.0 {
-        // ruviz keeps fixed margins when tick labels grow. Reserve extra space
-        // from the label size so large labels do not cover the plot area.
-        let extra_x = ((p.ticks.xstyle.labelsize - 10.0).max(0.0) * 1.2 / 72.0) as f32;
-        let extra_y = ((p.ticks.ystyle.labelsize - 10.0).max(0.0) * 1.2 / 72.0) as f32;
-        let left =
-            (0.3168 + if p.y.label.is_empty() { 0.0 } else { 0.2223 } + extra_y).clamp(0.05, 0.7);
-        let bottom =
-            (0.2681 + if p.x.label.is_empty() { 0.0 } else { 0.2222 } + extra_x).clamp(0.05, 0.7);
-        let top = (0.0694
-            + if p.title.is_empty() {
-                0.0
-            } else {
-                (p.title_size.unwrap_or(12.0).max(6.0) * 1.2 / 72.0 + 0.1) as f32
-            })
-        .clamp(0.05, 0.45);
-        let config = PlotConfig::builder()
-            .margins(MarginConfig::Fixed {
-                left,
-                right: 0.5391,
-                top,
-                bottom,
-            })
-            .build();
-        plot = plot.plot_config(config);
+    if let Some(margins) = panel_margins(p, width, height, figure_size) {
+        plot = plot.plot_config(PlotConfig::builder().margins(margins).build());
     }
-    let (render_w, render_h) = panel_render_size(p, width, height);
-    plot = if render_w == width && render_h == height {
-        plot.size(width_in, height_in).dpi(dpi as u32)
-    } else {
-        plot.size_px(render_w, render_h).dpi(dpi as u32)
-    };
+    plot = plot
+        .size(render_w as f32 / dpi as f32, render_h as f32 / dpi as f32)
+        .dpi(dpi as u32);
     plot = plot
         .theme(theme.build())
         .grid(p.grid.show && !p.axis_off)
@@ -748,7 +743,14 @@ fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
     Ok(plot)
 }
 
+fn is_pie(p: &Panel) -> bool {
+    p.axis_off && p.aspect == Some(1.0)
+}
+
 fn add_bands(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
+    if is_pie(p) {
+        return plot;
+    }
     let background = panel_background(p);
     for band in &p.bands {
         let xs: Vec<f64> = band.x.as_array().iter().copied().collect();
@@ -1407,22 +1409,9 @@ fn colorbar_text_svg(
     rotation: f64,
     family: &str,
 ) -> String {
-    let anchor = match ha {
-        "center" => "middle",
-        "right" => "end",
-        _ => "start",
-    };
-    let baseline = match va {
-        "top" => "hanging",
-        "center" => "middle",
-        "bottom" => "alphabetic",
-        _ => "alphabetic",
-    };
-    let transform = if rotation.rem_euclid(360.0) > 1e-6 {
-        format!(" transform=\"rotate({:.2} {:.2} {:.2})\"", rotation, x, y)
-    } else {
-        String::new()
-    };
+    let anchor = svg_text_anchor(ha);
+    let baseline = svg_text_baseline(va);
+    let transform = svg_text_rotation(rotation, x, y);
     format!(
         "<text x=\"{x:.2}\" y=\"{y:.2}\" font-family=\"{}\" font-size=\"{:.2}\" text-anchor=\"{anchor}\" dominant-baseline=\"{baseline}\"{transform} fill=\"rgb(0,0,0)\">{}</text>\n",
         escape_xml(family),
@@ -1816,7 +1805,7 @@ fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) 
 }
 
 fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
-    if p.axis_off && p.aspect == Some(1.0) {
+    if is_pie(p) {
         return String::new();
     }
     let map = |x: f64, y: f64| {
@@ -2154,17 +2143,9 @@ fn texts_svg(
             .collect();
         let line_h = size_px * 1.2;
         let total_h = line_h * lines.len().saturating_sub(1) as f64;
-        let anchor = match ha.as_str() {
-            "center" => "middle",
-            "right" => "end",
-            _ => "start",
-        };
-        let (baseline, dy) = match va.as_str() {
-            "top" => ("hanging", 0.0),
-            "center" => ("middle", -total_h / 2.0),
-            "bottom" => ("alphabetic", -total_h),
-            _ => ("alphabetic", 0.0),
-        };
+        let anchor = svg_text_anchor(ha);
+        let baseline = svg_text_baseline(va);
+        let dy = svg_text_dy(va, total_h);
         let family = if family.is_empty() {
             panel_font_family(p)
         } else {
@@ -2212,7 +2193,7 @@ fn texts_svg(
         let col = color.rgba();
         for (index, line) in lines.iter().enumerate() {
             let ly = py + dy + index as f64 * line_h;
-            let transform = tick_rotation_transform(*rotation, px, ly);
+            let transform = svg_text_rotation(*rotation, px, ly);
             out.push_str(&format!(
                 "<text x=\"{px:.0}\" y=\"{ly:.0}\"{transform} font-family=\"{}\" font-size=\"{size_px:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"{anchor}\" dominant-baseline=\"{baseline}\">{}</text>\n",
                 escape_xml(family),
@@ -2228,17 +2209,11 @@ fn texts_svg(
 fn pie_wedges_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
     let mut out = String::new();
     for band in &p.bands {
-        let xs: Vec<f64> = band.x.as_array().iter().copied().collect();
-        let ys: Vec<f64> = band.y.as_array().iter().copied().collect();
-        let n = xs.len().min(ys.len());
-        if n < 3 {
-            continue;
-        }
-        let alpha = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
-        let pts: Vec<(f64, f64)> = xs
+        let pts: Vec<(f64, f64)> = band
+            .x
+            .as_array()
             .iter()
-            .zip(ys.iter())
-            .take(n)
+            .zip(band.y.as_array().iter())
             .filter(|&(&x, &y)| valid_point(x, y, p))
             .map(|(&x, &y)| {
                 (
@@ -2247,11 +2222,8 @@ fn pie_wedges_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
                 )
             })
             .collect();
-        let c = band.color.rgba();
-        out.push_str(&contour_polygon_svg(
-            &pts,
-            RGBAColor(c.0, c.1, c.2, c.3 * alpha),
-        ));
+        let col = band.color.rgba().mix(band.alpha.unwrap_or(1.0));
+        out.push_str(&contour_polygon_svg(&pts, col));
     }
     out
 }
@@ -2504,6 +2476,40 @@ fn hex_svg_colors(svg: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn svg_text_anchor(ha: &str) -> &'static str {
+    match ha {
+        "center" => "middle",
+        "right" => "end",
+        _ => "start",
+    }
+}
+
+fn svg_text_baseline(va: &str) -> &'static str {
+    match va {
+        "top" => "hanging",
+        "center" => "middle",
+        "bottom" => "alphabetic",
+        _ => "alphabetic",
+    }
+}
+
+fn svg_text_dy(va: &str, total_h: f64) -> f64 {
+    match va {
+        "top" => 0.0,
+        "center" => -total_h / 2.0,
+        "bottom" => -total_h,
+        _ => 0.0,
+    }
+}
+
+fn svg_text_rotation(rotation: f64, x: f64, y: f64) -> String {
+    if rotation.rem_euclid(360.0) > 1e-6 {
+        format!(" transform=\"rotate({rotation:.2} {x:.2} {y:.2})\"")
+    } else {
+        String::new()
+    }
 }
 
 fn tick_rotation_transform(rotation: f64, x: f64, y: f64) -> String {
@@ -2997,20 +3003,26 @@ fn set_svg_attr(tag: &str, name: &str, value: &str) -> String {
     tag.to_string()
 }
 
-fn restyle_text_svg(
+fn restyle_label_svg(
     svg: &str,
     text: &str,
-    family: &str,
-    color: RGBAColor,
+    family: Option<&str>,
+    color: Option<crate::color::Color>,
     size: Option<f64>,
+    default_family: &str,
+    default_color: RGBAColor,
 ) -> String {
-    if text.is_empty() {
+    let family = family.filter(|family| *family != default_family);
+    let color = color
+        .map(crate::color::Color::rgba)
+        .filter(|color| *color != default_color);
+    if text.is_empty() || (family.is_none() && color.is_none() && size.is_none()) {
         return svg.to_string();
     }
     let escaped = escape_xml(text);
     let needle = format!(">{escaped}</text>");
-    let family = escape_xml(family);
-    let fill = svg_rgb(color);
+    let family = escape_xml(family.unwrap_or(default_family));
+    let fill = svg_rgb(color.unwrap_or(default_color));
     let size = size.map(|size| format!("{size:.2}"));
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
@@ -3031,31 +3043,6 @@ fn restyle_text_svg(
     }
     out.push_str(rest);
     out
-}
-
-fn restyle_label_svg(
-    svg: &str,
-    text: &str,
-    family: Option<&str>,
-    color: Option<crate::color::Color>,
-    size: Option<f64>,
-    default_family: &str,
-    default_color: RGBAColor,
-) -> String {
-    let family = family.filter(|family| *family != default_family);
-    let color = color
-        .map(crate::color::Color::rgba)
-        .filter(|color| *color != default_color);
-    if text.is_empty() || (family.is_none() && color.is_none() && size.is_none()) {
-        return svg.to_string();
-    }
-    restyle_text_svg(
-        svg,
-        text,
-        family.unwrap_or(default_family),
-        color.unwrap_or(default_color),
-        size,
-    )
 }
 
 fn render_panel_svg(
@@ -3083,7 +3070,8 @@ fn render_panel_svg(
     } else {
         None
     };
-    let mut plot = base_plot(p, width, height, figure_size, manual.as_ref());
+    let render_size = panel_render_size(p, width, height);
+    let mut plot = base_plot(p, width, height, figure_size, manual.as_ref(), render_size);
     let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
     plot = add_images(plot, p)?;
     plot = add_bands(plot, p, strip_count);
@@ -3157,7 +3145,7 @@ fn render_panel_svg(
             body.push_str(&quiver_svg(p, &axes, &area, clip_id.as_deref()));
         }
     }
-    if p.axis_off && p.aspect == Some(1.0) {
+    if is_pie(p) {
         if let Some(area) = svg_plot_area(&body) {
             let axes = manual_axes(p);
             body.push_str(&pie_wedges_svg(p, &axes, &area));
@@ -3191,7 +3179,7 @@ fn render_panel_svg(
                 &entries,
                 &p.legend,
                 area,
-                panel_dpi(p),
+                dpi,
                 fg,
                 std::slice::from_ref(p),
             ));
@@ -3199,7 +3187,7 @@ fn render_panel_svg(
     }
     if p.colorbar.is_some() {
         if let Some(area) = svg_plot_area(&body) {
-            body.push_str(&colorbar_svg(p, &area, width, height, panel_dpi(p)));
+            body.push_str(&colorbar_svg(p, &area, width, height, dpi));
         }
     }
     if !p.twin.is_empty() && !p.axis_off {
@@ -3215,16 +3203,15 @@ fn render_panel_svg(
             }
         }
     }
-    let (render_w, render_h) = panel_render_size(p, width, height);
     let scale = (
-        width as f64 / render_w as f64,
-        height as f64 / render_h as f64,
+        width as f64 / render_size.0 as f64,
+        height as f64 / render_size.1 as f64,
     );
     let texts = if p.texts.is_empty() {
         String::new()
     } else if let Some(area) = svg_plot_area(&body) {
         let axes = manual_axes(p);
-        texts_svg(p, &axes, &area, panel_dpi(p), offset, scale)
+        texts_svg(p, &axes, &area, dpi, offset, scale)
     } else {
         String::new()
     };
@@ -3350,31 +3337,13 @@ fn svg_text_element(
     rotation: f64,
     family: &str,
 ) -> String {
-    let anchor = match ha {
-        "center" => "middle",
-        "right" => "end",
-        _ => "start",
-    };
-    let baseline = match va {
-        "top" => "hanging",
-        "center" => "middle",
-        "bottom" => "alphabetic",
-        _ => "alphabetic",
-    };
+    let anchor = svg_text_anchor(ha);
+    let baseline = svg_text_baseline(va);
     let lines: Vec<&str> = text.lines().collect();
     let line_h = size * 1.2;
     let total_h = line_h * lines.len().saturating_sub(1) as f64;
-    let dy0 = match va {
-        "top" => 0.0,
-        "center" => -total_h / 2.0,
-        "bottom" => -total_h,
-        _ => 0.0,
-    };
-    let transform = if rotation.rem_euclid(360.0) > 1e-6 {
-        format!(" transform=\"rotate({:.2} {:.2} {:.2})\"", rotation, x, y)
-    } else {
-        String::new()
-    };
+    let dy0 = svg_text_dy(va, total_h);
+    let transform = svg_text_rotation(rotation, x, y);
     let fill = format!(" fill=\"{}\"", css_color(c));
     let mut out = format!(
         "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" text-anchor=\"{}\" \
