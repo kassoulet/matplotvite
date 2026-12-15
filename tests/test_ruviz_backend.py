@@ -7,9 +7,8 @@ CI builds the extension with ``ruviz`` enabled and runs this file with
 import os
 import re
 
-import numpy as np
-
 import matplotvite as plt
+import numpy as np
 from png_utils import decode_png_rgba
 
 EXPECTED_BACKEND = os.environ.get("MATPLOTVITE_TEST_BACKEND")
