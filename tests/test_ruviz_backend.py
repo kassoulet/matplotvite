@@ -498,12 +498,9 @@ def test_heatmap_threshold_uses_cells_up_to_128_by_128():
 
     def render(height, width):
         values = (np.arange(height * width) % 7).reshape(height, width)
-        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
-        try:
-            ax.imshow(values, cmap="viridis", interpolation="nearest")
-            return fig.savefig(format="svg").decode()
-        finally:
-            plt.close(fig)
+        return _render_svg(
+            lambda ax: ax.imshow(values, cmap="viridis", interpolation="nearest")
+        )
 
     at_threshold = render(128, 128)
     assert not re.findall(r"<image[^>]*>", at_threshold)
@@ -766,22 +763,14 @@ def test_image_geometry_matches_plotters():
     _assert_geometry(_image_geometry(svg), _PLOTTERS_GEOMETRY["image"], "image")
 
 
-def _embedded_png(svg):
-    tag = re.search(r"<image[^>]*>", svg)
-    assert tag is not None, "embedded image not found"
-    href = re.search(r'data:image/png;base64,([^"\']+)', tag.group(0))
-    assert href is not None, tag.group(0)
-    return base64.b64decode(href.group(1))
+def _embedded_raster(svg):
+    match = re.search(r'<image[^>]*href="data:image/png;base64,([^"]+)"', svg)
+    assert match is not None, "embedded PNG not found"
+    width, height, rows = decode_png_rgba(base64.b64decode(match.group(1)))
+    return np.array(rows, dtype=int).reshape(height, width, 4)
 
 
-def _decoded_raster(svg, path):
-    path.write_bytes(_embedded_png(svg))
-    image = plt.imread(str(path))
-    assert image.ndim == 3 and image.shape[2] == 4, image.shape
-    return np.rint(image * 255.0).astype(int)
-
-
-def test_large_imshow_raster_matches_plotters(tmp_path):
+def test_large_imshow_raster_matches_plotters():
     values = np.zeros((160, 160))
     values[:80, :80] = 0.0
     values[:80, 80:] = 2.0
@@ -794,16 +783,16 @@ def test_large_imshow_raster_matches_plotters(tmp_path):
         ax.set_xlim(0, 8)
         ax.set_ylim(0, 5)
 
-    raster = _decoded_raster(_render_svg(draw), tmp_path / "embedded.png")
+    raster = _embedded_raster(_render_svg(draw))
     height, width = raster.shape[:2]
     reference = _PLOTTERS_GEOMETRY["image_raster"]
-    assert np.all(np.abs(raster[..., 3] - reference["alpha"]) <= 1)
+    assert np.all(raster[..., 3] == reference["alpha"])
     for name, (fy, fx) in {
         "top_left": (0.25, 0.25),
         "top_right": (0.25, 0.75),
         "bottom_left": (0.75, 0.25),
         "bottom_right": (0.75, 0.75),
     }.items():
-        got = raster[int(fy * height), int(fx * width)]
+        got = raster[int(fy * height), int(fx * width), :3]
         want = np.array(reference[name])
         assert np.max(np.abs(got - want)) <= 3, f"{name}: got {got}, expected {want}"
