@@ -215,6 +215,44 @@ def test_logit_and_asinh_contours_keep_colorbar():
                 plt.close(fig)
 
 
+def test_logit_and_asinh_filled_contours_keep_lines():
+    for scale, kwargs, limits, low, high in (
+        ("logit", {}, (1e-5, 1 - 1e-5), 0.1, 0.8),
+        ("asinh", {"linear_width": 0.5}, (-100, 100), -50.0, 100.0),
+    ):
+        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+        try:
+            coords = np.linspace(low, high, 5)
+            z = np.array([
+                [0, 1, 0, 1, 0],
+                [1, 0, 1, 0, 1],
+                [0, 1, 0, 1, 0],
+                [1, 0, 1, 0, 1],
+                [0, 1, 0, 1, 0],
+            ], dtype=float)
+            ax.contourf(coords, coords, z, levels=[0.25, 0.75], cmap="viridis")
+            ax.set_xscale(scale, **kwargs)
+            ax.set_yscale(scale, **kwargs)
+            ax.set_xlim(*limits)
+            ax.set_ylim(*limits)
+            svg = fig.savefig(format="svg").decode()
+        finally:
+            plt.close(fig)
+
+        assert "<polygon" in svg, f"{scale} should draw filled contours"
+        if _backend_from_svg(svg) == "ruviz":
+            polylines = re.findall(r"<polyline[^>]*>", svg)
+            assert polylines, f"{scale} filled contours should keep contour lines"
+            strokes = {
+                match.group(1).upper()
+                for line in polylines
+                if (match := re.search(r'stroke="([^"]+)"', line))
+            }
+            assert {"#440154", "#FDE725"} <= strokes, (
+                f"{scale} contour lines should use the level colours"
+            )
+
+
 def test_two_logit_contours_draw_one_panel_colorbar():
     fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
     try:
@@ -358,3 +396,112 @@ def test_high_dpi_png_size_and_custom_ticks():
         assert (width, height) == (1200, 900)
     finally:
         plt.close(fig)
+
+
+def test_marker_shapes_use_matplotlib_geometry():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        markers = [("*", 10), ("P", 12), ("p", 5), ("<", 3), ("8", 8)]
+        for index, (marker, _) in enumerate(markers):
+            ax.plot([index], [0], linestyle="none", marker=marker,
+                    markersize=10, color="red")
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    counts = []
+    for tag in re.findall(r"<polygon[^>]*>", svg):
+        if 'fill="#FF0000"' not in tag:
+            continue
+        points = re.search(r'points="([^"]+)"', tag)
+        assert points is not None
+        counts.append(len(points.group(1).split()))
+    assert sorted(counts) == sorted(vertices for _, vertices in markers)
+
+
+def test_translucent_fills_keep_alpha():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.fill_between([0, 1, 2], [0, 1, 2], [1, 2, 3],
+                        color="red", alpha=0.3)
+        ax.fill([0.2, 0.8, 0.5], [0.2, 0.2, 0.8],
+                color="blue", alpha=0.4)
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    def fill_alpha(color):
+        tags = [tag for tag in re.findall(r"<polygon[^>]*>", svg)
+                if f'fill="{color}"' in tag]
+        assert tags, color
+        match = (re.search(r'fill-opacity="([0-9.]+)"', tags[0])
+                 or re.search(r'\sopacity="([0-9.]+)"', tags[0]))
+        assert match is not None
+        return float(match.group(1))
+
+    assert abs(fill_alpha("#FF0000") - 0.3) < 0.01
+    assert abs(fill_alpha("#0000FF") - 0.4) < 0.01
+
+
+def test_legend_best_avoids_data():
+    def legend_x(loc):
+        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+        try:
+            ax.plot([2.2, 2.4, 2.6, 2.8], [8.8, 9.0, 9.2, 9.4],
+                    label="data")
+            ax.set_xlim(0, 3)
+            ax.set_ylim(0, 10)
+            ax.legend(loc=loc)
+            svg = fig.savefig(format="svg").decode()
+        finally:
+            plt.close(fig)
+        match = re.search(
+            r'<text[^>]*>\s*(?:<tspan[^>]*>)?\s*data\s*(?:</tspan>)?\s*</text>',
+            svg,
+        )
+        assert match is not None
+        x = re.search(r'\sx="([0-9.]+)"', match.group(0))
+        assert x is not None
+        return float(x.group(1))
+
+    assert legend_x("best") < 200.0
+    assert legend_x("upper right") > 200.0
+
+
+def test_contour_color_and_linewidth_overrides():
+    coords = np.linspace(0.0, 1.0, 5)
+    z = np.array([
+        [0, 1, 0, 1, 0],
+        [1, 0, 1, 0, 1],
+        [0, 1, 0, 1, 0],
+        [1, 0, 1, 0, 1],
+        [0, 1, 0, 1, 0],
+    ], dtype=float)
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.contour(coords, coords, z, levels=[0.25, 0.75],
+                   colors=["red", "blue"], linewidths=[2, 4])
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    scale = 100.0 / 72.0 if _backend_from_svg(svg) == "ruviz" else 1.0
+    polylines = re.findall(r"<polyline[^>]*>", svg)
+    for color, width in (("#FF0000", 2.0), ("#0000FF", 4.0)):
+        tags = [tag for tag in polylines if f'stroke="{color}"' in tag]
+        assert tags, color
+        for tag in tags:
+            match = re.search(r'stroke-width="([0-9.]+)"', tag)
+            assert match is not None
+            assert abs(float(match.group(1)) - width * scale) < 0.05
+
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.contourf(coords, coords, z, levels=[0.25, 0.5, 0.75],
+                    colors=["red", "blue"])
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+    polygons = re.findall(r"<polygon[^>]*>", svg)
+    for color in ("#FF0000", "#0000FF"):
+        assert any(f'fill="{color}"' in tag for tag in polygons), color

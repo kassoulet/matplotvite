@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tools.gallery_backend import ENV_VAR, backend_label
 
 
@@ -9,8 +11,15 @@ def test_backend_label_defaults_to_matplotvite_and_reads_ruviz(monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
     assert backend_label() == "matplotvite"
 
+    monkeypatch.setenv(ENV_VAR, "plotters")
+    assert backend_label() == "matplotvite"
+
     monkeypatch.setenv(ENV_VAR, "ruviz")
     assert backend_label() == "matplotvite (ruviz)"
+
+    monkeypatch.setenv(ENV_VAR, "unknown")
+    with pytest.raises(ValueError):
+        backend_label()
 
 
 def test_ruviz_gallery_links_and_svg_page(tmp_path):
@@ -43,3 +52,17 @@ def test_ruviz_gallery_links_and_svg_page(tmp_path):
     assert ruviz_page is not None
     assert "visual-svg-ruviz/lines.rs.svg" in ruviz_page
     assert "matplotvite (ruviz) SVG" in ruviz_page
+
+
+def test_galleries_page_with_only_a_ruviz_manifest(tmp_path):
+    from tools.pages_gallery import generate_galleries_html
+
+    gallery = tmp_path / "mpl-corpus-ruviz"
+    gallery.mkdir()
+    (gallery / "manifest.json").write_text(
+        json.dumps([{"status": "rendered"}]), encoding="utf-8")
+
+    landing = generate_galleries_html(tmp_path)
+    assert "mpl-corpus-ruviz/index.html" in landing
+    assert "1 rendered" in landing
+    assert "Open ruviz gallery" in landing

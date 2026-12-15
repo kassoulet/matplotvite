@@ -26,8 +26,8 @@ use crate::fonts::SANS_FAMILY;
 use crate::layout::{auto_ticks, auto_ticks_for, axis_bounds, panel_ranges, tick_target};
 use crate::marker::{marker_shape, MarkerShape};
 use crate::model::{
-    legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker, Panel,
-    QuiverUnits, Scatter,
+    legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker,
+    OwnedArray1, OwnedArray2, Panel, QuiverUnits, Scatter,
 };
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
@@ -127,6 +127,16 @@ fn panel_background(p: &Panel) -> RGBAColor {
         .unwrap_or(RGBAColor(255, 255, 255, 1.0))
 }
 
+fn band_cell_color(hex: &str, alpha: f64) -> RGBAColor {
+    let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
+    RGBAColor(
+        parse(&hex[0..2]),
+        parse(&hex[2..4]),
+        parse(&hex[4..6]),
+        alpha.clamp(0.0, 1.0),
+    )
+}
+
 /// ruviz alpha expects an f32 in `0..=1`.
 fn alpha_f32(value: f64) -> f32 {
     value.clamp(0.0, 1.0) as f32
@@ -151,42 +161,24 @@ fn marker_size_from_area(size: f64) -> f32 {
     size.max(0.0).sqrt().clamp(1.0, 60.0) as f32
 }
 
-fn marker_style(marker: Marker) -> MarkerStyle {
-    match marker {
+/// The markers ruviz can draw with its own marker set.
+fn native_marker_style(marker: Marker) -> Option<MarkerStyle> {
+    Some(match marker {
+        Marker::Circle => MarkerStyle::Circle,
         Marker::Square => MarkerStyle::Square,
         Marker::TriangleUp => MarkerStyle::Triangle,
         Marker::TriangleDown => MarkerStyle::TriangleDown,
         Marker::Diamond => MarkerStyle::Diamond,
         Marker::Plus => MarkerStyle::Plus,
         Marker::Cross => MarkerStyle::Cross,
-        Marker::None | Marker::Circle | Marker::Point => MarkerStyle::Circle,
-        _ => MarkerStyle::CircleOpen,
-    }
+        _ => return None,
+    })
 }
 
 /// Markers ruviz cannot draw with its own marker set. These are drawn as SVG
 /// paths from the same geometry the plotters backend uses.
 fn needs_custom_marker(marker: Marker) -> bool {
-    matches!(
-        marker,
-        Marker::Point
-            | Marker::TriangleLeft
-            | Marker::TriangleRight
-            | Marker::ThinDiamond
-            | Marker::Star
-            | Marker::Hexagon1
-            | Marker::Hexagon2
-            | Marker::Pentagon
-            | Marker::PlusFilled
-            | Marker::X
-            | Marker::Vline
-            | Marker::Hline
-            | Marker::Tick1
-            | Marker::Tick2
-            | Marker::Tick3
-            | Marker::Tick4
-            | Marker::Octagon
-    )
+    !marker.is_none() && native_marker_style(marker).is_none()
 }
 
 fn has_custom_markers(p: &Panel) -> bool {
@@ -476,6 +468,15 @@ fn panel_font_family(p: &Panel) -> &str {
     }
 }
 
+fn twin_gap_px(p: &Panel, figure_size: (u32, u32), horizontal: bool) -> f64 {
+    let extent = if horizontal {
+        figure_size.0
+    } else {
+        figure_size.1
+    };
+    (p.twin_gap * f64::from(extent)).round()
+}
+
 /// Margins for ruviz's plot layout: reserve room for a panel colorbar, a
 /// twin axis, or large tick labels. `None` keeps ruviz's defaults.
 fn panel_margins(
@@ -509,8 +510,8 @@ fn panel_margins(
     if !p.twin_reserve.is_empty() {
         // Both panels share the same margins, so the overlay's right or top
         // axis sits in the gap instead of on top of the primary axes.
-        let gap_x = (p.twin_gap * f64::from(figure_size.0)).round() as f32;
-        let gap_y = (p.twin_gap * f64::from(figure_size.1)).round() as f32;
+        let gap_x = twin_gap_px(p, figure_size, true) as f32;
+        let gap_y = twin_gap_px(p, figure_size, false) as f32;
         let right = if p.twin_reserve == "y" {
             ((10.0 + gap_x) / width as f32).clamp(0.1, 0.45)
         } else {
@@ -771,8 +772,7 @@ fn add_bands(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
             for k in 0..band.cells {
                 let start = k * per_cell;
                 let hex = &band.cell_colors[k * 6..k * 6 + 6];
-                let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
-                let col = RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), a);
+                let col = band_cell_color(hex, a);
                 let pts: Vec<(f64, f64)> = (start..start + per_cell)
                     .map(|i| (xs[i], ys[i]))
                     .filter(|&(x, y)| valid_point(x, y, p))
@@ -947,16 +947,13 @@ fn add_patches_and_collections(mut plot: Plot, p: &Panel, strip_count: usize) ->
     }
     for coll in &p.collections {
         let alpha = coll.alpha.clamp(0.0, 1.0);
-        let marker = marker_style(if coll.marker.is_none() {
-            Marker::Circle
+        let marker = native_marker_style(coll.marker).unwrap_or(MarkerStyle::Circle);
+        let n = if needs_custom_marker(coll.marker) {
+            0
         } else {
-            coll.marker
-        });
-        let n = coll.points.len() / 2;
+            coll.points.len() / 2
+        };
         for i in 0..n {
-            if needs_custom_marker(coll.marker) {
-                break;
-            }
             let x = coll.points[i * 2];
             let y = coll.points[i * 2 + 1];
             if !valid_point(x, y, p) {
@@ -1083,7 +1080,8 @@ fn add_series(mut plot: Plot, p: &Panel) -> Plot {
             .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
             .unzip();
         let show_markers = !s.marker.is_none() && s.markersize > 0.0;
-        let native_markers = show_markers && !needs_custom_marker(s.marker);
+        let native_marker = native_marker_style(s.marker);
+        let native_markers = show_markers && native_marker.is_some();
         let line_visible = !s.linestyle.is_hidden();
         if !line_visible && !show_markers {
             continue;
@@ -1113,7 +1111,7 @@ fn add_series(mut plot: Plot, p: &Panel) -> Plot {
                 .alpha(alpha);
             if native_markers && !separate_markers {
                 builder = builder
-                    .marker(marker_style(s.marker))
+                    .marker(native_marker.unwrap_or(MarkerStyle::Circle))
                     .marker_size(s.markersize.max(0.5) as f32)
                     .show_markers(true)
                     .marker_edge_color(rgba(edge))
@@ -1124,7 +1122,7 @@ fn add_series(mut plot: Plot, p: &Panel) -> Plot {
         if separate_markers {
             let mut builder = plot
                 .scatter(&xs, &ys)
-                .marker(marker_style(s.marker))
+                .marker(native_marker.unwrap_or(MarkerStyle::Circle))
                 .marker_size(s.markersize.max(0.5) as f32)
                 .color(rgba(fill))
                 .alpha(alpha);
@@ -1224,6 +1222,7 @@ fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
         if needs_custom_marker(*marker) {
             continue;
         }
+        let marker = native_marker_style(*marker).unwrap_or(MarkerStyle::Circle);
         let xs: Vec<f64> = x.as_array().iter().copied().collect();
         let ys: Vec<f64> = y.as_array().iter().copied().collect();
         let n = xs.len().min(ys.len());
@@ -1298,7 +1297,7 @@ fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
         for (gx, gy, col, size) in groups {
             plot = plot
                 .scatter(&gx, &gy)
-                .marker(marker_style(*marker))
+                .marker(marker)
                 .marker_size(size)
                 .color(rgba(col))
                 .alpha(alpha_f32(a))
@@ -1313,30 +1312,13 @@ fn add_contours(mut plot: Plot, p: &Panel) -> Plot {
     for item in &p.contours {
         let (x, y, z, levels, linewidths, colors, cmap, filled, opacity) = item;
         let style_override = !colors.is_empty() || !linewidths.is_empty();
-        let xs: Vec<f64> = x.as_array().iter().copied().collect();
-        let ys: Vec<f64> = y.as_array().iter().copied().collect();
-        let rows = ys.len();
-        let cols = xs.len();
-        if rows == 0 || cols == 0 || z.as_array().shape() != [rows, cols] {
+        let Some((xs, ys, grid)) = contour_grid(p, x, y, z) else {
             continue;
-        }
-        let xidx: Vec<usize> = (0..cols)
-            .filter(|&c| xs[c].is_finite() && !(p.x.log && xs[c] <= 0.0))
-            .collect();
-        let yidx: Vec<usize> = (0..rows)
-            .filter(|&r| ys[r].is_finite() && !(p.y.log && ys[r] <= 0.0))
-            .collect();
-        if xidx.len() < 2 || yidx.len() < 2 {
-            continue;
-        }
-        let xs: Vec<f64> = xidx.iter().map(|&c| xs[c]).collect();
-        let ys: Vec<f64> = yidx.iter().map(|&r| ys[r]).collect();
-        let grid: Vec<f64> = yidx
-            .iter()
-            .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
-            .collect();
+        };
         if manual || (!*filled && style_override) {
-            if !*filled && !levels.is_empty() {
+            // Manual scales cannot use ruviz's contour series, so draw the
+            // level lines here; manual_filled_contours_svg draws the fills.
+            if !levels.is_empty() {
                 let opacity = opacity.clamp(0.0, 1.0);
                 let n = levels.len() as f64;
                 for (li, level) in levels.iter().enumerate() {
@@ -1709,6 +1691,37 @@ fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
     )
 }
 
+fn contour_grid(
+    p: &Panel,
+    x: &OwnedArray1,
+    y: &OwnedArray1,
+    z: &OwnedArray2,
+) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+    let x_values = x.as_array();
+    let y_values = y.as_array();
+    let rows = y_values.len();
+    let cols = x_values.len();
+    if rows < 2 || cols < 2 || z.as_array().shape() != [rows, cols] {
+        return None;
+    }
+    let xidx: Vec<usize> = (0..cols)
+        .filter(|&c| x_values[c].is_finite() && !(p.x.log && x_values[c] <= 0.0))
+        .collect();
+    let yidx: Vec<usize> = (0..rows)
+        .filter(|&r| y_values[r].is_finite() && !(p.y.log && y_values[r] <= 0.0))
+        .collect();
+    if xidx.len() < 2 || yidx.len() < 2 {
+        return None;
+    }
+    let xs: Vec<f64> = xidx.iter().map(|&c| x_values[c]).collect();
+    let ys: Vec<f64> = yidx.iter().map(|&r| y_values[r]).collect();
+    let grid: Vec<f64> = yidx
+        .iter()
+        .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
+        .collect();
+    Some((xs, ys, grid))
+}
+
 fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
     let manual = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
     if !manual && !p.contours.iter().any(|item| !item.5.is_empty()) {
@@ -1725,28 +1738,9 @@ fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) 
         if !*filled || levels.len() < 2 || (!manual && colors.is_empty()) {
             continue;
         }
-        let x_values: Vec<f64> = x.as_array().iter().copied().collect();
-        let y_values: Vec<f64> = y.as_array().iter().copied().collect();
-        let rows = y_values.len();
-        let cols = x_values.len();
-        if rows < 2 || cols < 2 || z.as_array().shape() != [rows, cols] {
+        let Some((xs, ys, zs)) = contour_grid(p, x, y, z) else {
             continue;
-        }
-        let xidx: Vec<usize> = (0..cols)
-            .filter(|&c| x_values[c].is_finite() && !(p.x.log && x_values[c] <= 0.0))
-            .collect();
-        let yidx: Vec<usize> = (0..rows)
-            .filter(|&r| y_values[r].is_finite() && !(p.y.log && y_values[r] <= 0.0))
-            .collect();
-        if xidx.len() < 2 || yidx.len() < 2 {
-            continue;
-        }
-        let xs: Vec<f64> = xidx.iter().map(|&c| x_values[c]).collect();
-        let ys: Vec<f64> = yidx.iter().map(|&r| y_values[r]).collect();
-        let zs: Vec<f64> = yidx
-            .iter()
-            .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
-            .collect();
+        };
         let (rows, cols) = (ys.len(), xs.len());
         let opacity = opacity.clamp(0.0, 1.0);
         let bands = levels.len() - 1;
@@ -1834,13 +1828,7 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
             for k in 0..band.cells {
                 let start = k * per_cell;
                 let hex = &band.cell_colors[k * 6..k * 6 + 6];
-                let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
-                let col = RGBAColor(
-                    parse(&hex[0..2]),
-                    parse(&hex[2..4]),
-                    parse(&hex[4..6]),
-                    alpha,
-                );
+                let col = band_cell_color(hex, alpha);
                 let pts: Vec<(f64, f64)> = (start..start + per_cell)
                     .map(|i| (xs[i], ys[i]))
                     .filter(|&(x, y)| valid_point(x, y, p))
@@ -2833,7 +2821,7 @@ fn twin_axis_svg(
                 .iter()
                 .map(|label| crate::fonts::text_width(label, label_px))
                 .fold(0.0, f64::max);
-            let gap = (p.twin_gap * f64::from(figure_size.0)).round();
+            let gap = twin_gap_px(p, figure_size, true);
             let x = (area.right() + 4.0 + widest + 10.0).min(area.right() + gap - 8.0);
             out.push_str(&svg_text_element(
                 x,
@@ -2854,7 +2842,7 @@ fn twin_axis_svg(
                 p.x.label_family
                     .as_deref()
                     .unwrap_or_else(|| panel_font_family(p));
-            let gap = (p.twin_gap * f64::from(figure_size.1)).round();
+            let gap = twin_gap_px(p, figure_size, false);
             out.push_str(&svg_text_element(
                 (area.left + area.right()) / 2.0,
                 area.top - gap + 10.0,
@@ -3059,6 +3047,7 @@ fn render_panel_svg(
     // contour colorbar series can shift them away from the manual mapping.
     let rotated_ticks = p.ticks.xstyle.rotation.rem_euclid(360.0) > 1e-6
         || p.ticks.ystyle.rotation.rem_euclid(360.0) > 1e-6;
+    let axes = manual_axes(p);
     let manual = if transformed_axes
         || has_custom_markers(p)
         || rotated_ticks
@@ -3066,12 +3055,12 @@ fn render_panel_svg(
         || (!p.axis_off
             && (!p.twin.is_empty() || p.ticks.xticks.is_some() || p.ticks.yticks.is_some()))
     {
-        Some(manual_axes(p))
+        Some(&axes)
     } else {
         None
     };
     let render_size = panel_render_size(p, width, height);
-    let mut plot = base_plot(p, width, height, figure_size, manual.as_ref(), render_size);
+    let mut plot = base_plot(p, width, height, figure_size, manual, render_size);
     let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
     plot = add_images(plot, p)?;
     plot = add_bands(plot, p, strip_count);
@@ -3088,7 +3077,7 @@ fn render_panel_svg(
     let mut body = if p.axis_off {
         body
     } else {
-        match &manual {
+        match manual {
             Some(axes) => rewrite_ticks_svg(&body, p, axes),
             None => body,
         }
@@ -3126,10 +3115,10 @@ fn render_panel_svg(
         default_family,
         text_color,
     );
-    if let Some(area) = svg_plot_area(&body) {
-        let axes = manual_axes(p);
-        let mut filled = manual_filled_contours_svg(p, &axes, &area);
-        filled.push_str(&translucent_fills_svg(p, &axes, &area));
+    let area = svg_plot_area(&body);
+    if let Some(area) = &area {
+        let mut filled = manual_filled_contours_svg(p, &axes, area);
+        filled.push_str(&translucent_fills_svg(p, &axes, area));
         if !filled.is_empty() {
             if let Some(group_start) = body.find("<g clip-path=\"") {
                 if let Some(close) = body[group_start..].find(">\n") {
@@ -3139,22 +3128,19 @@ fn render_panel_svg(
         }
     }
     if !p.arrows.is_empty() {
-        if let Some(area) = svg_plot_area(&body) {
+        if let Some(area) = &area {
             let clip_id = svg_clip_id(&body);
-            let axes = manual_axes(p);
-            body.push_str(&quiver_svg(p, &axes, &area, clip_id.as_deref()));
+            body.push_str(&quiver_svg(p, &axes, area, clip_id.as_deref()));
         }
     }
     if is_pie(p) {
-        if let Some(area) = svg_plot_area(&body) {
-            let axes = manual_axes(p);
-            body.push_str(&pie_wedges_svg(p, &axes, &area));
+        if let Some(area) = &area {
+            body.push_str(&pie_wedges_svg(p, &axes, area));
         }
     }
     if has_custom_markers(p) {
-        if let Some(area) = svg_plot_area(&body) {
-            let axes = manual_axes(p);
-            let markers = custom_markers_svg(p, &axes, &area);
+        if let Some(area) = &area {
+            let markers = custom_markers_svg(p, &axes, area);
             if !markers.is_empty() {
                 if let Some(clip) = svg_clip_id(&body) {
                     body.push_str(&format!("<g clip-path=\"url(#{clip})\">{markers}</g>"));
@@ -3168,7 +3154,8 @@ fn render_panel_svg(
         let mut entries = collect_legend_entries(p);
         legend_rows(&mut entries, &p.legend);
         if !entries.is_empty() {
-            let area = svg_plot_area(&body)
+            let area = area
+                .as_ref()
                 .map(|a| (a.left, a.top, a.width, a.height))
                 .unwrap_or((0.0, 0.0, width as f64, height as f64));
             let fg = p
@@ -3186,21 +3173,18 @@ fn render_panel_svg(
         }
     }
     if p.colorbar.is_some() {
-        if let Some(area) = svg_plot_area(&body) {
-            body.push_str(&colorbar_svg(p, &area, width, height, dpi));
+        if let Some(area) = &area {
+            body.push_str(&colorbar_svg(p, area, width, height, dpi));
         }
     }
     if !p.twin.is_empty() && !p.axis_off {
-        if let Some(area) = svg_plot_area(&body) {
-            let axes = manual_axes(p);
-            body.push_str(&twin_axis_svg(p, &axes, &area, figure_size));
+        if let Some(area) = &area {
+            body.push_str(&twin_axis_svg(p, &axes, area, figure_size));
         }
     }
-    if let Some(axes) = &manual {
-        if !p.axis_off && p.twin.is_empty() && !p.y.label.is_empty() {
-            if let Some(area) = svg_plot_area(&body) {
-                body = place_primary_y_label_svg(&body, p, axes, &area);
-            }
+    if manual.is_some() && !p.axis_off && p.twin.is_empty() && !p.y.label.is_empty() {
+        if let Some(area) = &area {
+            body = place_primary_y_label_svg(&body, p, &axes, area);
         }
     }
     let scale = (
@@ -3209,9 +3193,8 @@ fn render_panel_svg(
     );
     let texts = if p.texts.is_empty() {
         String::new()
-    } else if let Some(area) = svg_plot_area(&body) {
-        let axes = manual_axes(p);
-        texts_svg(p, &axes, &area, dpi, offset, scale)
+    } else if let Some(area) = &area {
+        texts_svg(p, &axes, area, dpi, offset, scale)
     } else {
         String::new()
     };
@@ -3433,8 +3416,7 @@ fn collect_legend_entries(p: &Panel) -> Vec<LegendEntry> {
             && xs_len.is_multiple_of(band.cells)
         {
             let hex = &band.cell_colors[..6];
-            let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
-            RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), 1.0).mix(alpha)
+            band_cell_color(hex, alpha)
         } else {
             band.color.rgba().mix(alpha)
         };
@@ -3664,6 +3646,25 @@ fn custom_markers_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> Strin
     out
 }
 
+fn legend_line_svg(cx: f64, cy: f64, c: RGBAColor, w: u32, dash: Option<(f64, f64)>) -> String {
+    let dash_attr = match dash {
+        Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
+        None => String::new(),
+    };
+    format!(
+        "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" \
+         stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{}\"{}/>\n",
+        cx,
+        cy,
+        cx + 20.0,
+        cy,
+        svg_rgb(c),
+        c.3.clamp(0.0, 1.0),
+        w.max(1),
+        dash_attr
+    )
+}
+
 fn legend_marker_svg(cx: f64, cy: f64, col: RGBAColor, marker: Marker) -> String {
     let x = cx + 10.0;
     if needs_custom_marker(marker) {
@@ -3698,7 +3699,7 @@ fn legend_marker_svg(cx: f64, cy: f64, col: RGBAColor, marker: Marker) -> String
             cy - 3.0,
             fill
         ),
-        Marker::Diamond | Marker::ThinDiamond => format!(
+        Marker::Diamond => format!(
             "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" {}/>\n",
             x,
             cy - 4.0,
@@ -3710,7 +3711,7 @@ fn legend_marker_svg(cx: f64, cy: f64, col: RGBAColor, marker: Marker) -> String
             cy,
             fill
         ),
-        Marker::Plus | Marker::PlusFilled | Marker::Cross | Marker::X => format!(
+        Marker::Plus | Marker::Cross => format!(
             "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" \
              stroke-opacity=\"{:.3}\" stroke-width=\"1.5\"/>\n\
              <polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" \
@@ -3946,40 +3947,10 @@ fn legend_svg(
         let cy = y + 6.0 + title_h + row as f64 * row_h + row_h / 2.0;
         match &entry.swatch {
             LegendSwatch::Line(c, w, dash) => {
-                let dash_attr = match dash {
-                    Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
-                    None => String::new(),
-                };
-                out.push_str(&format!(
-                    "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" \
-                     stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{}\"{}/>\n",
-                    cx,
-                    cy,
-                    cx + 20.0,
-                    cy,
-                    svg_rgb(*c),
-                    c.3.clamp(0.0, 1.0),
-                    (*w).max(1),
-                    dash_attr
-                ));
+                out.push_str(&legend_line_svg(cx, cy, *c, *w, *dash));
             }
             LegendSwatch::LineMarker(c, w, dash, marker) => {
-                let dash_attr = match dash {
-                    Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
-                    None => String::new(),
-                };
-                out.push_str(&format!(
-                    "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" \
-                     stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{}\"{}/>\n",
-                    cx,
-                    cy,
-                    cx + 20.0,
-                    cy,
-                    svg_rgb(*c),
-                    c.3.clamp(0.0, 1.0),
-                    (*w).max(1),
-                    dash_attr
-                ));
+                out.push_str(&legend_line_svg(cx, cy, *c, *w, *dash));
                 out.push_str(&legend_marker_svg(cx, cy, *c, *marker));
             }
             LegendSwatch::Marker(c, marker) => {

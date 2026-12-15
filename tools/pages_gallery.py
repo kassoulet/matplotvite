@@ -502,15 +502,13 @@ def generate_galleries_html(out_dir: Path) -> str:
             actions.append(
                 f'<a class="btn btn-primary" href="{html.escape(directory)}/index.html">'
                 'Open gallery</a>')
-        elif ruviz_manifest is not None and ruviz_manifest.exists():
-            meta = _manifest_meta(ruviz_manifest)
         else:
             meta = "No manifest found"
         if ruviz_manifest is not None and ruviz_manifest.exists():
             if not actions:
                 meta = _manifest_meta(ruviz_manifest)
             actions.append(
-                f'<a class="btn btn-secondary" href="{html.escape(ruviz_directory)}/index.html">'
+                f'<a class="btn btn-secondary" href="{html.escape(ruviz_manifest.parent.name)}/index.html">'
                 'Open ruviz gallery</a>')
         action = (" ".join(actions) if actions
                   else '<span class="gallery-missing">Not generated in this build.</span>')

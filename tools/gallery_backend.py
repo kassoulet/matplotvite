@@ -15,4 +15,8 @@ ENV_VAR = "MATPLOTVITE_GALLERY_BACKEND"
 def backend_label() -> str:
     """Return the matplotvite column label for the active gallery backend."""
     value = os.environ.get(ENV_VAR, "").strip().lower()
-    return "matplotvite (ruviz)" if value == "ruviz" else "matplotvite"
+    if value in {"", "plotters"}:
+        return "matplotvite"
+    if value == "ruviz":
+        return "matplotvite (ruviz)"
+    raise ValueError(f"{ENV_VAR} must be 'plotters' or 'ruviz', not {value!r}")

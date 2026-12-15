@@ -1,8 +1,8 @@
 //! Legend obstacle collection and placement.
 
 use super::markers::draw_marker;
-use crate::marker::{marker_shape, MarkerShape};
 use super::*;
+use crate::marker::{marker_shape, MarkerShape};
 
 use crate::model::{legend_rows, Legend};
 
