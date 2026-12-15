@@ -14,15 +14,17 @@ name = "_core"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["python", "abi3"]
+default = ["python", "abi3", "plotters"]
 python = []
+plotters = ["matplotvite-core/plotters"]
+ruviz = ["matplotvite-core/ruviz"]
 # The shipped wheels are stable-ABI, so `abi3` stays on by default. Python 3.14
 # free-threaded builds cannot use the limited API before 3.15, so the
-# free-threaded test job builds with `--no-default-features --features python`.
+# free-threaded test job builds with `--no-default-features --features python,plotters`.
 abi3 = ["pyo3/abi3-py310"]
 
 [dependencies]
-matplotvite-core = { version = "0.7.0", path = "../matplotvite-core", features = ["python"] }
+matplotvite-core = { version = "0.7.0", path = "../matplotvite-core", default-features = false, features = ["python"] }
 pyo3 = { workspace = true }
 numpy = { workspace = true }
 

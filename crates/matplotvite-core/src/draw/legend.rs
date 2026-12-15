@@ -3,7 +3,7 @@
 use super::markers::{draw_marker, marker_shape, MarkerShape};
 use super::*;
 
-use crate::model::Legend;
+use crate::model::{legend_rows, Legend};
 
 use plotters::element::{Drawable, PointCollection};
 use plotters_backend::{BackendCoord, DrawingErrorKind};
@@ -694,57 +694,6 @@ fn swatch_parts(swatch: &LegendSwatch) -> Vec<SwatchPart> {
         }
     }
     parts
-}
-
-/// Keep the rows a legend asks for, in the order it asks for them.
-///
-/// `legend(handles=...)` lists exactly the rows it was given, in its own order.
-/// A row names its artist by creation stamp, so the same handle twice fills two
-/// rows; a stamp the model does not carry falls back to the first free entry
-/// that has the row's label.
-fn legend_rows(entries: &mut Vec<LegendEntry>, legend: &Legend) {
-    let kind = |entry: &LegendEntry| match &entry.swatch {
-        LegendSwatch::Line(..) | LegendSwatch::LineMarker(..) | LegendSwatch::Marker(..) => 0,
-        LegendSwatch::Rect(_) => 1,
-        LegendSwatch::Collection(_) => 2,
-    };
-    if legend.explicit {
-        let mut taken = vec![false; entries.len()];
-        let mut rows: Vec<LegendEntry> = Vec::with_capacity(legend.order.len());
-        for wanted in &legend.order {
-            let mut slot = None;
-            if wanted.key != 0 {
-                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].key == wanted.key);
-                // The stamp is taken: the same handle again, so repeat its row.
-                if slot.is_none() {
-                    slot = (0..entries.len()).find(|&i| entries[i].key == wanted.key);
-                }
-            }
-            if slot.is_none() {
-                slot = (0..entries.len()).find(|&i| !taken[i] && entries[i].label == wanted.label);
-            }
-            let Some(slot) = slot else {
-                continue;
-            };
-            taken[slot] = true;
-            rows.push(entries[slot].clone());
-        }
-        *entries = rows;
-    } else {
-        entries.sort_by_key(|entry| {
-            let seen = legend.order.iter().position(|row| row.label == entry.label);
-            (seen.unwrap_or(usize::MAX), kind(entry))
-        });
-    }
-    if legend.labels.is_empty() {
-        // Matplotlib hides artists whose label starts with an underscore from
-        // automatic legends (`_nolegend_` is the common sentinel).
-        entries.retain(|entry| !entry.label.starts_with('_'));
-    } else {
-        for (entry, label) in entries.iter_mut().zip(&legend.labels) {
-            entry.label = label.clone();
-        }
-    }
 }
 
 /// Draw a figure-level legend from the rows every panel collected. A figure

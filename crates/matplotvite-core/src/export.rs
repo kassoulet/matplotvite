@@ -1,16 +1,29 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+#[cfg(feature = "plotters")]
+use std::collections::VecDeque;
+#[cfg(feature = "plotters")]
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
+#[cfg(feature = "plotters")]
 use plotters::prelude::*;
+#[cfg(feature = "plotters")]
 use plotters::style::text_anchor::{HPos, Pos, VPos};
+#[cfg(feature = "plotters")]
 use plotters::style::IntoFont;
+#[cfg(feature = "plotters")]
 use rayon::prelude::*;
 
+use crate::color::RGBAColor;
+#[cfg(feature = "plotters")]
 use crate::draw::{draw_figure_legend, draw_label, draw_panel, text_px};
 use crate::fonts::{fontdb, pdf_options};
 use crate::image::{base64, image_png_parts};
-use crate::model::{FigureImage, Legend, LegendEntry, Panel, PngCompression, Suptitle, TextItem};
+#[cfg(feature = "plotters")]
+use crate::model::LegendEntry;
+#[cfg(feature = "plotters")]
+use crate::model::Panel;
+use crate::model::{FigureImage, Legend, PngCompression, Suptitle, TextItem};
 
 /// Figure-level marks (title, text, legend and border) drawn after every panel.
 pub struct FigureDecorations<'a> {
@@ -231,7 +244,7 @@ pub fn figure_background(transparent: bool, facecolor: Option<RGBAColor>) -> Opt
 }
 
 /// The body of an SVG document, without its root tag.
-fn svg_body(svg: &str) -> &str {
+pub(crate) fn svg_body(svg: &str) -> &str {
     let Some(start) = svg.find('>') else {
         return "";
     };
@@ -241,8 +254,28 @@ fn svg_body(svg: &str) -> &str {
     &svg[start + 1..end]
 }
 
+/// The body of an SVG document that may carry an XML declaration before the
+/// root `<svg>` element.
+#[cfg(feature = "ruviz")]
+pub(crate) fn svg_body_unprefixed(svg: &str) -> &str {
+    let Some(root) = svg.find("<svg") else {
+        return "";
+    };
+    let Some(start) = svg[root..].find('>').map(|end| root + end) else {
+        return "";
+    };
+    let Some(end) = svg.rfind("</svg>") else {
+        return "";
+    };
+    if end <= start {
+        return "";
+    }
+    &svg[start + 1..end]
+}
+
 /// One panel's drawn SVG body, its overlay elements, and the legend rows the
 /// drawing pass collected for a figure-level legend.
+#[cfg(feature = "plotters")]
 struct PanelFragment {
     body: String,
     overlays: Vec<String>,
@@ -252,12 +285,14 @@ struct PanelFragment {
 /// A full SVG fragment can be megabytes for a dense scatter, so entry count
 /// alone is not a useful bound. Evict oldest insertions once either the entry
 /// or byte budget is reached; one oversized fragment is simply not cached.
+#[cfg(feature = "plotters")]
 struct PanelCache {
     entries: HashMap<String, Arc<PanelFragment>>,
     order: VecDeque<String>,
     bytes: usize,
 }
 
+#[cfg(feature = "plotters")]
 impl PanelCache {
     const MAX_BYTES: usize = 64 * 1024 * 1024;
     const MAX_ENTRIES: usize = 256;
@@ -298,6 +333,7 @@ impl PanelCache {
     }
 }
 
+#[cfg(feature = "plotters")]
 fn fragment_bytes(fragment: &PanelFragment) -> usize {
     fragment.body.len()
         + fragment.overlays.iter().map(String::len).sum::<usize>()
@@ -308,11 +344,13 @@ fn fragment_bytes(fragment: &PanelFragment) -> usize {
             .sum::<usize>()
 }
 
+#[cfg(feature = "plotters")]
 static PANEL_CACHE: OnceLock<Mutex<PanelCache>> = OnceLock::new();
 
 /// Draw one panel into a full-size transparent SVG and return its body. Each
 /// fragment uses absolute canvas coordinates, so the bodies can simply be
 /// concatenated in panel order.
+#[cfg(feature = "plotters")]
 fn panel_fragment(
     size: (u32, u32),
     grid: (usize, usize),
@@ -376,6 +414,7 @@ fn panel_fragment(
 /// Turn the boundary text elements drawn by `draw_gid_marker` into SVG
 /// groups. Sealing elements stay complete in the fragment, so remove the whole
 /// `<text>...</text>` and put `<g id="...">` (or `</g>`) in its place.
+#[cfg(feature = "plotters")]
 fn apply_gid_groups(body: &str) -> String {
     const PREFIX: &str = "__matplotvite_gid_";
     let mut out = String::with_capacity(body.len());
@@ -410,6 +449,7 @@ fn apply_gid_groups(body: &str) -> String {
     out
 }
 
+#[cfg(feature = "plotters")]
 fn decode_hex(hex: &str) -> Option<String> {
     if !hex.len().is_multiple_of(2) {
         return None;
@@ -424,7 +464,7 @@ fn decode_hex(hex: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn escape_xml(text: &str) -> String {
+pub(crate) fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -432,6 +472,7 @@ fn escape_xml(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+#[cfg(feature = "plotters")]
 fn fragment_key(
     size: (u32, u32),
     grid: (usize, usize),
@@ -456,6 +497,7 @@ fn fragment_key(
 
 /// Reuse the encoded/drawn fragment of an unchanged panel; only dirty panels
 /// are handed back to the drawing code (and to Rayon).
+#[cfg(feature = "plotters")]
 fn cached_panel_fragment(
     size: (u32, u32),
     grid: (usize, usize),
@@ -482,6 +524,7 @@ fn cached_panel_fragment(
 
 /// Figure-level decorations (title, text, legend and border), drawn after all
 /// panels. `legend_entries` holds the rows those panels collected.
+#[cfg(feature = "plotters")]
 fn decoration_fragment(
     size: (u32, u32),
     decorations: &FigureDecorations<'_>,
@@ -551,6 +594,7 @@ fn decoration_fragment(
 }
 
 /// A root SVG containing only the figure background; panels are inserted later.
+#[cfg(feature = "plotters")]
 fn background_fragment(size: (u32, u32), background: Option<RGBAColor>) -> Result<String, String> {
     let mut svg = String::new();
     {
@@ -575,6 +619,7 @@ pub struct RenderOutput {
 
 /// Render all panels to an SVG string via plotters. Independent panels are
 /// rasterised/drawn concurrently with Rayon and concatenated in panel order.
+#[cfg(feature = "plotters")]
 pub fn render_svg(
     size: (u32, u32),
     grid: (usize, usize),
@@ -683,7 +728,10 @@ fn base64_len(bytes: usize) -> usize {
 
 /// SVG for images placed directly on the figure canvas. These sit under every
 /// panel, in figure pixel coordinates with the origin at the lower-left.
-fn figure_images_fragment(size: (u32, u32), images: &[FigureImage]) -> Result<String, String> {
+pub(crate) fn figure_images_fragment(
+    size: (u32, u32),
+    images: &[FigureImage],
+) -> Result<String, String> {
     let mut out = String::new();
     let canvas_h = size.1 as i64;
     let mut embedded_bytes = 0usize;
@@ -748,7 +796,7 @@ fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
 }
 
 /// Geometric bounds of the drawn content, including strokes and text, in\n/// canvas pixels. The figure background is deliberately absent from `svg`.
-fn svg_bounds(svg: &str, (w, h): (u32, u32)) -> Option<Bbox> {
+pub(crate) fn svg_bounds(svg: &str, (w, h): (u32, u32)) -> Option<Bbox> {
     let tree = parse_svg(svg).ok()?;
     let rect = tree.root().abs_stroke_bounding_box()?;
     if !rect.width().is_finite() || !rect.height().is_finite() {
@@ -998,7 +1046,7 @@ pub fn svg_tight(svg: &str, (bx, by, bw, bh): Bbox) -> Option<String> {
     Some(format!("{}{}{}", &svg[..start], tag, &svg[end..]))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "plotters"))]
 mod tests {
     use super::*;
 

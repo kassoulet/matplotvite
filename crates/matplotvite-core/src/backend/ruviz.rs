@@ -1,0 +1,2761 @@
+//! ruviz plotting backend.
+//!
+//! Each panel is rendered by ruviz's high-level `Plot` API and composed into
+//! one SVG document. Raster, PDF and EPS output then goes through the same
+//! shared pipelines as the plotters backend.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use ruviz::core::{
+    ArrowStyle, Image as RuvizImage, IntoPlot, Plot, ShapeStyle, TextAlign, TextStyle, TextVAlign,
+};
+use ruviz::plots::{HeatmapConfig, HeatmapOrigin, ImageConfig, ImageInterpolation, ImageOrigin};
+use ruviz::prelude::*;
+use ruviz::render::LineStyle as RuvizLineStyle;
+use ruviz::render::MarkerStyle;
+
+use crate::color::RGBAColor;
+use crate::contour::{clip_band, contour_polylines, contour_segments};
+use crate::export::{
+    escape_xml, figure_images_fragment, svg_body_unprefixed, svg_bounds, Bbox, FigureDecorations,
+    RenderOutput,
+};
+use crate::fonts::SANS_FAMILY;
+use crate::layout::{auto_ticks_for, axis_bounds, panel_ranges, tick_target};
+use crate::model::{
+    legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker, Panel,
+    QuiverUnits, Scatter,
+};
+use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
+
+/// A point that ruviz can place on both panel axes.
+fn valid_point(x: f64, y: f64, p: &Panel) -> bool {
+    x.is_finite() && y.is_finite() && !(p.x.log && x <= 0.0) && !(p.y.log && y <= 0.0)
+}
+
+/// Map a model colour to ruviz's colour type.
+fn rgba(c: RGBAColor) -> Color {
+    let a = (c.3.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color::from_rgba(c.0, c.1, c.2, a)
+}
+
+/// Blend a translucent colour over a solid background.
+fn blend_over(fg: RGBAColor, bg: RGBAColor) -> RGBAColor {
+    let a = fg.3.clamp(0.0, 1.0);
+    let mix = |f: u8, b: u8| -> u8 {
+        (f as f64 * a + b as f64 * (1.0 - a))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    RGBAColor(mix(fg.0, bg.0), mix(fg.1, bg.1), mix(fg.2, bg.2), 1.0)
+}
+
+/// Horizontal strips covering the inside of a polygon.
+///
+/// ruviz has no public filled-polygon series, so arbitrary polygons are built
+/// from thin data-space rectangles. This keeps the coordinates in data units,
+/// so the normal axes mapping places them correctly.
+fn polygon_strips(points: &[(f64, f64)], strip_count: usize) -> Vec<(f64, f64, f64, f64)> {
+    let points: Vec<(f64, f64)> = points
+        .iter()
+        .copied()
+        .filter(|p| p.0.is_finite() && p.1.is_finite())
+        .collect();
+    if points.len() < 3 {
+        return Vec::new();
+    }
+    let y_min = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let y_max = points.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    if !y_max.is_finite() || !y_min.is_finite() || y_max <= y_min {
+        return Vec::new();
+    }
+    let count = strip_count.clamp(16, 400);
+    let dy = (y_max - y_min) / count as f64;
+    let mut out = Vec::new();
+    for i in 0..count {
+        let y0 = y_min + i as f64 * dy;
+        let strip_h = if i + 1 < count { dy * 1.5 } else { dy };
+        let yc = y0 + 0.5 * dy;
+        let mut crossings = Vec::new();
+        for j in 0..points.len() {
+            let (x1, y1) = points[j];
+            let (x2, y2) = points[(j + 1) % points.len()];
+            if (y1 <= yc && y2 > yc) || (y2 <= yc && y1 > yc) {
+                let t = (yc - y1) / (y2 - y1);
+                crossings.push(x1 + t * (x2 - x1));
+            }
+        }
+        crossings.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        for pair in crossings.as_chunks::<2>().0 {
+            if pair[1] > pair[0] {
+                out.push((pair[0], y0, pair[1] - pair[0], strip_h));
+            }
+        }
+    }
+    out
+}
+
+/// Fill a polygon with opaque blended strips, avoiding alpha overlap seams.
+fn add_filled_polygon(
+    mut plot: Plot,
+    points: &[(f64, f64)],
+    color: RGBAColor,
+    background: RGBAColor,
+    strip_count: usize,
+) -> Plot {
+    if color.3 <= 0.0 || points.len() < 3 {
+        return plot;
+    }
+    let blended = blend_over(color, background);
+    let style = ShapeStyle::new()
+        .fill(rgba(blended))
+        .fill_alpha(1.0)
+        .no_edge();
+    for (x, y, w, h) in polygon_strips(points, strip_count) {
+        plot = plot.rect_styled(x, y, w, h, style.clone());
+    }
+    plot
+}
+
+/// Panel background used to flatten translucent polygons.
+fn panel_background(p: &Panel) -> RGBAColor {
+    p.facecolor
+        .map(|c| RGBAColor(c.rgba().0, c.rgba().1, c.rgba().2, 1.0))
+        .unwrap_or(RGBAColor(255, 255, 255, 1.0))
+}
+
+/// ruviz alpha expects an f32 in `0..=1`.
+fn alpha_f32(value: f64) -> f32 {
+    value.clamp(0.0, 1.0) as f32
+}
+
+/// The DPI both ruviz and the SVG tick overlay use for one panel.
+fn panel_dpi(p: &Panel) -> f64 {
+    p.dpi.round().clamp(16.0, 600.0)
+}
+
+/// Convert a matplotlib marker area (`s`, in points squared) to ruviz's
+/// marker diameter in points.
+fn marker_size_from_area(size: f64) -> f32 {
+    size.max(0.0).sqrt().clamp(1.0, 60.0) as f32
+}
+
+fn marker_style(marker: Marker) -> MarkerStyle {
+    match marker {
+        Marker::Square => MarkerStyle::Square,
+        Marker::TriangleUp => MarkerStyle::Triangle,
+        Marker::TriangleDown => MarkerStyle::TriangleDown,
+        Marker::Diamond
+        | Marker::ThinDiamond
+        | Marker::Hexagon1
+        | Marker::Hexagon2
+        | Marker::Pentagon
+        | Marker::Octagon => MarkerStyle::Diamond,
+        Marker::Plus | Marker::PlusFilled => MarkerStyle::Plus,
+        Marker::Cross | Marker::X => MarkerStyle::Cross,
+        Marker::Star => MarkerStyle::Star,
+        Marker::None | Marker::Circle | Marker::Point => MarkerStyle::Circle,
+        _ => MarkerStyle::CircleOpen,
+    }
+}
+
+fn line_style(style: crate::model::LineStyle) -> RuvizLineStyle {
+    match style {
+        crate::model::LineStyle::Solid => RuvizLineStyle::Solid,
+        crate::model::LineStyle::Dashed => RuvizLineStyle::Dashed,
+        crate::model::LineStyle::Dotted => RuvizLineStyle::Dotted,
+        crate::model::LineStyle::DashDot => RuvizLineStyle::DashDot,
+        crate::model::LineStyle::Hidden => RuvizLineStyle::Solid,
+    }
+}
+
+fn axis_scale(spec: &crate::model::AxisSpec) -> AxisScale {
+    if spec.log {
+        AxisScale::Log
+    } else if spec.symlog {
+        AxisScale::SymLog {
+            linthresh: spec.symlog_linthresh.abs().max(f64::MIN_POSITIVE),
+        }
+    } else {
+        AxisScale::Linear
+    }
+}
+
+/// A panel's canvas rectangle: `(x, y, width, height)` in canvas pixels.
+fn panel_rect(
+    size: (u32, u32),
+    grid: (usize, usize),
+    p: &Panel,
+    top_pad: i32,
+) -> Option<(i32, i32, u32, u32)> {
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let (rows, cols) = grid;
+    if rows == 0 || cols == 0 {
+        return None;
+    }
+    let split = |from: i32, to: i32, n: usize, idx: usize| -> i32 {
+        let span = (to - from) as usize;
+        from + (idx as i32) * (span / n) as i32 + idx.min(span % n) as i32
+    };
+    let (x0, y0, x1, y1) = match p.bounds {
+        Some((x, y, pw, ph)) => {
+            let left = (x * w as f64).round() as i32;
+            let top = ((1.0 - y - ph) * h as f64).round() as i32 + top_pad;
+            let right = (w as f64 - (x + pw) * w as f64).round() as i32;
+            let bottom = (y * h as f64).round() as i32;
+            (left, top, w - right, h - bottom)
+        }
+        None => {
+            let row = p.pos / cols;
+            let col = p.pos % cols;
+            if row >= rows || col >= cols {
+                return None;
+            }
+            let content_top = top_pad.clamp(0, h);
+            (
+                split(0, w, cols, col),
+                split(content_top, h, rows, row),
+                split(0, w, cols, col + 1),
+                split(content_top, h, rows, row + 1),
+            )
+        }
+    };
+    let (x0, y0) = (x0.clamp(0, w), y0.clamp(0, h));
+    let (x1, y1) = (x1.clamp(0, w), y1.clamp(0, h));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some((x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// Explicit or automatic limits for one axis.
+struct AxisRange {
+    /// Limits passed to ruviz: chart space for manual scales, data space for
+    /// scales ruviz maps natively.
+    limits: (f64, f64),
+    /// Limits in linear chart space after axis transforms and padding.
+    chart: (f64, f64),
+}
+
+struct ManualAxes {
+    x: AxisRange,
+    y: AxisRange,
+}
+
+/// True for scales ruviz has no native axis for, so the backend maps their
+/// data into linear chart space itself.
+fn manual_axis_scale(spec: &AxisSpec) -> bool {
+    spec.logit || spec.asinh
+}
+
+/// Data-to-chart transform shared by the quiver overlay, manual ticks and the
+/// scales ruviz cannot draw natively.
+fn ruviz_transform(spec: &AxisSpec, value: f64) -> f64 {
+    if spec.log {
+        value.max(f64::MIN_POSITIVE).log(10.0)
+    } else if spec.symlog {
+        symlog(
+            value,
+            spec.symlog_linthresh.abs().max(f64::MIN_POSITIVE),
+            10.0,
+            1.0,
+        )
+    } else if spec.logit {
+        logit(value)
+    } else if spec.asinh {
+        asinh_scale(value, spec.asinh_linear_width)
+    } else {
+        value
+    }
+}
+
+fn ruviz_inverse(spec: &AxisSpec, value: f64) -> f64 {
+    if spec.log {
+        10f64.powf(value)
+    } else if spec.symlog {
+        symlog_inverse(
+            value,
+            spec.symlog_linthresh.abs().max(f64::MIN_POSITIVE),
+            10.0,
+            1.0,
+        )
+    } else if spec.logit {
+        logit_inverse(value)
+    } else if spec.asinh {
+        asinh_inverse(value, spec.asinh_linear_width)
+    } else {
+        value
+    }
+}
+
+fn data_x(p: &Panel, value: f64) -> f64 {
+    if manual_axis_scale(&p.x) {
+        ruviz_transform(&p.x, value)
+    } else {
+        value
+    }
+}
+
+fn data_y(p: &Panel, value: f64) -> f64 {
+    if manual_axis_scale(&p.y) {
+        ruviz_transform(&p.y, value)
+    } else {
+        value
+    }
+}
+
+fn manual_axis_range(spec: &AxisSpec, extent: (f64, f64)) -> AxisRange {
+    let manual = manual_axis_scale(spec);
+    if let Some((low, high)) = spec.lim {
+        if low.is_finite() && high.is_finite() && low != high {
+            let chart = (ruviz_transform(spec, low), ruviz_transform(spec, high));
+            return AxisRange {
+                limits: if manual { chart } else { (low, high) },
+                chart,
+            };
+        }
+    }
+    let (low, high) = if extent.0 <= extent.1 {
+        extent
+    } else {
+        (extent.1, extent.0)
+    };
+    let transformed = spec.log || spec.symlog || manual;
+    let (from, to) = if transformed {
+        let from = ruviz_transform(spec, low);
+        let to = ruviz_transform(spec, high);
+        if to > from {
+            (from, to)
+        } else {
+            (from, from + 1.0)
+        }
+    } else {
+        (low, high)
+    };
+    let chart = axis_bounds((from, to), None);
+    let limits = if manual {
+        chart
+    } else if transformed {
+        (ruviz_inverse(spec, chart.0), ruviz_inverse(spec, chart.1))
+    } else {
+        chart
+    };
+    AxisRange { limits, chart }
+}
+
+fn manual_axes(p: &Panel) -> ManualAxes {
+    let (x0, x1, y0, y1) = panel_ranges(p);
+    ManualAxes {
+        x: manual_axis_range(&p.x, (x0, x1)),
+        y: manual_axis_range(&p.y, (y0, y1)),
+    }
+}
+
+fn base_plot(p: &Panel, width: u32, height: u32, manual: Option<&ManualAxes>) -> Plot {
+    let fg = p.foreground.map(|c| rgba(c.rgba())).unwrap_or(Color::BLACK);
+    let grid_color = p
+        .grid
+        .color
+        .map(|c| rgba(c.rgba()))
+        .unwrap_or_else(|| Color::from_rgb(176, 176, 176));
+    let base_size =
+        p.x.label_size
+            .unwrap_or(10.0)
+            .max(p.y.label_size.unwrap_or(10.0))
+            .max(p.ticks.xstyle.labelsize.max(p.ticks.ystyle.labelsize))
+            .max(6.0) as f32;
+    let mut theme = Theme::builder()
+        .background(Color::WHITE)
+        .foreground(fg)
+        .grid_color(grid_color)
+        .font(SANS_FAMILY.to_string())
+        .font_size(base_size)
+        .title_font_size(p.title_size.unwrap_or(12.0).max(6.0) as f32)
+        .legend_font_size(p.legend.fontsize.max(6.0) as f32);
+    if let Some(fc) = p.facecolor {
+        theme = theme.panel_background(rgba(fc.rgba()));
+    }
+    if p.axis_off {
+        theme = theme.frame(false).tick_marks(false);
+    }
+    let dpi = panel_dpi(p);
+    let width_in = width as f32 / dpi as f32;
+    let height_in = height as f32 / dpi as f32;
+    let mut plot = if width_in >= 1.0 && height_in >= 1.0 {
+        Plot::new().size(width_in, height_in).dpi(dpi as u32)
+    } else {
+        // ruviz clamps `size` to one inch; keep small panels at their pixel size.
+        let logical =
+            |pixels: u32| -> u32 { ((f64::from(pixels) * 100.0 / dpi).round() as u32).max(1) };
+        Plot::new()
+            .size_px(logical(width), logical(height))
+            .dpi(dpi as u32)
+    };
+    plot = plot
+        .theme(theme.build())
+        .grid(p.grid.show && !p.axis_off)
+        .ticks(!p.axis_off)
+        .font_family(SANS_FAMILY)
+        .font_size(base_size);
+    if !p.title.is_empty() {
+        plot = plot.title(p.title.clone());
+    }
+    if !p.axis_off {
+        if !p.x.label.is_empty() {
+            plot = plot.xlabel(p.x.label.clone());
+        }
+        if !p.y.label.is_empty() {
+            plot = plot.ylabel(p.y.label.clone());
+        }
+    }
+    plot = plot.xscale(axis_scale(&p.x)).yscale(axis_scale(&p.y));
+    if let Some(axes) = manual {
+        let (xlo, xhi) = axes.x.limits;
+        let (ylo, yhi) = axes.y.limits;
+        if xlo.is_finite() && xhi.is_finite() && xlo != xhi {
+            plot = plot.xlim(xlo, xhi);
+        }
+        if ylo.is_finite() && yhi.is_finite() && ylo != yhi {
+            plot = plot.ylim(ylo, yhi);
+        }
+    } else {
+        if let Some((lo, hi)) = p.x.lim {
+            let (lo, hi) = if manual_axis_scale(&p.x) {
+                (ruviz_transform(&p.x, lo), ruviz_transform(&p.x, hi))
+            } else {
+                (lo, hi)
+            };
+            if lo.is_finite() && hi.is_finite() && lo != hi {
+                plot = plot.xlim(lo, hi);
+            }
+        }
+        if let Some((lo, hi)) = p.y.lim {
+            let (lo, hi) = if manual_axis_scale(&p.y) {
+                (ruviz_transform(&p.y, lo), ruviz_transform(&p.y, hi))
+            } else {
+                (lo, hi)
+            };
+            if lo.is_finite() && hi.is_finite() && lo != hi {
+                plot = plot.ylim(lo, hi);
+            }
+        }
+    }
+    if let Some(aspect) = p.aspect {
+        if aspect.is_finite() && aspect > 0.0 {
+            plot = plot.data_aspect(aspect);
+        }
+    }
+    plot
+}
+
+fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
+    for item in &p.images {
+        let (data, cmap, vmin, vmax, extent, _origin_upper, opacity, interpolation) = item;
+        let arr = data.as_array();
+        let shape = arr.shape();
+        let xmin = extent.0.min(extent.1);
+        let xmax = extent.0.max(extent.1);
+        let ymin = extent.2.min(extent.3);
+        let ymax = extent.2.max(extent.3);
+        // The model stores image rows in visual top-to-bottom order. An
+        // inverted y axis puts y-min at the top; a normal axis puts y-max there.
+        let inverted_y = p.y.lim.is_some_and(|(lo, hi)| lo > hi);
+        let (xmin, xmax, ymin, ymax) = if xmin < xmax && ymin < ymax {
+            (xmin, xmax, ymin, ymax)
+        } else {
+            (0.0, 1.0, 0.0, 1.0)
+        };
+        let (xmin, xmax, ymin, ymax) = if manual_axis_scale(&p.x) || manual_axis_scale(&p.y) {
+            let (x1, x2) = (data_x(p, xmin), data_x(p, xmax));
+            let (y1, y2) = (data_y(p, ymin), data_y(p, ymax));
+            (x1.min(x2), x1.max(x2), y1.min(y2), y1.max(y2))
+        } else {
+            (xmin, xmax, ymin, ymax)
+        };
+        match shape {
+            [h, w] => {
+                let rows: Vec<Vec<f64>> = (0..*h)
+                    .map(|y| (0..*w).map(|x| arr[[y, x]]).collect())
+                    .collect();
+                let mut cfg = HeatmapConfig::new()
+                    .cmap(cmap.name())
+                    .extent(xmin, xmax, ymin, ymax)
+                    .origin(if inverted_y {
+                        HeatmapOrigin::Lower
+                    } else {
+                        HeatmapOrigin::Upper
+                    });
+                if let Some(lo) = vmin {
+                    cfg = cfg.vmin(*lo);
+                }
+                if let Some(hi) = vmax {
+                    cfg = cfg.vmax(*hi);
+                }
+                if let Some((_, _, _, label, _, _, _, _, _, _, _)) = &p.colorbar {
+                    cfg = cfg.colorbar(true);
+                    if !label.is_empty() {
+                        cfg = cfg.colorbar_label(label.clone());
+                    }
+                } else {
+                    cfg = cfg.colorbar(false);
+                }
+                plot = plot.heatmap_with(&rows, cfg).into_plot();
+            }
+            [h, w, channels] if (*channels == 3 || *channels == 4) => {
+                let (width, height) = (*w as u32, *h as u32);
+                let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                for y in 0..*h {
+                    for x in 0..*w {
+                        let ch = |i: usize| -> u8 {
+                            (arr[[y, x, i]].clamp(0.0, 1.0) * 255.0).round() as u8
+                        };
+                        let a = if *channels == 4 {
+                            (f64::from(ch(3)) * opacity.clamp(0.0, 1.0)).round() as u8
+                        } else {
+                            (255.0 * opacity.clamp(0.0, 1.0)).round() as u8
+                        };
+                        pixels.extend_from_slice(&[ch(0), ch(1), ch(2), a]);
+                    }
+                }
+                let image = RuvizImage::new(width, height, pixels);
+                let interp = if matches!(interpolation.as_str(), "nearest" | "none") {
+                    ImageInterpolation::Nearest
+                } else {
+                    ImageInterpolation::Bilinear
+                };
+                let cfg = ImageConfig::new()
+                    .extent(xmin, xmax, ymin, ymax)
+                    .origin(if inverted_y {
+                        ImageOrigin::Lower
+                    } else {
+                        ImageOrigin::Upper
+                    })
+                    .interpolation(interp);
+                plot = plot.image_with(&image, cfg).into_plot();
+            }
+            _ => return Err("imshow expects a 2-D array or an (H, W, 3|4) RGB(A) array".into()),
+        }
+    }
+    Ok(plot)
+}
+
+fn add_bands(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
+    let background = panel_background(p);
+    for band in &p.bands {
+        let xs: Vec<f64> = band.x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = band.y.as_array().iter().copied().collect();
+        let n = xs.len().min(ys.len());
+        if n < 3 {
+            continue;
+        }
+        let a = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        if band.cells > 0
+            && band.cell_colors.len() == band.cells * 6
+            && n.is_multiple_of(band.cells)
+        {
+            let per_cell = n / band.cells;
+            for k in 0..band.cells {
+                let start = k * per_cell;
+                let hex = &band.cell_colors[k * 6..k * 6 + 6];
+                let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
+                let col = RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), a);
+                let pts: Vec<(f64, f64)> = (start..start + per_cell)
+                    .map(|i| (xs[i], ys[i]))
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+                    .collect();
+                plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+            }
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = xs
+            .iter()
+            .zip(ys.iter())
+            .map(|(&x, &y)| (x, y))
+            .filter(|&(x, y)| valid_point(x, y, p))
+            .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+            .collect();
+        let col = RGBAColor(
+            band.color.rgba().0,
+            band.color.rgba().1,
+            band.color.rgba().2,
+            band.color.rgba().3 * a,
+        );
+        plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+    }
+    plot
+}
+
+fn add_bars(mut plot: Plot, p: &Panel) -> Plot {
+    for bar in &p.bars {
+        let (l, b) = (bar.left.as_array(), bar.bottom.as_array());
+        let (w, h) = (bar.width.as_array(), bar.height.as_array());
+        let n = l.len().min(b.len()).min(w.len()).min(h.len());
+        let a = bar.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        for i in 0..n {
+            if (p.x.log && l[i] <= 0.0) || (p.y.log && b[i] <= 0.0) {
+                continue;
+            }
+            let col = bar
+                .colors
+                .get(i % bar.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            let mut style = ShapeStyle::new()
+                .fill(rgba(col))
+                .fill_alpha(alpha_f32(col.3 * a))
+                .no_edge();
+            if let Some(edges) = &bar.edgecolor {
+                if let Some(ec) = edges.get(i % edges.len().max(1)) {
+                    style = style.edge(rgba(ec.rgba())).edge_width(1.0);
+                }
+            }
+            let (x1, x2) = (data_x(p, l[i]), data_x(p, l[i] + w[i]));
+            let (y1, y2) = (data_y(p, b[i]), data_y(p, b[i] + h[i]));
+            plot = plot.rect_styled(
+                x1.min(x2),
+                y1.min(y2),
+                (x2 - x1).abs(),
+                (y2 - y1).abs(),
+                style,
+            );
+        }
+    }
+    plot
+}
+
+fn add_patches_and_collections(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
+    let background = panel_background(p);
+    for patch in &p.patches {
+        let alpha = patch.alpha.clamp(0.0, 1.0);
+        let fill = patch.facecolor.map(|c| c.rgba());
+        let edge = patch.edgecolor.map(|c| c.rgba());
+        let mut style = ShapeStyle::new().fill_alpha(alpha_f32(alpha));
+        if let Some(fc) = fill {
+            style = style.fill(rgba(fc)).fill_alpha(alpha_f32(fc.3 * alpha));
+        } else {
+            style = style.no_fill();
+        }
+        if let Some(ec) = edge {
+            style = style
+                .edge(rgba(RGBAColor(ec.0, ec.1, ec.2, ec.3 * alpha)))
+                .edge_width(patch.linewidth.max(0.1) as f32);
+        } else {
+            style = style.no_edge();
+        }
+        match patch.kind.as_str() {
+            "rect" => {
+                if !(p.x.log && (patch.x <= 0.0 || patch.x + patch.width <= 0.0))
+                    && !(p.y.log && (patch.y <= 0.0 || patch.y + patch.height <= 0.0))
+                {
+                    let (x1, x2) = (data_x(p, patch.x), data_x(p, patch.x + patch.width));
+                    let (y1, y2) = (data_y(p, patch.y), data_y(p, patch.y + patch.height));
+                    plot = plot.rect_styled(
+                        x1.min(x2),
+                        y1.min(y2),
+                        (x2 - x1).abs(),
+                        (y2 - y1).abs(),
+                        style,
+                    );
+                }
+            }
+            "circle" => {
+                if !valid_point(patch.x, patch.y, p) {
+                    continue;
+                }
+                let radius = patch.width.abs();
+                let steps = 48;
+                let pts: Vec<(f64, f64)> = (0..steps)
+                    .map(|i| {
+                        let angle = std::f64::consts::TAU * i as f64 / steps as f64;
+                        (
+                            patch.x + radius * angle.cos(),
+                            patch.y + radius * angle.sin(),
+                        )
+                    })
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+                    .collect();
+                if let Some(fc) = fill {
+                    let col = RGBAColor(fc.0, fc.1, fc.2, fc.3 * alpha);
+                    plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+                }
+                if let Some(ec) = edge {
+                    if pts.len() >= 2 {
+                        let mut xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                        let mut ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+                        xs.push(pts[0].0);
+                        ys.push(pts[0].1);
+                        plot = plot
+                            .line(&xs, &ys)
+                            .line_width(patch.linewidth.max(0.1) as f32)
+                            .color(rgba(ec))
+                            .alpha(alpha_f32(alpha))
+                            .into_plot();
+                    }
+                }
+            }
+            _ => {
+                let pts: Vec<(f64, f64)> = patch
+                    .points
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| (c[0], c[1]))
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+                    .collect();
+                if pts.len() < 3 {
+                    continue;
+                }
+                if let Some(fc) = fill {
+                    let col = RGBAColor(fc.0, fc.1, fc.2, fc.3 * alpha);
+                    plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+                }
+                if let Some(ec) = edge {
+                    let mut xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                    let mut ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+                    xs.push(pts[0].0);
+                    ys.push(pts[0].1);
+                    plot = plot
+                        .line(&xs, &ys)
+                        .line_width(patch.linewidth.max(0.1) as f32)
+                        .color(rgba(ec))
+                        .alpha(alpha_f32(ec.3 * alpha))
+                        .into_plot();
+                }
+            }
+        }
+    }
+    for coll in &p.collections {
+        let alpha = coll.alpha.clamp(0.0, 1.0);
+        let marker = marker_style(if coll.marker.is_none() {
+            Marker::Circle
+        } else {
+            coll.marker
+        });
+        let n = coll.points.len() / 2;
+        for i in 0..n {
+            let x = coll.points[i * 2];
+            let y = coll.points[i * 2 + 1];
+            if !valid_point(x, y, p) {
+                continue;
+            }
+            let col = coll
+                .colors
+                .get(i % coll.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            let size = coll
+                .sizes
+                .get(i)
+                .or_else(|| coll.sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            plot = plot
+                .scatter(&[data_x(p, x)], &[data_y(p, y)])
+                .marker(marker)
+                .marker_size(marker_size_from_area(size))
+                .color(rgba(col))
+                .alpha(alpha_f32(alpha))
+                .into_plot();
+        }
+        for (i, seg) in coll.segments.iter().enumerate() {
+            if seg.len() < 4 {
+                continue;
+            }
+            let xs: Vec<f64> = seg
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|c| valid_point(c[0], c[1], p))
+                .map(|c| data_x(p, c[0]))
+                .collect();
+            let ys: Vec<f64> = seg
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|c| valid_point(c[0], c[1], p))
+                .map(|c| data_y(p, c[1]))
+                .collect();
+            if xs.len() < 2 {
+                continue;
+            }
+            let col = coll
+                .colors
+                .get(i % coll.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            plot = plot
+                .line(&xs, &ys)
+                .line_width(coll.linewidth.max(0.5) as f32)
+                .color(rgba(col))
+                .alpha(alpha_f32(alpha))
+                .into_plot();
+        }
+    }
+    plot
+}
+
+fn step_points(
+    raw_xs: &[f64],
+    raw_ys: &[f64],
+    style: crate::model::DrawStyle,
+    p: &Panel,
+) -> (Vec<f64>, Vec<f64>) {
+    if !style.is_step() {
+        return raw_xs
+            .iter()
+            .zip(raw_ys)
+            .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
+            .unzip();
+    }
+    let mut out_x = Vec::with_capacity(raw_xs.len() * 2);
+    let mut out_y = Vec::with_capacity(raw_ys.len() * 2);
+    for i in 0..raw_xs.len() {
+        out_x.push(data_x(p, raw_xs[i]));
+        out_y.push(data_y(p, raw_ys[i]));
+        if i + 1 >= raw_xs.len() {
+            continue;
+        }
+        match style {
+            crate::model::DrawStyle::StepsPost => {
+                out_x.push(data_x(p, raw_xs[i + 1]));
+                out_y.push(data_y(p, raw_ys[i]));
+            }
+            crate::model::DrawStyle::StepsPre => {
+                out_x.push(data_x(p, raw_xs[i]));
+                out_y.push(data_y(p, raw_ys[i + 1]));
+            }
+            crate::model::DrawStyle::StepsMid => {
+                let mid = data_x(p, (raw_xs[i] + raw_xs[i + 1]) / 2.0);
+                out_x.push(mid);
+                out_y.push(data_y(p, raw_ys[i]));
+                out_x.push(mid);
+                out_y.push(data_y(p, raw_ys[i + 1]));
+            }
+            crate::model::DrawStyle::Normal => {}
+        }
+    }
+    (out_x, out_y)
+}
+
+fn add_series(mut plot: Plot, p: &Panel) -> Plot {
+    for s in &p.series {
+        let xs: Vec<f64> = s.x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = s.y.as_array().iter().copied().collect();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let (raw_xs, raw_ys): (Vec<f64>, Vec<f64>) = (0..n)
+            .filter(|&i| valid_point(xs[i], ys[i], p))
+            .map(|i| (xs[i], ys[i]))
+            .unzip();
+        if raw_xs.is_empty() {
+            continue;
+        }
+        let (xs, ys): (Vec<f64>, Vec<f64>) = raw_xs
+            .iter()
+            .zip(raw_ys.iter())
+            .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
+            .unzip();
+        let show_markers = !s.marker.is_none() && s.markersize > 0.0;
+        let line_visible = !s.linestyle.is_hidden();
+        if !line_visible && !show_markers {
+            continue;
+        }
+        let col = s.color.rgba();
+        let alpha = alpha_f32(s.alpha.unwrap_or(1.0));
+        let edge = s.mec.unwrap_or(s.color).rgba();
+        let stroked = s.marker.is_stroked();
+        let fill = if stroked {
+            edge
+        } else {
+            s.mfc.unwrap_or(s.color).rgba()
+        };
+        let separate_markers =
+            show_markers && (s.drawstyle.is_step() || !line_visible || s.mfc.is_some());
+        if line_visible {
+            let (line_xs, line_ys) = if s.drawstyle.is_step() {
+                step_points(&raw_xs, &raw_ys, s.drawstyle, p)
+            } else {
+                (xs.clone(), ys.clone())
+            };
+            let mut builder = plot
+                .line(&line_xs, &line_ys)
+                .line_width(s.linewidth.max(0.1) as f32)
+                .line_style(line_style(s.linestyle))
+                .color(rgba(col))
+                .alpha(alpha);
+            if show_markers && !separate_markers {
+                builder = builder
+                    .marker(marker_style(s.marker))
+                    .marker_size(s.markersize.max(0.5) as f32)
+                    .show_markers(true)
+                    .marker_edge_color(rgba(edge))
+                    .marker_edge_width(s.mew.max(0.0) as f32);
+            }
+            plot = builder.into_plot();
+        }
+        if separate_markers {
+            let mut builder = plot
+                .scatter(&xs, &ys)
+                .marker(marker_style(s.marker))
+                .marker_size(s.markersize.max(0.5) as f32)
+                .color(rgba(fill))
+                .alpha(alpha);
+            if s.mew > 0.0 {
+                builder = builder.edge_color(rgba(edge)).edge_width(s.mew as f32);
+            } else {
+                builder = builder.show_edge(false);
+            }
+            plot = builder.into_plot();
+        }
+    }
+    plot
+}
+
+fn add_errors(mut plot: Plot, p: &Panel) -> Plot {
+    for item in &p.errors {
+        let (x, y, ylo, yhi, xlo, xhi, color, cap) = item;
+        let xs: Vec<f64> = x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = y.as_array().iter().copied().collect();
+        let n = xs
+            .len()
+            .min(ys.len())
+            .min(ylo.as_array().len())
+            .min(yhi.as_array().len())
+            .min(xlo.as_array().len())
+            .min(xhi.as_array().len());
+        let raw_xs = xs;
+        let raw_ys = ys;
+        let keep: Vec<usize> = (0..n)
+            .filter(|&i| valid_point(raw_xs[i], raw_ys[i], p))
+            .collect();
+        if keep.is_empty() {
+            continue;
+        }
+        let mut xs = Vec::with_capacity(keep.len());
+        let mut ys = Vec::with_capacity(keep.len());
+        let mut lower = Vec::with_capacity(keep.len());
+        let mut upper = Vec::with_capacity(keep.len());
+        let mut xlower = Vec::with_capacity(keep.len());
+        let mut xupper = Vec::with_capacity(keep.len());
+        for &i in &keep {
+            let xl = xlo.as_array()[i].max(0.0);
+            let xu = xhi.as_array()[i].max(0.0);
+            let yl = ylo.as_array()[i].max(0.0);
+            let yu = yhi.as_array()[i].max(0.0);
+            if manual_axis_scale(&p.x) {
+                let center = data_x(p, raw_xs[i]);
+                let low = data_x(p, raw_xs[i] - xl);
+                let high = data_x(p, raw_xs[i] + xu);
+                xs.push(center);
+                xlower.push((center - low).max(0.0));
+                xupper.push((high - center).max(0.0));
+            } else {
+                xs.push(raw_xs[i]);
+                xlower.push(xl);
+                xupper.push(xu);
+            }
+            if manual_axis_scale(&p.y) {
+                let center = data_y(p, raw_ys[i]);
+                let low = data_y(p, raw_ys[i] - yl);
+                let high = data_y(p, raw_ys[i] + yu);
+                ys.push(center);
+                lower.push((center - low).max(0.0));
+                upper.push((high - center).max(0.0));
+            } else {
+                ys.push(raw_ys[i]);
+                lower.push(yl);
+                upper.push(yu);
+            }
+        }
+        let c = rgba(color.rgba());
+        let builder = plot
+            .error_bars(&xs, &ys, &lower)
+            .with_yerr_asymmetric(&lower, &upper)
+            .with_xerr_asymmetric(&xlower, &xupper)
+            .color(c)
+            .cap_size(cap.max(0.0) as f32);
+        plot = builder.into_plot();
+    }
+    plot
+}
+
+fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
+    for Scatter {
+        x,
+        y,
+        sizes,
+        values,
+        cmap,
+        clim,
+        colors,
+        marker,
+        alpha,
+        ..
+    } in &p.scatter
+    {
+        let xs: Vec<f64> = x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = y.as_array().iter().copied().collect();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let size_values: Vec<f64> = sizes.as_array().iter().copied().collect();
+        let value_values: Option<Vec<f64>> = values
+            .as_ref()
+            .map(|vals| vals.as_array().iter().copied().collect());
+        let (lo, hi) = clim.unwrap_or_else(|| {
+            value_values
+                .as_ref()
+                .map(|vals| crate::layout::range(vals.iter().copied()))
+                .unwrap_or((0.0, 1.0))
+        });
+        let a = alpha.clamp(0.0, 1.0);
+        let color_at = |index: usize| -> RGBAColor {
+            if !colors.is_empty() {
+                colors[index % colors.len()].rgba()
+            } else if let Some(vals) = &value_values {
+                let value = vals.get(index).copied().unwrap_or(lo);
+                let t = if hi > lo {
+                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let rgb = cmap.sample(t);
+                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+            } else {
+                RGBAColor(31, 119, 180, 1.0)
+            }
+        };
+        let size_at = |index: usize| -> f32 {
+            marker_size_from_area(
+                size_values
+                    .get(index)
+                    .or_else(|| size_values.first())
+                    .copied()
+                    .unwrap_or(36.0),
+            )
+        };
+        let mut groups: Vec<(Vec<f64>, Vec<f64>, RGBAColor, f32)> = Vec::new();
+        let mut group_index: HashMap<(u8, u8, u8, u8, u32), usize> = HashMap::new();
+        for i in 0..n {
+            if !valid_point(xs[i], ys[i], p) {
+                continue;
+            }
+            let col = color_at(i);
+            let size = size_at(i);
+            let key = (
+                col.0,
+                col.1,
+                col.2,
+                (col.3.clamp(0.0, 1.0) * 255.0).round() as u8,
+                size.to_bits(),
+            );
+            let index = if let Some(&index) = group_index.get(&key) {
+                index
+            } else {
+                let index = groups.len();
+                group_index.insert(key, index);
+                groups.push((Vec::new(), Vec::new(), col, size));
+                index
+            };
+            groups[index].0.push(data_x(p, xs[i]));
+            groups[index].1.push(data_y(p, ys[i]));
+        }
+        if groups.is_empty() {
+            continue;
+        }
+        for (gx, gy, col, size) in groups {
+            plot = plot
+                .scatter(&gx, &gy)
+                .marker(marker_style(*marker))
+                .marker_size(size)
+                .color(rgba(col))
+                .alpha(alpha_f32(a))
+                .into_plot();
+        }
+    }
+    plot
+}
+
+/// Add one invisible contour series that only supplies ruviz's colorbar.
+///
+/// Manual-scale contours draw their own SVG geometry, so they must still keep
+/// the panel colorbar that the native ruviz contour path would otherwise add.
+/// The series draws no bands or lines, and manual-scale axes already fix
+/// ruviz's limits, so a fixed 2x2 grid cannot move the axes or drawn geometry.
+/// Its levels come from the panel colorbar, so adding it once per panel cannot
+/// draw a second or different colorbar when several contours are present.
+fn add_contour_colorbar(plot: Plot, p: &Panel) -> Plot {
+    let Some((cmap, vmin, vmax, label, _, _, _, _, _, _, _)) = &p.colorbar else {
+        return plot;
+    };
+    let mut builder = plot
+        .contour(&[1.0, 2.0], &[1.0, 2.0], &[0.0; 4])
+        .cmap(cmap.name())
+        .filled(false)
+        .show_lines(false)
+        .show_labels(false)
+        .level_values(vec![*vmin, *vmax])
+        .colorbar(true);
+    if !label.is_empty() {
+        builder = builder.colorbar_label(label.clone());
+    }
+    builder.into_plot()
+}
+
+fn add_contours(mut plot: Plot, p: &Panel) -> Plot {
+    let manual = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
+    let mut manual_contours = false;
+    for item in &p.contours {
+        let (x, y, z, levels, linewidths, colors, cmap, filled, opacity) = item;
+        let xs: Vec<f64> = x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = y.as_array().iter().copied().collect();
+        let rows = ys.len();
+        let cols = xs.len();
+        if rows == 0 || cols == 0 || z.as_array().shape() != [rows, cols] {
+            continue;
+        }
+        let xidx: Vec<usize> = (0..cols)
+            .filter(|&c| xs[c].is_finite() && !(p.x.log && xs[c] <= 0.0))
+            .collect();
+        let yidx: Vec<usize> = (0..rows)
+            .filter(|&r| ys[r].is_finite() && !(p.y.log && ys[r] <= 0.0))
+            .collect();
+        if xidx.len() < 2 || yidx.len() < 2 {
+            continue;
+        }
+        let xs: Vec<f64> = xidx.iter().map(|&c| xs[c]).collect();
+        let ys: Vec<f64> = yidx.iter().map(|&r| ys[r]).collect();
+        let grid: Vec<f64> = yidx
+            .iter()
+            .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
+            .collect();
+        if manual {
+            manual_contours = true;
+            if !*filled && !levels.is_empty() {
+                let opacity = opacity.clamp(0.0, 1.0);
+                let n = levels.len() as f64;
+                for (li, level) in levels.iter().enumerate() {
+                    let base = if colors.is_empty() {
+                        let t = if n > 1.0 { li as f64 / (n - 1.0) } else { 0.5 };
+                        let c = cmap.sample(t);
+                        RGBAColor(c[0], c[1], c[2], 1.0)
+                    } else {
+                        colors[li % colors.len()].rgba()
+                    };
+                    let col = base.mix(opacity);
+                    let width = linewidths
+                        .get(li)
+                        .or_else(|| linewidths.first())
+                        .copied()
+                        .unwrap_or(2.0)
+                        .clamp(0.25, 64.0) as f32;
+                    for line in contour_polylines(contour_segments(&xs, &ys, &grid, *level)) {
+                        if line.len() < 2 {
+                            continue;
+                        }
+                        let px: Vec<f64> = line.iter().map(|&(x, _)| data_x(p, x)).collect();
+                        let py: Vec<f64> = line.iter().map(|&(_, y)| data_y(p, y)).collect();
+                        plot = plot
+                            .line(&px, &py)
+                            .line_width(width)
+                            .color(rgba(RGBAColor(col.0, col.1, col.2, 1.0)))
+                            .alpha(alpha_f32(col.3))
+                            .into_plot();
+                    }
+                }
+            }
+            continue;
+        }
+        let mut builder = plot
+            .contour(&xs, &ys, &grid)
+            .cmap(cmap.name())
+            .filled(*filled)
+            .show_lines(true)
+            .show_labels(false)
+            .line_width(linewidths.first().copied().unwrap_or(1.0).max(0.1) as f32);
+        {
+            let cfg = builder.get_config_mut();
+            cfg.color_lines_by_level = true;
+            cfg.alpha = alpha_f32(*opacity);
+        }
+        if !levels.is_empty() {
+            builder = builder.level_values(levels.clone());
+        }
+        if let Some((_, _, _, label, _, _, _, _, _, _, _)) = &p.colorbar {
+            builder = builder.colorbar(true);
+            if !label.is_empty() {
+                builder = builder.colorbar_label(label.clone());
+            }
+        } else {
+            builder = builder.colorbar(false);
+        }
+        plot = builder.into_plot();
+    }
+    if manual_contours {
+        plot = add_contour_colorbar(plot, p);
+    }
+    plot
+}
+
+fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+    if points.len() < 3 || col.3 <= 0.0 {
+        return String::new();
+    }
+    let points: Vec<String> = points
+        .iter()
+        .map(|&(x, y)| format!("{x:.2},{y:.2}"))
+        .collect();
+    format!(
+        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\"/>\n",
+        points.join(" "),
+        svg_rgb(col),
+        col.3.clamp(0.0, 1.0)
+    )
+}
+
+fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
+    if !manual_axis_scale(&p.x) && !manual_axis_scale(&p.y) {
+        return String::new();
+    }
+    let map = |x: f64, y: f64| {
+        (
+            map_x(data_x(p, x), axes.x.chart, area),
+            map_y(data_y(p, y), axes.y.chart, area),
+        )
+    };
+    let mut out = String::new();
+    for (x, y, z, levels, _linewidths, colors, cmap, filled, opacity) in &p.contours {
+        if !*filled || levels.len() < 2 {
+            continue;
+        }
+        let x_values: Vec<f64> = x.as_array().iter().copied().collect();
+        let y_values: Vec<f64> = y.as_array().iter().copied().collect();
+        let rows = y_values.len();
+        let cols = x_values.len();
+        if rows < 2 || cols < 2 || z.as_array().shape() != [rows, cols] {
+            continue;
+        }
+        let xidx: Vec<usize> = (0..cols)
+            .filter(|&c| x_values[c].is_finite() && !(p.x.log && x_values[c] <= 0.0))
+            .collect();
+        let yidx: Vec<usize> = (0..rows)
+            .filter(|&r| y_values[r].is_finite() && !(p.y.log && y_values[r] <= 0.0))
+            .collect();
+        if xidx.len() < 2 || yidx.len() < 2 {
+            continue;
+        }
+        let xs: Vec<f64> = xidx.iter().map(|&c| x_values[c]).collect();
+        let ys: Vec<f64> = yidx.iter().map(|&r| y_values[r]).collect();
+        let zs: Vec<f64> = yidx
+            .iter()
+            .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
+            .collect();
+        let (rows, cols) = (ys.len(), xs.len());
+        let opacity = opacity.clamp(0.0, 1.0);
+        let bands = levels.len() - 1;
+        for band in 0..bands {
+            let (lo, hi) = (levels[band], levels[band + 1]);
+            let base = if colors.is_empty() {
+                let c = cmap.sample((band as f64 + 0.5) / bands as f64);
+                RGBAColor(c[0], c[1], c[2], 1.0)
+            } else {
+                colors[band % colors.len()].rgba()
+            };
+            let col = base.mix(opacity);
+            if col.3 <= 0.0 {
+                continue;
+            }
+            for i in 0..rows - 1 {
+                let y0 = ys[i];
+                let y1 = ys[i + 1];
+                for j in 0..cols - 1 {
+                    let z00 = zs[i * cols + j];
+                    let z01 = zs[i * cols + j + 1];
+                    let z10 = zs[(i + 1) * cols + j];
+                    let z11 = zs[(i + 1) * cols + j + 1];
+                    let zmin = z00.min(z01).min(z10).min(z11);
+                    let zmax = z00.max(z01).max(z10).max(z11);
+                    if zmin > hi || zmax < lo {
+                        continue;
+                    }
+                    if zmin >= lo && zmax <= hi {
+                        let mapped: Vec<(f64, f64)> =
+                            [(xs[j], y0), (xs[j + 1], y0), (xs[j + 1], y1), (xs[j], y1)]
+                                .iter()
+                                .map(|&(x, y)| map(x, y))
+                                .collect();
+                        out.push_str(&contour_polygon_svg(&mapped, col));
+                        continue;
+                    }
+                    let p00 = (xs[j], y0, z00);
+                    let p01 = (xs[j + 1], y0, z01);
+                    let p11 = (xs[j + 1], y1, z11);
+                    let p10 = (xs[j], y1, z10);
+                    for tri in [[p00, p01, p11], [p00, p11, p10]] {
+                        let poly = clip_band(&tri, lo, hi);
+                        if poly.len() < 3 {
+                            continue;
+                        }
+                        let mapped: Vec<(f64, f64)> =
+                            poly.iter().map(|&(x, y, _)| map(x, y)).collect();
+                        out.push_str(&contour_polygon_svg(&mapped, col));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn svg_clip_id(svg: &str) -> Option<String> {
+    let clip = svg.find("<clipPath")?;
+    let start = clip + svg[clip..].find("id=\"")? + 4;
+    let end = start + svg[start..].find('"')?;
+    Some(svg[start..end].to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn quiver_arrow_svg(
+    sx: f64,
+    sy: f64,
+    ex: f64,
+    ey: f64,
+    col: RGBAColor,
+    width_px: f64,
+    headwidth: f64,
+    headlength: f64,
+    headaxislength: f64,
+) -> String {
+    let (dx, dy) = (ex - sx, ey - sy);
+    let len = dx.hypot(dy);
+    let w = width_px.max(1.0);
+    if len < 1.0 {
+        return format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"/>\n",
+            sx,
+            sy,
+            (w * 0.5).max(1.0),
+            css_color(col)
+        );
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (px, py) = (-uy, ux);
+    let half = (w * 0.5).max(0.5);
+    let hl = (headlength * w).clamp(1.0, len);
+    let hal = (headaxislength * w).clamp(0.0, len);
+    let hw = (0.5 * headwidth * w).max(half);
+    let at = |t: f64, off: f64| (sx + ux * t + px * off, sy + uy * t + py * off);
+    let points = [
+        at(0.0, half),
+        at(len - hal, half),
+        at(len - hl, hw),
+        at(len, 0.0),
+        at(len - hl, -hw),
+        at(len - hal, -half),
+        at(0.0, -half),
+    ];
+    let points: Vec<String> = points
+        .iter()
+        .map(|(x, y)| format!("{x:.2},{y:.2}"))
+        .collect();
+    format!(
+        "<polygon points=\"{}\" fill=\"{}\"/>\n",
+        points.join(" "),
+        css_color(col)
+    )
+}
+
+fn quiver_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea, clip_id: Option<&str>) -> String {
+    let mut arrows = String::new();
+    let (pw, ph) = (area.width, area.height);
+    let x_span = (axes.x.chart.1 - axes.x.chart.0)
+        .abs()
+        .max(f64::MIN_POSITIVE);
+    let y_span = (axes.y.chart.1 - axes.y.chart.0)
+        .abs()
+        .max(f64::MIN_POSITIVE);
+    let dpi = panel_dpi(p);
+    for Arrow {
+        x,
+        y,
+        u,
+        v,
+        colors,
+        scale,
+        units,
+        scale_units,
+        angles,
+        width,
+        headwidth,
+        headlength,
+        headaxislength,
+        pivot,
+    } in &p.arrows
+    {
+        let (axs, ays) = (x.as_array(), y.as_array());
+        let (aus, avs) = (u.as_array(), v.as_array());
+        let n = axs.len().min(ays.len()).min(aus.len()).min(avs.len());
+        if n == 0 {
+            continue;
+        }
+        let amean = (0..n).map(|i| aus[i].hypot(avs[i])).sum::<f64>() / n as f64;
+        let sn = (n as f64).sqrt().clamp(8.0, 25.0);
+        let dots_per_unit = |unit: QuiverUnits| -> f64 {
+            match unit {
+                QuiverUnits::Height => ph,
+                QuiverUnits::Dots => 1.0,
+                QuiverUnits::Inches => dpi,
+                QuiverUnits::X => pw / x_span,
+                QuiverUnits::Y => ph / y_span,
+                QuiverUnits::Xy => pw.hypot(ph) / x_span.hypot(y_span),
+                QuiverUnits::Width => pw,
+            }
+        };
+        let dx_trans = dots_per_unit(*units).max(f64::MIN_POSITIVE);
+        let span = pw / dx_trans;
+        let width_units = width.unwrap_or(0.06 * span / sn);
+        let widthu_per_lenu = match scale_units {
+            Some(unit) => dots_per_unit(*unit) / dx_trans,
+            None => 1.0,
+        };
+        let scale = match scale {
+            Some(s) => *s,
+            None => 1.8 * amean * sn / span * widthu_per_lenu,
+        };
+        let scale = if scale > 0.0 { scale } else { 1.0 };
+        let width_px = (width_units * dx_trans).max(1.0);
+        for i in 0..n {
+            if !valid_point(axs[i], ays[i], p) {
+                continue;
+            }
+            if !aus[i].is_finite() || !avs[i].is_finite() {
+                continue;
+            }
+            let sx = map_x(ruviz_transform(&p.x, axs[i]), axes.x.chart, area);
+            let sy = map_y(ruviz_transform(&p.y, ays[i]), axes.y.chart, area);
+            let mag = aus[i].hypot(avs[i]);
+            let px_len = mag * widthu_per_lenu * dx_trans / scale;
+            let (dir_x, dir_y) = if angles == "uv" {
+                (aus[i], -avs[i])
+            } else {
+                (aus[i] * pw / x_span, -avs[i] * ph / y_span)
+            };
+            let dir_len = dir_x.hypot(dir_y);
+            let (ux, uy) = if dir_len > 1e-12 {
+                (dir_x / dir_len, dir_y / dir_len)
+            } else {
+                (1.0, 0.0)
+            };
+            let shift = match pivot.as_str() {
+                "middle" | "mid" => 0.5 * px_len,
+                "tip" => px_len,
+                _ => 0.0,
+            };
+            let start = (sx - ux * shift, sy - uy * shift);
+            let end = (start.0 + ux * px_len, start.1 + uy * px_len);
+            let col = colors
+                .get(i % colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            arrows.push_str(&quiver_arrow_svg(
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+                col,
+                width_px,
+                headwidth.max(1.0),
+                headlength.max(1.0),
+                headaxislength.max(0.0),
+            ));
+        }
+    }
+    if arrows.is_empty() {
+        return String::new();
+    }
+    let clip = clip_id
+        .map(|id| format!(" clip-path=\"url(#{id})\""))
+        .unwrap_or_default();
+    format!("<g class=\"mv-quiver\"{clip}>\n{arrows}</g>\n")
+}
+
+fn add_annotations(mut plot: Plot, p: &Panel) -> Plot {
+    for (x, y, text, color, size, ha, va, bbox, rotation, _family, _offset) in &p.texts {
+        if !valid_point(*x, *y, p) {
+            continue;
+        }
+        let align = match ha.as_str() {
+            "center" => TextAlign::Center,
+            "right" => TextAlign::Right,
+            _ => TextAlign::Left,
+        };
+        let valign = match va.as_str() {
+            "top" => TextVAlign::Top,
+            "center" => TextVAlign::Middle,
+            "bottom" | "baseline" => TextVAlign::Bottom,
+            _ => TextVAlign::Middle,
+        };
+        let mut style = TextStyle::new()
+            .font_size(size.max(1.0) as f32)
+            .color(rgba(color.rgba()))
+            .align(align)
+            .valign(valign)
+            .rotation(*rotation as f32);
+        if let Some(bb) = bbox {
+            if let Some(fc) = bb.facecolor {
+                style =
+                    style.background(rgba(fc.rgba()).with_alpha((fc.rgba().3 * bb.alpha) as f32));
+            }
+            if let Some(ec) = bb.edgecolor {
+                style = style.border(
+                    rgba(ec.rgba()).with_alpha((ec.rgba().3 * bb.alpha) as f32),
+                    1.0,
+                );
+            }
+            style = style.padding((bb.pad.max(0.0) * size) as f32);
+        }
+        plot = plot.text_styled(data_x(p, *x), data_y(p, *y), text.clone(), style);
+    }
+    for (text, xy, xytext, color, size, _family) in &p.annotations {
+        let (x, y) = xytext.unwrap_or(*xy);
+        if !valid_point(x, y, p) {
+            continue;
+        }
+        if let Some((tx, ty)) = xytext {
+            if valid_point(*tx, *ty, p) && valid_point(xy.0, xy.1, p) {
+                let style = ArrowStyle::new().color(rgba(color.rgba())).line_width(1.5);
+                plot = plot.arrow_styled(
+                    data_x(p, *tx),
+                    data_y(p, *ty),
+                    data_x(p, xy.0),
+                    data_y(p, xy.1),
+                    style,
+                );
+            }
+        }
+        let style = TextStyle::new()
+            .font_size(size.max(1.0) as f32)
+            .color(rgba(color.rgba()))
+            .align(TextAlign::Left)
+            .valign(TextVAlign::Bottom);
+        plot = plot.text_styled(data_x(p, x), data_y(p, y), text.clone(), style);
+    }
+    plot
+}
+
+/// Plot-area rectangle extracted from ruviz's clip path.
+#[derive(Clone, Copy)]
+struct SvgPlotArea {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+impl SvgPlotArea {
+    fn right(self) -> f64 {
+        self.left + self.width
+    }
+
+    fn bottom(self) -> f64 {
+        self.top + self.height
+    }
+}
+
+struct AxisTicks {
+    positions: Vec<f64>,
+    labels: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+struct TickFormat {
+    decimals: usize,
+    scientific: bool,
+}
+
+fn tick_decimals(values: &[f64]) -> usize {
+    values
+        .iter()
+        .map(|&v| {
+            let mut a = v.abs();
+            if !a.is_finite() {
+                return 0;
+            }
+            let mut decimals = 0;
+            while decimals < 4 && (a - a.round()).abs() > 1e-9 {
+                a *= 10.0;
+                decimals += 1;
+            }
+            decimals
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn tick_format(values: &[f64]) -> TickFormat {
+    let scientific = values
+        .iter()
+        .any(|&v| v != 0.0 && !(1e-3..1e5).contains(&v.abs()));
+    TickFormat {
+        decimals: tick_decimals(values),
+        scientific,
+    }
+}
+
+fn tick_label(v: f64, format: TickFormat) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    let label = if format.scientific {
+        format!("{v:.2e}")
+    } else {
+        format!("{v:.prec$}", prec = format.decimals)
+    };
+    label
+        .strip_prefix('-')
+        .map(|rest| format!("−{rest}"))
+        .unwrap_or(label)
+}
+
+fn log_label(v: f64) -> String {
+    let value = 10f64.powf(v);
+    if !(1e-4..1e5).contains(&value) {
+        format!("{value:.0e}")
+    } else {
+        format!("{value:.4}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+fn format_tick_labels(positions: &[f64], spec: &AxisSpec) -> Vec<String> {
+    if spec.log {
+        positions.iter().map(|&v| log_label(v)).collect()
+    } else if spec.asinh || spec.logit {
+        let values: Vec<f64> = positions.iter().map(|&v| ruviz_inverse(spec, v)).collect();
+        let format = tick_format(&values);
+        values.iter().map(|&v| tick_label(v, format)).collect()
+    } else {
+        let format = tick_format(positions);
+        positions.iter().map(|&v| tick_label(v, format)).collect()
+    }
+}
+
+fn axis_ticks(
+    explicit: Option<&Vec<f64>>,
+    provided_labels: Option<&Vec<String>>,
+    spec: &AxisSpec,
+    bounds: &AxisRange,
+    pixels: f64,
+    pixels_per_label: f64,
+) -> AxisTicks {
+    if let Some(values) = explicit {
+        let mut positions = Vec::new();
+        let mut labels = Vec::new();
+        for (index, &raw) in values.iter().enumerate() {
+            if !raw.is_finite() || (spec.log && raw <= 0.0) {
+                continue;
+            }
+            let mapped = ruviz_transform(spec, raw);
+            if !mapped.is_finite() {
+                continue;
+            }
+            positions.push(mapped);
+            if let Some(provided) = provided_labels {
+                labels.push(provided.get(index).cloned().unwrap_or_default());
+            }
+        }
+        let labels = if provided_labels.is_some() {
+            labels
+        } else {
+            format_tick_labels(&positions, spec)
+        };
+        return AxisTicks { positions, labels };
+    }
+    let (low, high) = if bounds.chart.0 <= bounds.chart.1 {
+        bounds.chart
+    } else {
+        (bounds.chart.1, bounds.chart.0)
+    };
+    let target = tick_target(pixels, pixels_per_label);
+    let positions = auto_ticks_for(low, high, spec.log, target);
+    let labels = format_tick_labels(&positions, spec);
+    AxisTicks { positions, labels }
+}
+
+fn svg_attr_f64(tag: &str, name: &str) -> Option<f64> {
+    let needle = format!(" {name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    tag[start..end].parse().ok()
+}
+
+fn svg_plot_area(svg: &str) -> Option<SvgPlotArea> {
+    let clip = svg.find("<clipPath")?;
+    let rect_start = svg[clip..].find("<rect")? + clip;
+    let tag_end = svg[rect_start..].find('>')? + rect_start;
+    let tag = &svg[rect_start..=tag_end];
+    let area = SvgPlotArea {
+        left: svg_attr_f64(tag, "x")?,
+        top: svg_attr_f64(tag, "y")?,
+        width: svg_attr_f64(tag, "width")?,
+        height: svg_attr_f64(tag, "height")?,
+    };
+    if area.width > 0.0 && area.height > 0.0 {
+        Some(area)
+    } else {
+        None
+    }
+}
+
+fn svg_line_points(tag: &str) -> Option<(f64, f64, f64, f64)> {
+    Some((
+        svg_attr_f64(tag, "x1")?,
+        svg_attr_f64(tag, "y1")?,
+        svg_attr_f64(tag, "x2")?,
+        svg_attr_f64(tag, "y2")?,
+    ))
+}
+
+/// Whether a line is a short normal tick mark attached to the plot border.
+fn is_tick_mark((x1, y1, x2, y2): (f64, f64, f64, f64), area: &SvgPlotArea, max_len: f64) -> bool {
+    let eps = 0.75;
+    if (x1 - x2).abs() < 1e-6 && (y1 - y2).abs() <= max_len {
+        let on_vertical = x1 >= area.left - eps && x1 <= area.right() + eps;
+        let touches_border = (y1 - area.top).abs() <= eps
+            || (y1 - area.bottom()).abs() <= eps
+            || (y2 - area.top).abs() <= eps
+            || (y2 - area.bottom()).abs() <= eps;
+        let inside = y1.min(y2) >= area.top - eps && y1.max(y2) <= area.bottom() + eps;
+        return on_vertical && touches_border && inside;
+    }
+    if (y1 - y2).abs() < 1e-6 && (x1 - x2).abs() <= max_len {
+        let on_horizontal = y1 >= area.top - eps && y1 <= area.bottom() + eps;
+        let touches_border = (x1 - area.left).abs() <= eps
+            || (x1 - area.right()).abs() <= eps
+            || (x2 - area.left).abs() <= eps
+            || (x2 - area.right()).abs() <= eps;
+        let inside = x1.min(x2) >= area.left - eps && x1.max(x2) <= area.right() + eps;
+        return on_horizontal && touches_border && inside;
+    }
+    false
+}
+
+fn map_x(value: f64, chart: (f64, f64), area: &SvgPlotArea) -> f64 {
+    let span = chart.1 - chart.0;
+    let t = if span.abs() > f64::EPSILON {
+        (value - chart.0) / span
+    } else {
+        0.5
+    };
+    area.left + t * area.width
+}
+
+fn map_y(value: f64, chart: (f64, f64), area: &SvgPlotArea) -> f64 {
+    let span = chart.1 - chart.0;
+    let t = if span.abs() > f64::EPSILON {
+        (value - chart.0) / span
+    } else {
+        0.5
+    };
+    area.bottom() - t * area.height
+}
+
+fn svg_rgb(c: RGBAColor) -> String {
+    format!("rgb({},{},{})", c.0, c.1, c.2)
+}
+
+fn manual_ticks_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
+    let dpi = panel_dpi(p);
+    let pt = |value: f64| value * dpi / 72.0;
+    let x_ticks = axis_ticks(
+        p.ticks.xticks.as_ref(),
+        p.ticks.xticklabels.as_ref(),
+        &p.x,
+        &axes.x,
+        area.width,
+        55.0,
+    );
+    let y_ticks = axis_ticks(
+        p.ticks.yticks.as_ref(),
+        p.ticks.yticklabels.as_ref(),
+        &p.y,
+        &axes.y,
+        area.height,
+        45.0,
+    );
+    let fg = p
+        .foreground
+        .map(|c| c.rgba())
+        .unwrap_or(RGBAColor(0, 0, 0, 1.0));
+    let mut out = String::new();
+    if p.grid.show && !p.axis_off {
+        let base_grid = p
+            .grid
+            .color
+            .map(|c| c.rgba())
+            .unwrap_or(RGBAColor(176, 176, 176, 1.0));
+        let grid_color = RGBAColor(
+            base_grid.0,
+            base_grid.1,
+            base_grid.2,
+            base_grid.3 * p.grid.alpha.unwrap_or(1.0).clamp(0.0, 1.0),
+        );
+        let grid_w = pt(p.grid.linewidth.unwrap_or(0.8)).max(0.1);
+        let dash = p.grid.linestyle.and_then(|style| style.dash_pattern());
+        let dash_attr = match dash {
+            Some((on, off)) => format!(
+                " stroke-dasharray=\"{:.2} {:.2}\"",
+                on * grid_w,
+                off * grid_w
+            ),
+            None => String::new(),
+        };
+        if p.grid.axis != "y" {
+            for &value in &x_ticks.positions {
+                let px = map_x(value, axes.x.chart, area);
+                if px < area.left - 0.5 || px > area.right() + 0.5 {
+                    continue;
+                }
+                let _ = writeln!(
+                    out,
+                    "<line x1=\"{px:.2}\" y1=\"{:.2}\" x2=\"{px:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{grid_w:.2}\" stroke-opacity=\"{:.3}\"{}/>",
+                    area.top,
+                    area.bottom(),
+                    svg_rgb(grid_color),
+                    grid_color.3.clamp(0.0, 1.0),
+                    dash_attr
+                );
+            }
+        }
+        if p.grid.axis != "x" {
+            for &value in &y_ticks.positions {
+                let py = map_y(value, axes.y.chart, area);
+                if py < area.top - 0.5 || py > area.bottom() + 0.5 {
+                    continue;
+                }
+                let _ = writeln!(
+                    out,
+                    "<line x1=\"{:.2}\" y1=\"{py:.2}\" x2=\"{:.2}\" y2=\"{py:.2}\" stroke=\"{}\" stroke-width=\"{grid_w:.2}\" stroke-opacity=\"{:.3}\"{}/>",
+                    area.left,
+                    area.right(),
+                    svg_rgb(grid_color),
+                    grid_color.3.clamp(0.0, 1.0),
+                    dash_attr
+                );
+            }
+        }
+    }
+    let x_style = &p.ticks.xstyle;
+    let y_style = &p.ticks.ystyle;
+    let x_tick_color = x_style.color.map(|c| c.rgba()).unwrap_or(fg);
+    let y_tick_color = y_style.color.map(|c| c.rgba()).unwrap_or(fg);
+    let x_label_color = x_style.labelcolor.map(|c| c.rgba()).unwrap_or(fg);
+    let y_label_color = y_style.labelcolor.map(|c| c.rgba()).unwrap_or(fg);
+    let x_len = pt(if x_style.length > 0.0 {
+        x_style.length
+    } else {
+        3.5
+    });
+    let y_len = pt(if y_style.length > 0.0 {
+        y_style.length
+    } else {
+        3.5
+    });
+    let x_width = pt(if x_style.width > 0.0 {
+        x_style.width
+    } else {
+        0.8
+    })
+    .max(0.3);
+    let y_width = pt(if y_style.width > 0.0 {
+        y_style.width
+    } else {
+        0.8
+    })
+    .max(0.3);
+    let base_pt =
+        p.x.label_size
+            .unwrap_or(10.0)
+            .max(p.y.label_size.unwrap_or(10.0))
+            .max(x_style.labelsize.max(y_style.labelsize))
+            .max(6.0);
+    let x_font_pt = if x_style.labelsize > 0.0 {
+        x_style.labelsize
+    } else {
+        base_pt
+    };
+    let y_font_pt = if y_style.labelsize > 0.0 {
+        y_style.labelsize
+    } else {
+        base_pt
+    };
+    let x_font = pt(x_font_pt);
+    let y_font = pt(y_font_pt);
+    let label_pad = pt(3.0);
+    let x_stroke = format!(
+        "stroke=\"{}\" stroke-width=\"{x_width:.2}\" stroke-opacity=\"{:.3}\"",
+        svg_rgb(x_tick_color),
+        x_tick_color.3.clamp(0.0, 1.0)
+    );
+    let y_stroke = format!(
+        "stroke=\"{}\" stroke-width=\"{y_width:.2}\" stroke-opacity=\"{:.3}\"",
+        svg_rgb(y_tick_color),
+        y_tick_color.3.clamp(0.0, 1.0)
+    );
+    for (index, &value) in x_ticks.positions.iter().enumerate() {
+        let px = map_x(value, axes.x.chart, area);
+        if px < area.left - 0.75 || px > area.right() + 0.75 {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "<line x1=\"{px:.2}\" y1=\"{:.2}\" x2=\"{px:.2}\" y2=\"{:.2}\" {x_stroke}/>",
+            area.bottom(),
+            area.bottom() - x_len
+        );
+        let _ = writeln!(
+            out,
+            "<line x1=\"{px:.2}\" y1=\"{:.2}\" x2=\"{px:.2}\" y2=\"{:.2}\" {x_stroke}/>",
+            area.top,
+            area.top + x_len
+        );
+        let label = x_ticks.labels.get(index).map(String::as_str).unwrap_or("");
+        if !label.is_empty() && !p.ticks.hide_xlabels {
+            let baseline = area.bottom() + x_font + label_pad;
+            let _ = writeln!(
+                out,
+                "<text x=\"{px:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{x_font:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"middle\">{}</text>",
+                escape_xml(SANS_FAMILY),
+                svg_rgb(x_label_color),
+                x_label_color.3.clamp(0.0, 1.0),
+                escape_xml(label)
+            );
+        }
+    }
+    let y_on_right = p.ticks.yside == "right";
+    for (index, &value) in y_ticks.positions.iter().enumerate() {
+        let py = map_y(value, axes.y.chart, area);
+        if py < area.top - 0.75 || py > area.bottom() + 0.75 {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "<line x1=\"{:.2}\" y1=\"{py:.2}\" x2=\"{:.2}\" y2=\"{py:.2}\" {y_stroke}/>",
+            area.left,
+            area.left + y_len
+        );
+        let _ = writeln!(
+            out,
+            "<line x1=\"{:.2}\" y1=\"{py:.2}\" x2=\"{:.2}\" y2=\"{py:.2}\" {y_stroke}/>",
+            area.right(),
+            area.right() - y_len
+        );
+        let label = y_ticks.labels.get(index).map(String::as_str).unwrap_or("");
+        if !label.is_empty() && !p.ticks.hide_ylabels {
+            let (label_x, anchor) = if y_on_right {
+                (area.right() + label_pad, "start")
+            } else {
+                (area.left - label_pad, "end")
+            };
+            let baseline = py + 0.35 * y_font;
+            let _ = writeln!(
+                out,
+                "<text x=\"{label_x:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{y_font:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"{anchor}\">{}</text>",
+                escape_xml(SANS_FAMILY),
+                svg_rgb(y_label_color),
+                y_label_color.3.clamp(0.0, 1.0),
+                escape_xml(label)
+            );
+        }
+    }
+    out
+}
+
+fn rewrite_ticks_svg(body: &str, p: &Panel, axes: &ManualAxes) -> String {
+    if !body.contains("<g clip-path=") {
+        return body.to_string();
+    }
+    let Some(area) = svg_plot_area(body) else {
+        return body.to_string();
+    };
+    let overlay = manual_ticks_svg(p, axes, &area);
+    // ruviz draws its native tick marks at the theme's 4 pt tick length.
+    let max_tick_len = 4.0 * panel_dpi(p) / 72.0 + 1.5;
+    let mut out = String::with_capacity(body.len() + overlay.len());
+    let mut seen_data = false;
+    let mut in_data = false;
+    let mut depth = 0usize;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !seen_data {
+            if trimmed.starts_with("<g clip-path=") {
+                out.push_str(&overlay);
+                out.push_str(line);
+                seen_data = true;
+                in_data = true;
+                depth = 1;
+                continue;
+            }
+            if trimmed.starts_with("<line ") || trimmed.starts_with("<text ") {
+                continue;
+            }
+            out.push_str(line);
+            continue;
+        }
+        if in_data {
+            if trimmed.starts_with("<g") && !trimmed.starts_with("</g") {
+                depth += 1;
+            }
+            if trimmed.starts_with("</g") {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    in_data = false;
+                }
+            }
+            out.push_str(line);
+            continue;
+        }
+        if trimmed.starts_with("<line ") {
+            if let Some(points) = svg_line_points(trimmed) {
+                if is_tick_mark(points, &area, max_tick_len) {
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+fn render_panel_svg(
+    p: &Panel,
+    width: u32,
+    height: u32,
+    panel_index: usize,
+) -> Result<String, String> {
+    let transformed_axes = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
+    // Manual-scale axes always need fixed ruviz limits, even when the frame is
+    // hidden. Otherwise the ruviz series decide the bounds, and the hidden
+    // contour colorbar series can shift them away from the manual mapping.
+    let manual = if transformed_axes
+        || (!p.axis_off && (p.ticks.xticks.is_some() || p.ticks.yticks.is_some()))
+    {
+        Some(manual_axes(p))
+    } else {
+        None
+    };
+    let mut plot = base_plot(p, width, height, manual.as_ref());
+    let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
+    plot = add_images(plot, p)?;
+    plot = add_bands(plot, p, strip_count);
+    plot = add_bars(plot, p);
+    plot = add_patches_and_collections(plot, p, strip_count);
+    plot = add_series(plot, p);
+    plot = add_errors(plot, p);
+    plot = add_scatter(plot, p);
+    plot = add_contours(plot, p);
+    plot = add_annotations(plot, p);
+    let svg = plot.render_to_svg().map_err(|e| e.to_string())?;
+    let body = strip_canvas_background(svg_body_unprefixed(&svg));
+    let mut body = if p.axis_off {
+        body
+    } else {
+        match &manual {
+            Some(axes) => rewrite_ticks_svg(&body, p, axes),
+            None => body,
+        }
+    };
+    if transformed_axes {
+        if let Some(area) = svg_plot_area(&body) {
+            let axes = manual_axes(p);
+            let filled = manual_filled_contours_svg(p, &axes, &area);
+            if !filled.is_empty() {
+                if let Some(group_start) = body.find("<g clip-path=\"") {
+                    if let Some(close) = body[group_start..].find(">\n") {
+                        body.insert_str(group_start + close + 2, &filled);
+                    }
+                }
+            }
+        }
+    }
+    if !p.arrows.is_empty() {
+        if let Some(area) = svg_plot_area(&body) {
+            let clip_id = svg_clip_id(&body);
+            let axes = manual_axes(p);
+            body.push_str(&quiver_svg(p, &axes, &area, clip_id.as_deref()));
+        }
+    }
+    if p.legend.show {
+        let mut entries = collect_legend_entries(p);
+        legend_rows(&mut entries, &p.legend);
+        if !entries.is_empty() {
+            let area = svg_plot_area(&body)
+                .map(|a| (a.left, a.top, a.width, a.height))
+                .unwrap_or((0.0, 0.0, width as f64, height as f64));
+            let fg = p
+                .foreground
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(0, 0, 0, 1.0));
+            body.push_str(&legend_svg(&entries, &p.legend, area, panel_dpi(p), fg));
+        }
+    }
+    Ok(prefix_svg_ids(&body, &format!("p{panel_index}-")))
+}
+
+/// Drop ruviz's full-canvas white background rectangle, so the figure-level
+/// background and transparency stay in control. Panels still keep their
+/// explicit axes facecolor.
+fn strip_canvas_background(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut removed = false;
+    for line in svg.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !removed
+            && trimmed.starts_with("<rect x=\"0.00\" y=\"0.00\"")
+            && trimmed.contains("fill=\"rgb(255,255,255)\"")
+        {
+            removed = true;
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// Prefix every SVG id and its references so panels in one figure cannot
+/// collide (ruviz restarts clip ids at `clip1` for every plot).
+fn prefix_svg_ids(svg: &str, prefix: &str) -> String {
+    let mut ids = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("id=\"") {
+        let after = &rest[start + 4..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        let id = &after[..end];
+        if !id.is_empty() {
+            ids.push(id.to_string());
+        }
+        rest = &after[end..];
+    }
+    let mut out = svg.to_string();
+    for id in ids {
+        out = out.replace(&format!("id=\"{id}\""), &format!("id=\"{prefix}{id}\""));
+        out = out.replace(&format!("url(#{id})"), &format!("url(#{prefix}{id})"));
+        out = out.replace(
+            &format!("href=\"#{id}\""),
+            &format!("href=\"#{prefix}{id}\""),
+        );
+    }
+    out
+}
+
+fn css_color(c: RGBAColor) -> String {
+    format!(
+        "rgb({},{},{})\" fill-opacity=\"{:.3}",
+        c.0,
+        c.1,
+        c.2,
+        c.3.clamp(0.0, 1.0)
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn svg_text_element(
+    x: f64,
+    y: f64,
+    text: &str,
+    c: RGBAColor,
+    size: f64,
+    ha: &str,
+    va: &str,
+    rotation: f64,
+    family: &str,
+) -> String {
+    let anchor = match ha {
+        "center" => "middle",
+        "right" => "end",
+        _ => "start",
+    };
+    let baseline = match va {
+        "top" => "hanging",
+        "center" => "middle",
+        "bottom" => "alphabetic",
+        _ => "alphabetic",
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let line_h = size * 1.2;
+    let total_h = line_h * lines.len().saturating_sub(1) as f64;
+    let dy0 = match va {
+        "top" => 0.0,
+        "center" => -total_h / 2.0,
+        "bottom" => -total_h,
+        _ => 0.0,
+    };
+    let transform = if rotation.rem_euclid(360.0).abs() > 1e-6 {
+        format!(" transform=\"rotate({:.2} {:.2} {:.2})\"", -rotation, x, y)
+    } else {
+        String::new()
+    };
+    let fill = format!(" fill=\"{}\"", css_color(c));
+    let mut out = format!(
+        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" text-anchor=\"{}\" \
+         dominant-baseline=\"{}\"{}{} >",
+        x,
+        y + dy0,
+        escape_xml(family),
+        size.max(1.0),
+        anchor,
+        baseline,
+        transform,
+        fill
+    );
+    for (i, line) in lines.iter().enumerate() {
+        let _ = write!(
+            out,
+            "<tspan x=\"{:.2}\" dy=\"{:.2}\">{}</tspan>",
+            x,
+            if i == 0 { 0.0 } else { line_h },
+            escape_xml(line)
+        );
+    }
+    out.push_str("</text>\n");
+    out
+}
+
+fn decoration_svg(size: (u32, u32), decorations: &FigureDecorations<'_>, dpi: f64) -> String {
+    let (w, h) = (size.0 as f64, size.1 as f64);
+    let mut out = String::new();
+    if let Some(s) = &decorations.suptitle {
+        let px = s.size.max(6.0) * dpi / 72.0;
+        out.push_str(&svg_text_element(
+            s.x * w,
+            (1.0 - s.y) * h,
+            s.text,
+            RGBAColor(0, 0, 0, 1.0),
+            px,
+            "center",
+            "center",
+            0.0,
+            s.family,
+        ));
+    }
+    for (x, y, text, color, size, ha, va, _bbox, rotation, family, offset) in decorations.texts {
+        let px = size.max(1.0) * dpi / 72.0;
+        out.push_str(&svg_text_element(
+            x * w + offset.0 * dpi / 72.0,
+            (1.0 - y) * h - offset.1 * dpi / 72.0,
+            text,
+            color.rgba(),
+            px,
+            ha,
+            va,
+            *rotation,
+            family,
+        ));
+    }
+    if let Some(ec) = decorations.edgecolor {
+        out.push_str(&format!(
+            "<rect x=\"0.5\" y=\"0.5\" width=\"{:.2}\" height=\"{:.2}\" fill=\"none\" \
+             stroke=\"{}\" stroke-width=\"1\"/>\n",
+            (w - 1.0).max(0.0),
+            (h - 1.0).max(0.0),
+            css_color(ec)
+        ));
+    }
+    out
+}
+
+/// Collect legend rows from every artist, in the same order as the plotters
+/// backend collects them while it draws.
+fn collect_legend_entries(p: &Panel) -> Vec<LegendEntry> {
+    const DEFAULT_COLOR: RGBAColor = RGBAColor(31, 119, 180, 1.0);
+    let mut entries = Vec::new();
+    for band in &p.bands {
+        if band.label.is_empty() {
+            continue;
+        }
+        let xs_len = band.x.as_array().len();
+        let ys_len = band.y.as_array().len();
+        if xs_len < 3 || xs_len != ys_len {
+            continue;
+        }
+        let alpha = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        let col = if band.cells > 0
+            && band.cell_colors.len() == band.cells * 6
+            && xs_len.is_multiple_of(band.cells)
+        {
+            let hex = &band.cell_colors[..6];
+            let parse = |h: &str| u8::from_str_radix(h, 16).unwrap_or(0);
+            RGBAColor(parse(&hex[0..2]), parse(&hex[2..4]), parse(&hex[4..6]), 1.0).mix(alpha)
+        } else {
+            band.color.rgba().mix(alpha)
+        };
+        entries.push(LegendEntry {
+            label: band.label.clone(),
+            swatch: LegendSwatch::Collection(col),
+            key: band.key,
+        });
+    }
+    for bar in &p.bars {
+        if bar.label.is_empty() {
+            continue;
+        }
+        let alpha = bar.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        let col = bar
+            .colors
+            .first()
+            .map(|c| c.rgba())
+            .unwrap_or(DEFAULT_COLOR)
+            .mix(alpha);
+        entries.push(LegendEntry {
+            label: bar.label.clone(),
+            swatch: LegendSwatch::Rect(col),
+            key: bar.key,
+        });
+    }
+    for patch in &p.patches {
+        if patch.label.is_empty() {
+            continue;
+        }
+        let face = patch
+            .facecolor
+            .map(|c| c.rgba())
+            .filter(|c| c.3 > 0.0)
+            .unwrap_or(DEFAULT_COLOR);
+        entries.push(LegendEntry {
+            label: patch.label.clone(),
+            swatch: LegendSwatch::Rect(face),
+            key: patch.key,
+        });
+    }
+    for coll in &p.collections {
+        if coll.label.is_empty() {
+            continue;
+        }
+        let alpha = coll.alpha.clamp(0.0, 1.0);
+        let marker = if coll.marker.is_none() {
+            Marker::Circle
+        } else {
+            coll.marker
+        };
+        let icon = coll
+            .colors
+            .first()
+            .map(|c| c.rgba())
+            .unwrap_or(DEFAULT_COLOR);
+        entries.push(LegendEntry {
+            label: coll.label.clone(),
+            swatch: LegendSwatch::Marker(icon.mix(alpha), marker),
+            key: coll.key,
+        });
+    }
+    for s in &p.series {
+        if s.label.is_empty() {
+            continue;
+        }
+        let col = s.color.rgba().mix(s.alpha.unwrap_or(1.0).clamp(0.0, 1.0));
+        let width = s.linewidth.max(1.0).round() as u32;
+        let swatch = if s.linestyle.is_hidden() {
+            if s.marker.is_none() {
+                continue;
+            }
+            LegendSwatch::Marker(col, s.marker)
+        } else if s.linestyle.is_dashed() {
+            let lw = s.linewidth.max(1.0);
+            let (dash, gap) = s
+                .linestyle
+                .dash_pattern()
+                .map(|(d, g)| (lw * d, lw * g))
+                .unwrap_or((lw * 3.7, lw * 1.6));
+            if s.marker.is_none() {
+                LegendSwatch::Line(col, width, Some((dash, gap)))
+            } else {
+                LegendSwatch::LineMarker(col, width, Some((dash, gap)), s.marker)
+            }
+        } else if s.marker.is_none() {
+            LegendSwatch::Line(col, width, None)
+        } else {
+            LegendSwatch::LineMarker(col, width, None, s.marker)
+        };
+        entries.push(LegendEntry {
+            label: s.label.clone(),
+            swatch,
+            key: s.key,
+        });
+    }
+    for sc in &p.scatter {
+        if sc.label.is_empty() {
+            continue;
+        }
+        let icon = sc.colors.first().map(|c| c.rgba()).unwrap_or(DEFAULT_COLOR);
+        entries.push(LegendEntry {
+            label: sc.label.clone(),
+            swatch: LegendSwatch::Marker(icon.mix(sc.alpha.clamp(0.0, 1.0)), sc.marker),
+            key: sc.key,
+        });
+    }
+    entries
+}
+
+fn legend_marker_svg(cx: f64, cy: f64, col: RGBAColor, marker: Marker) -> String {
+    let x = cx + 10.0;
+    let fill = format!("fill=\"{}\"", css_color(col));
+    match marker {
+        Marker::None => String::new(),
+        Marker::Square => format!(
+            "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"6\" height=\"6\" {}/>\n",
+            x - 3.0,
+            cy - 3.0,
+            fill
+        ),
+        Marker::TriangleUp => format!(
+            "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" {}/>\n",
+            x,
+            cy - 4.0,
+            x + 4.0,
+            cy + 3.0,
+            x - 4.0,
+            cy + 3.0,
+            fill
+        ),
+        Marker::TriangleDown => format!(
+            "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" {}/>\n",
+            x,
+            cy + 4.0,
+            x + 4.0,
+            cy - 3.0,
+            x - 4.0,
+            cy - 3.0,
+            fill
+        ),
+        Marker::Diamond | Marker::ThinDiamond => format!(
+            "<polygon points=\"{:.2},{:.2} {:.2},{:.2} {:.2},{:.2} {:.2},{:.2}\" {}/>\n",
+            x,
+            cy - 4.0,
+            x + 4.0,
+            cy,
+            x,
+            cy + 4.0,
+            x - 4.0,
+            cy,
+            fill
+        ),
+        Marker::Plus | Marker::PlusFilled | Marker::Cross | Marker::X => format!(
+            "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" \
+             stroke-opacity=\"{:.3}\" stroke-width=\"1.5\"/>\n\
+             <polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" \
+             stroke-opacity=\"{:.3}\" stroke-width=\"1.5\"/>\n",
+            x - 4.0,
+            cy,
+            x + 4.0,
+            cy,
+            svg_rgb(col),
+            col.3.clamp(0.0, 1.0),
+            x,
+            cy - 4.0,
+            x,
+            cy + 4.0,
+            svg_rgb(col),
+            col.3.clamp(0.0, 1.0)
+        ),
+        _ => format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"3.5\" {}/>\n",
+            x, cy, fill
+        ),
+    }
+}
+
+fn legend_frame_svg(x: f64, y: f64, w: f64, h: f64, radius: f64) -> String {
+    let r = radius.min(w / 2.0).min(h / 2.0).max(0.0);
+    let corners = [
+        (
+            x + r,
+            y + r,
+            std::f64::consts::PI,
+            1.5 * std::f64::consts::PI,
+        ),
+        (
+            x + w - r,
+            y + r,
+            1.5 * std::f64::consts::PI,
+            2.0 * std::f64::consts::PI,
+        ),
+        (x + w - r, y + h - r, 0.0, 0.5 * std::f64::consts::PI),
+        (
+            x + r,
+            y + h - r,
+            0.5 * std::f64::consts::PI,
+            std::f64::consts::PI,
+        ),
+    ];
+    let mut points = String::new();
+    for (cx, cy, start, end) in corners {
+        for i in 0..=4 {
+            let angle = start + (end - start) * i as f64 / 4.0;
+            let _ = write!(
+                points,
+                "{:.2},{:.2} ",
+                cx + r * angle.cos(),
+                cy + r * angle.sin()
+            );
+        }
+    }
+    format!(
+        "<polygon opacity=\"0.8\" fill=\"#FFFFFF\" points=\"{}\" stroke=\"#CCCCCC\" stroke-width=\"1\"/>\n",
+        points.trim_end()
+    )
+}
+
+fn legend_svg(
+    entries: &[LegendEntry],
+    legend: &Legend,
+    area: (f64, f64, f64, f64),
+    dpi: f64,
+    fg: RGBAColor,
+) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let (area_x, area_y, area_w, area_h) = area;
+    let fs = legend.fontsize.max(6.0) * dpi / 72.0;
+    let row_h = fs * 1.6;
+    let cols = legend.ncol.max(1);
+    let rows = entries.len().div_ceil(cols);
+    let widest = entries
+        .iter()
+        .map(|entry| crate::fonts::text_width(&entry.label, fs))
+        .fold(0.0, f64::max);
+    let mut col_w = widest + 44.0;
+    let mut box_w = col_w * cols as f64 + 12.0;
+    if box_w > area_w && area_w > 0.0 {
+        box_w = area_w;
+        col_w = ((box_w - 12.0) / cols as f64).max(1.0);
+    }
+    let title_fs = legend.title_fontsize.max(6.0) * dpi / 72.0;
+    let title_h = if legend.title.is_empty() {
+        0.0
+    } else {
+        title_fs * 1.5
+    };
+    let box_h = row_h * rows as f64 + title_h + 12.0;
+    let (mut x, mut y) = if let Some((ax, ay)) = legend.anchor {
+        (
+            area_x + ax * area_w - if ax > 0.5 { box_w } else { 0.0 },
+            area_y + (1.0 - ay) * area_h - if ay > 0.5 { box_h } else { 0.0 },
+        )
+    } else {
+        let (fx, fy) = match legend.loc.trim().to_ascii_lowercase().as_str() {
+            "upper left" => (0.0, 0.0),
+            "lower left" => (0.0, 1.0),
+            "lower right" => (1.0, 1.0),
+            "center" => (0.5, 0.5),
+            "center left" => (0.0, 0.5),
+            "center right" | "right" => (1.0, 0.5),
+            "upper center" => (0.5, 0.0),
+            "lower center" => (0.5, 1.0),
+            _ => (1.0, 0.0),
+        };
+        (
+            area_x + 8.0 + (area_w - box_w - 16.0).max(0.0) * fx,
+            area_y + 8.0 + (area_h - box_h - 16.0).max(0.0) * fy,
+        )
+    };
+    x = x.clamp(area_x, (area_x + area_w - box_w).max(area_x));
+    y = y.clamp(area_y, (area_y + area_h - box_h).max(area_y));
+    let mut out = String::new();
+    if legend.frameon {
+        let radius = (fs * 0.5).clamp(3.0, 12.0);
+        out.push_str(&legend_frame_svg(x, y, box_w, box_h, radius));
+    }
+    if !legend.title.is_empty() {
+        out.push_str(&svg_text_element(
+            x + box_w / 2.0,
+            y + 4.0 + title_fs * 0.5,
+            &legend.title,
+            fg,
+            title_fs,
+            "center",
+            "center",
+            0.0,
+            &legend.family,
+        ));
+    }
+    for (i, entry) in entries.iter().enumerate() {
+        let col_index = i / rows;
+        let row = i % rows;
+        let cx = x + 6.0 + col_index as f64 * col_w;
+        let cy = y + 6.0 + title_h + row as f64 * row_h + row_h / 2.0;
+        match &entry.swatch {
+            LegendSwatch::Line(c, w, dash) => {
+                let dash_attr = match dash {
+                    Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
+                    None => String::new(),
+                };
+                out.push_str(&format!(
+                    "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" \
+                     stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{}\"{}/>\n",
+                    cx,
+                    cy,
+                    cx + 20.0,
+                    cy,
+                    svg_rgb(*c),
+                    c.3.clamp(0.0, 1.0),
+                    (*w).max(1),
+                    dash_attr
+                ));
+            }
+            LegendSwatch::LineMarker(c, w, dash, marker) => {
+                let dash_attr = match dash {
+                    Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
+                    None => String::new(),
+                };
+                out.push_str(&format!(
+                    "<polyline points=\"{:.2},{:.2} {:.2},{:.2}\" fill=\"none\" \
+                     stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{}\"{}/>\n",
+                    cx,
+                    cy,
+                    cx + 20.0,
+                    cy,
+                    svg_rgb(*c),
+                    c.3.clamp(0.0, 1.0),
+                    (*w).max(1),
+                    dash_attr
+                ));
+                out.push_str(&legend_marker_svg(cx, cy, *c, *marker));
+            }
+            LegendSwatch::Marker(c, marker) => {
+                out.push_str(&legend_marker_svg(cx, cy, *c, *marker));
+            }
+            LegendSwatch::Rect(c) | LegendSwatch::Collection(c) => {
+                out.push_str(&format!(
+                    "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"20\" height=\"10\" fill=\"{}\"/>\n",
+                    cx,
+                    cy - 5.0,
+                    css_color(*c)
+                ));
+            }
+        }
+        out.push_str(&svg_text_element(
+            cx + 28.0,
+            cy,
+            &entry.label,
+            fg,
+            fs,
+            "left",
+            "center",
+            0.0,
+            &legend.family,
+        ));
+    }
+    out
+}
+
+fn figure_legend_svg(
+    size: (u32, u32),
+    legend: &Legend,
+    panels: &[Panel],
+    dpi: f64,
+    fg: RGBAColor,
+) -> String {
+    let mut entries: Vec<LegendEntry> = panels.iter().flat_map(collect_legend_entries).collect();
+    legend_rows(&mut entries, legend);
+    legend_svg(
+        &entries,
+        legend,
+        (0.0, 0.0, size.0 as f64, size.1 as f64),
+        dpi,
+        fg,
+    )
+}
+
+fn background_svg(size: (u32, u32), background: Option<RGBAColor>) -> String {
+    match background {
+        Some(c) => format!(
+            "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
+            size.0,
+            size.1,
+            css_color(c)
+        ),
+        None => String::new(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_svg(
+    size: (u32, u32),
+    grid: (usize, usize),
+    panels: &[Panel],
+    figure_images: &[FigureImage],
+    background: Option<RGBAColor>,
+    decorations: FigureDecorations<'_>,
+    output: RenderOutput,
+) -> Result<(String, Option<Bbox>), String> {
+    crate::fonts::register_ruviz_fonts();
+    let dpi = output.dpi.max(1.0);
+    let top_pad = decorations
+        .suptitle
+        .as_ref()
+        .map(|s| (s.size.max(6.0) * dpi / 72.0 * 1.6).round() as i32 + 8)
+        .unwrap_or(0);
+
+    let mut panel_svg = String::new();
+    for (panel_index, p) in panels.iter().enumerate() {
+        let Some((x, y, w, h)) = panel_rect(size, grid, p, top_pad) else {
+            return Err("subplot index out of range".into());
+        };
+        let transformed = render_panel_svg(p, w, h, panel_index)?;
+        let _ = writeln!(
+            panel_svg,
+            "<g transform=\"translate({x} {y})\">{transformed}</g>"
+        );
+    }
+
+    let images = figure_images_fragment(size, figure_images)?;
+    let deco = if decorations.is_empty() {
+        String::new()
+    } else {
+        let mut out = decoration_svg(size, &decorations, dpi);
+        if let Some(legend) = decorations.legend {
+            let fg = RGBAColor(0, 0, 0, 1.0);
+            out.push_str(&figure_legend_svg(size, legend, panels, dpi, fg));
+        }
+        out
+    };
+
+    let mut body = String::with_capacity(panel_svg.len() + images.len() + deco.len() + 256);
+    if !output.tight_bounds {
+        body.push_str(&background_svg(size, background));
+    }
+    body.push_str(&images);
+    body.push_str(&panel_svg);
+    body.push_str(&deco);
+
+    let mut svg = format!(
+        "<svg width=\"{}\" height=\"{}\" \
+         xmlns=\"http://www.w3.org/2000/svg\">{}\n</svg>\n",
+        size.0, size.1, body
+    );
+    let bounds = if output.tight_bounds {
+        svg_bounds(&svg, size)
+    } else {
+        None
+    };
+    if output.tight_bounds && background.is_some() {
+        let bg = background_svg(size, background);
+        let root_end = svg
+            .find("<svg")
+            .and_then(|start| svg[start..].find('>').map(|end| start + end + 1))
+            .ok_or("rendered SVG has no root tag")?;
+        svg.insert_str(root_end, &bg);
+    }
+    Ok((svg, bounds))
+}

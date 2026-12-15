@@ -1,15 +1,19 @@
 #![cfg_attr(not(feature = "python"), allow(dead_code))]
 
+mod backend;
 #[doc(hidden)]
 pub mod bench;
 pub mod cmap_data;
 pub mod color;
+mod contour;
+#[cfg(feature = "plotters")]
 mod draw;
 pub mod export;
 pub mod fonts;
 mod image;
 pub mod layout;
 pub mod model;
+#[cfg(feature = "plotters")]
 mod raster;
 pub mod render;
 pub mod scale;
@@ -20,9 +24,7 @@ mod model_py;
 
 #[cfg(test)]
 mod tests {
-    use plotters::prelude::RGBAColor;
-
-    use crate::color::Cmap;
+    use crate::color::{Cmap, RGBAColor};
     use crate::export::{background_pixel, content_bbox, encode_eps, encode_png};
     use crate::layout::range;
     use crate::model::{DrawStyle, LineStyle, Marker, Panel, PngCompression, QuiverUnits};

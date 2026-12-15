@@ -3,7 +3,7 @@ use plotters::prelude::*;
 use plotters::style::text_anchor::{HPos, Pos, VPos};
 use plotters::style::IntoFont;
 
-use crate::color::color;
+use crate::color::{color, RGBAColor};
 use crate::image::{base64, image_png_for_size, image_rgb};
 use crate::layout::{aspect_datalim, auto_ticks, axis_bounds, panel_ranges, range, tick_target};
 use crate::model::{

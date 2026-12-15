@@ -1,6 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+#[cfg(feature = "plotters")]
 use plotters::style::FontStyle;
 
 // DejaVu Sans (Bitstream Vera licence, see assets/fonts/LICENSE_DEJAVU.txt)
@@ -35,7 +36,19 @@ pub fn text_width(text: &str, px: f64) -> f64 {
         .sum()
 }
 
+/// Register the embedded faces with ruviz's text system.
+#[cfg(feature = "ruviz")]
+pub(crate) fn register_ruviz_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for face in [FONT_SANS, FONT_SANS_BOLD, FONT_SERIF, FONT_MONO] {
+            let _ = ruviz::render::register_font_bytes(face.to_vec());
+        }
+    });
+}
+
 /// Register fonts into plotters (for SVG text element names) — called once.
+#[cfg(feature = "plotters")]
 pub fn register_plotters_fonts() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

@@ -53,7 +53,7 @@ where
             }
         }
         if !bars.label.is_empty() {
-            let cs = swatch.unwrap_or_else(|| RGBColor(31, 119, 180).mix(1.0));
+            let cs = swatch.unwrap_or(RGBAColor(31, 119, 180, 1.0));
             legend_bars.push((bars.label.clone(), cs, bars.key));
         }
     }

@@ -44,6 +44,7 @@ impl Axes<'_> {
         check_xy(x, u)?;
         check_xy(x, v)?;
         let color = self.next_color();
+        let index = self.panel.arrows.len();
         self.panel.arrows.push(Arrow {
             x: OwnedArray1::from(x.to_vec()),
             y: OwnedArray1::from(y.to_vec()),
@@ -60,7 +61,7 @@ impl Axes<'_> {
             headaxislength: 4.5,
             pivot: "tail".to_string(),
         });
-        self.last = None;
+        self.record(LastArtist::Arrow(index));
         Ok(self)
     }
 

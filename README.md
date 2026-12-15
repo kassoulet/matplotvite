@@ -126,6 +126,32 @@ maturin develop --release
 The build needs Rust 1.89+ (the MSRV), `maturin`, and CPython with development
 headers.
 
+### Plotting backends
+
+The default build uses the `plotters` backend. To build with the optional
+`ruviz` backend instead, use:
+
+```bash
+cargo build -p matplotvite --no-default-features --features ruviz
+```
+
+For a Python development build, add the `ruviz` feature to the default
+features:
+
+```bash
+maturin develop --release --features ruviz
+```
+
+To build the Python extension with only `ruviz`:
+
+```bash
+maturin develop --release --no-default-features --features python,abi3,ruviz
+```
+
+When both `plotters` and `ruviz` are enabled, `ruviz` takes precedence. The
+`ruviz` backend needs Rust 1.92 or newer. The default build keeps its MSRV at
+Rust 1.89.
+
 ### Python support
 
 Matplotvite supports CPython 3.10 through 3.14. CI tests every supported minor

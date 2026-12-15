@@ -91,6 +91,56 @@ jobs:
             --no-default-features --ignore-filename-regex 'crates/matplotvite/src/' \
             --summary-only --fail-under-lines 45
 
+  ruviz:
+    name: ruviz backend (no plotters)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Test the ruviz backend without plotters
+        run: cargo test -p matplotvite-core -p matplotvite --no-default-features --features ruviz --all-targets
+      - name: Clippy the ruviz backend without plotters
+        run: cargo clippy -p matplotvite-core -p matplotvite --no-default-features --features ruviz --all-targets -- -D warnings
+
+  python-ruviz:
+    name: ruviz Python extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.8"
+          enable-cache: true
+          cache-dependency-glob: |
+            .github/requirements/*.in
+            .github/requirements/*.txt
+          prune-cache: true
+      - name: Build the ruviz extension and install test dependencies
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          uv pip install --require-hashes -r .github/requirements/build.txt
+          uv pip install --require-hashes -r .github/requirements/test.txt
+          maturin develop --release --no-default-features --features python,abi3,ruviz
+      - name: Run the ruviz Python tests
+        env:
+          MPLBACKEND: Agg
+          MATPLOTVITE_TEST_BACKEND: ruviz
+        run: |
+          . .venv/bin/activate
+          python -m pytest -q tests/test_ruviz_backend.py tests/test_wheel.py tests/test_api_surface.py tests/test_panel_contract.py
+
   msrv:
     name: MSRV (Rust 1.89)
     runs-on: ubuntu-latest
@@ -104,7 +154,9 @@ jobs:
           toolchain: "1.89.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Check the minimum supported Rust version
-        run: cargo check --locked --all-targets --all-features
+        # ruviz needs Rust 1.92, so the MSRV build leaves that optional backend
+        # out. The ruviz job tests the backend on stable.
+        run: cargo check --locked --all-targets
 
   cargo-deny:
     name: cargo-deny
@@ -203,7 +255,7 @@ jobs:
           args: >-
             --release --out dist
             ${{ matrix.interpreter && format('--interpreter {0}', matrix.interpreter) || '' }}
-            ${{ matrix.free_threaded && '--no-default-features --features python' || '' }}
+            ${{ matrix.free_threaded && '--no-default-features --features python,plotters' || '' }}
       - name: Build the sdist
         # One matrix entry builds the source distribution: the tarball is
         # platform independent, so every platform would only duplicate it.

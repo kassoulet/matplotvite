@@ -295,6 +295,7 @@ enum LastArtist {
     Band(usize),
     Patch(usize),
     Collection(usize),
+    Arrow(usize),
 }
 
 /// One violin body built from precomputed density statistics.
@@ -373,6 +374,7 @@ impl Axes<'_> {
             Some(LastArtist::Collection(index)) => {
                 self.panel.collections[index].colors = vec![color]
             }
+            Some(LastArtist::Arrow(index)) => self.panel.arrows[index].colors = vec![color],
             None => {}
         }
         self
@@ -388,7 +390,7 @@ impl Axes<'_> {
             Some(LastArtist::Band(index)) => self.panel.bands[index].label = label,
             Some(LastArtist::Patch(index)) => self.panel.patches[index].label = label,
             Some(LastArtist::Collection(index)) => self.panel.collections[index].label = label,
-            None => {}
+            Some(LastArtist::Arrow(_)) | None => {}
         }
         self
     }
@@ -422,7 +424,7 @@ impl Axes<'_> {
             Some(LastArtist::Band(index)) => self.panel.bands[index].alpha = Some(alpha),
             Some(LastArtist::Patch(index)) => self.panel.patches[index].alpha = alpha,
             Some(LastArtist::Collection(index)) => self.panel.collections[index].alpha = alpha,
-            None => {}
+            Some(LastArtist::Arrow(_)) | None => {}
         }
         self
     }
@@ -594,6 +596,26 @@ fn new_panel(pos: usize, dpi: f64) -> Panel {
 mod tests {
     use super::*;
     use ndarray::array;
+
+    #[test]
+    fn axes_color_stores_quiver_arrow_colour() {
+        let mut figure = Figure::new(640, 480);
+        {
+            let mut axes = figure.subplot(1, 1, 0).unwrap();
+            axes.xlim(-0.5, 2.0).ylim(-1.0, 1.0);
+            axes.quiver(&[0.0], &[0.0], &[1.0], &[0.0])
+                .unwrap()
+                .color("red");
+            assert_eq!(axes.panel.arrows.len(), 1);
+            assert_eq!(axes.panel.arrows[0].colors, vec![Color::parse("red")]);
+        }
+        let svg = String::from_utf8(figure.to_bytes("svg").unwrap()).unwrap();
+        let compact = svg.to_ascii_uppercase().replace(' ', "");
+        assert!(
+            compact.contains("#FF0000") || compact.contains("RGB(255,0,0)"),
+            "quiver arrow did not render with the colour set by Axes::color"
+        );
+    }
 
     #[test]
     fn priority_methods_render_without_python() {

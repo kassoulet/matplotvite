@@ -3,8 +3,11 @@
 //! logical coordinates while every primitive is forwarded to the inner backend
 //! at `scale` times the size.
 
+#[cfg(feature = "plotters")]
 use plotters::backend::DrawingBackend;
+#[cfg(feature = "plotters")]
 use plotters::style::{FontDesc, TextStyle};
+#[cfg(feature = "plotters")]
 use plotters_backend::{
     BackendColor, BackendCoord, BackendStyle, BackendTextStyle, DrawingErrorKind,
 };
@@ -72,11 +75,13 @@ pub fn asinh_inverse(value: f64, linear_width: f64) -> f64 {
     w * (value / w).sinh()
 }
 
+#[cfg(feature = "plotters")]
 pub struct ScaleBackend<DB: DrawingBackend> {
     inner: DB,
     scale: u32,
 }
 
+#[cfg(feature = "plotters")]
 impl<DB: DrawingBackend> ScaleBackend<DB> {
     pub fn new(inner: DB, scale: u32) -> Self {
         Self {
@@ -94,11 +99,13 @@ impl<DB: DrawingBackend> ScaleBackend<DB> {
 }
 
 /// A shape style with the same colour and a physically scaled stroke width.
+#[cfg(feature = "plotters")]
 struct ScaledStyle<'a, S: BackendStyle> {
     inner: &'a S,
     scale: u32,
 }
 
+#[cfg(feature = "plotters")]
 impl<S: BackendStyle> BackendStyle for ScaledStyle<'_, S> {
     fn color(&self) -> BackendColor {
         self.inner.color()
@@ -111,6 +118,7 @@ impl<S: BackendStyle> BackendStyle for ScaledStyle<'_, S> {
 
 /// Rebuild a text style at the physical font size. The family borrows from the
 /// original style, which is exactly as long as the forwarded draw call.
+#[cfg(feature = "plotters")]
 fn scaled_text<'a, T: BackendTextStyle>(style: &'a T, scale: u32) -> TextStyle<'a> {
     let font = FontDesc::new(style.family(), style.size() * scale as f64, style.style())
         .transform(style.transform());
@@ -121,6 +129,7 @@ fn scaled_text<'a, T: BackendTextStyle>(style: &'a T, scale: u32) -> TextStyle<'
     }
 }
 
+#[cfg(feature = "plotters")]
 impl<DB: DrawingBackend> DrawingBackend for ScaleBackend<DB> {
     type ErrorType = DB::ErrorType;
 
@@ -337,7 +346,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "plotters"))]
 mod backend_tests {
     use super::ScaleBackend;
     use plotters::backend::{BitMapBackend, SVGBackend};

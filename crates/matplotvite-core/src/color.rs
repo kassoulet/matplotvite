@@ -1,6 +1,49 @@
-use plotters::prelude::RGBAColor;
-
 use crate::cmap_data::lookup;
+
+/// Straight-alpha RGBA colour used by the model and by every backend.
+///
+/// This replaces the public `plotters::RGBAColor` type that used to leak
+/// through the model API, so a build with only the `ruviz` feature does not
+/// need `plotters` at all.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RGBAColor(pub u8, pub u8, pub u8, pub f64);
+
+impl RGBAColor {
+    /// Blend this colour toward its alpha channel by `amount` in `0..=1`.
+    pub fn mix(self, amount: f64) -> Self {
+        Self(self.0, self.1, self.2, self.3 * amount.clamp(0.0, 1.0))
+    }
+
+    #[cfg(feature = "plotters")]
+    pub fn to_plotters(self) -> plotters::prelude::RGBAColor {
+        plotters::prelude::RGBAColor(self.0, self.1, self.2, self.3)
+    }
+
+    #[cfg(feature = "plotters")]
+    pub fn filled(self) -> plotters::style::ShapeStyle {
+        plotters::prelude::Color::filled(&self.to_plotters())
+    }
+
+    #[cfg(feature = "plotters")]
+    pub fn stroke_width(self, width: u32) -> plotters::style::ShapeStyle {
+        plotters::prelude::Color::stroke_width(&self.to_plotters(), width)
+    }
+}
+
+#[cfg(feature = "plotters")]
+impl plotters::style::Color for RGBAColor {
+    fn to_backend_color(&self) -> plotters_backend::BackendColor {
+        plotters::style::Color::to_backend_color(&self.to_plotters())
+    }
+
+    fn rgb(&self) -> (u8, u8, u8) {
+        (self.0, self.1, self.2)
+    }
+
+    fn alpha(&self) -> f64 {
+        self.3
+    }
+}
 
 /// A parsed colour. Unknown names use the historical matplotlib-blue fallback.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +122,15 @@ pub struct Cmap {
 }
 
 impl Cmap {
+    /// Colormap name for the ruviz backend, including `_r` for reversals.
+    pub fn name(self) -> String {
+        if self.reversed {
+            format!("{}_r", self.name)
+        } else {
+            self.name.to_string()
+        }
+    }
+
     pub fn parse(value: &str) -> Self {
         let text = value.trim();
         let (base, reversed) = match text.strip_suffix("_r") {
@@ -122,8 +174,7 @@ impl Cmap {
 
 #[cfg(test)]
 mod tests {
-    use super::{color, Cmap, Color};
-    use plotters::prelude::RGBAColor;
+    use super::{color, Cmap, Color, RGBAColor};
 
     #[test]
     fn hex_colours_expand_to_rgba() {

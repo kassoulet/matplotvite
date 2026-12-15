@@ -11,10 +11,15 @@ keywords = ["matplotlib", "plotting", "charts", "svg"]
 categories = ["visualization"]
 publish = false
 
+[features]
+default = ["plotters"]
+plotters = ["matplotvite-core/plotters"]
+ruviz = ["matplotvite-core/ruviz"]
+
 [dependencies]
 # The version requirement keeps the path dependency out of cargo-deny's
 # wildcard ban; the path keeps it building from the workspace.
-matplotvite-core = { version = "0.7.0", path = "../matplotvite-core" }
+matplotvite-core = { version = "0.7.0", path = "../matplotvite-core", default-features = false }
 ndarray = { workspace = true }
 
 [dev-dependencies]
@@ -26,3 +31,4 @@ path = "../../tests/golden.rs"
 
 [lints]
 workspace = true
+

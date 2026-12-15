@@ -3,7 +3,11 @@
 //! The scenes and tolerance live in `tests/golden/scenes.txt`, which the Python
 //! suite reads too; both render the same names and compare against the committed
 //! PNGs.
-#![allow(clippy::unwrap_used, clippy::expect_used)] // test helpers fail loudly
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+// test helpers fail loudly
+// The shared goldens were rendered by the plotters backend. A ruviz build
+// intentionally draws differently, so skip the image comparison there.
+#![cfg(all(feature = "plotters", not(feature = "ruviz")))]
 
 use std::path::{Path, PathBuf};
 

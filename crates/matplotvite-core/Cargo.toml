@@ -10,18 +10,23 @@ readme = "../../README.md"
 publish = false
 
 [features]
-# Default builds have no Python dependency. The extension enables this feature
-# only to derive the PyO3 extraction traits used at the FFI boundary.
-default = []
+# Default builds use plotters, so existing output and golden images stay the
+# same. Select `--no-default-features --features ruviz` for the ruviz backend.
+# The extension enables `python` only to derive the PyO3 extraction traits used
+# at the FFI boundary.
+default = ["plotters"]
 python = ["dep:pyo3", "dep:numpy"]
+plotters = ["dep:plotters", "dep:plotters-backend"]
+ruviz = ["dep:ruviz"]
 
 [dependencies]
 pyo3 = { workspace = true, optional = true }
 numpy = { workspace = true, optional = true }
 ndarray = { workspace = true }
 png = "0.18"
-plotters = { version = "0.3", default-features = false, features = ["bitmap_backend", "svg_backend", "line_series", "ab_glyph"] }
-plotters-backend = "0.3"
+plotters = { version = "0.3", optional = true, default-features = false, features = ["bitmap_backend", "svg_backend", "line_series", "ab_glyph"] }
+plotters-backend = { version = "0.3", optional = true }
+ruviz = { version = "0.15.2", optional = true, default-features = false }
 resvg = "0.51.0"
 usvg = "0.51.0"
 tiny-skia = "0.12.0"

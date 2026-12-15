@@ -252,6 +252,7 @@ impl Axes<'_> {
                     .collections
                     .get(index)
                     .map(|artist| (false, artist.label.as_str())),
+                LastArtist::Arrow(_) => None,
             })
             .filter(|(_, label)| !label.is_empty())
             .map(|(is_bar, label)| (is_bar, label.to_string()))
