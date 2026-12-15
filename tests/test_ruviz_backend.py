@@ -4,6 +4,7 @@ CI builds the extension with ``ruviz`` enabled and runs this file with
 ``MATPLOTVITE_TEST_BACKEND=ruviz`` so a fallback to plotters fails the job.
 """
 
+import base64
 import json
 import os
 import re
@@ -491,6 +492,28 @@ def test_large_imshow_uses_embedded_image():
         assert len(re.findall(r"<rect[^>]*>", svg)) < 20
 
 
+def test_heatmap_threshold_uses_cells_up_to_128_by_128():
+    if plt.backend_name() != "ruviz":
+        return
+
+    def render(height, width):
+        values = (np.arange(height * width) % 7).reshape(height, width)
+        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+        try:
+            ax.imshow(values, cmap="viridis", interpolation="nearest")
+            return fig.savefig(format="svg").decode()
+        finally:
+            plt.close(fig)
+
+    at_threshold = render(128, 128)
+    assert not re.findall(r"<image[^>]*>", at_threshold)
+    assert len(re.findall(r"<rect[^>]*>", at_threshold)) >= 128 * 128
+
+    above_threshold = render(129, 128)
+    assert len(re.findall(r"<image[^>]*>", above_threshold)) == 1
+    assert len(re.findall(r"<rect[^>]*>", above_threshold)) < 20
+
+
 def test_contour_color_and_linewidth_overrides():
     coords = np.linspace(0.0, 1.0, 5)
     z = np.array([
@@ -741,3 +764,46 @@ def test_image_geometry_matches_plotters():
 
     svg = _render_svg(draw)
     _assert_geometry(_image_geometry(svg), _PLOTTERS_GEOMETRY["image"], "image")
+
+
+def _embedded_png(svg):
+    tag = re.search(r"<image[^>]*>", svg)
+    assert tag is not None, "embedded image not found"
+    href = re.search(r'data:image/png;base64,([^"\']+)', tag.group(0))
+    assert href is not None, tag.group(0)
+    return base64.b64decode(href.group(1))
+
+
+def _decoded_raster(svg, path):
+    path.write_bytes(_embedded_png(svg))
+    image = plt.imread(str(path))
+    assert image.ndim == 3 and image.shape[2] == 4, image.shape
+    return np.rint(image * 255.0).astype(int)
+
+
+def test_large_imshow_raster_matches_plotters(tmp_path):
+    values = np.zeros((160, 160))
+    values[:80, :80] = 0.0
+    values[:80, 80:] = 2.0
+    values[80:, :80] = 4.0
+    values[80:, 80:] = 6.0
+
+    def draw(ax):
+        ax.imshow(values, cmap="viridis", alpha=0.5, vmin=1, vmax=5,
+                  extent=(2, 6, 1, 4), interpolation="nearest")
+        ax.set_xlim(0, 8)
+        ax.set_ylim(0, 5)
+
+    raster = _decoded_raster(_render_svg(draw), tmp_path / "embedded.png")
+    height, width = raster.shape[:2]
+    reference = _PLOTTERS_GEOMETRY["image_raster"]
+    assert np.all(np.abs(raster[..., 3] - reference["alpha"]) <= 1)
+    for name, (fy, fx) in {
+        "top_left": (0.25, 0.25),
+        "top_right": (0.25, 0.75),
+        "bottom_left": (0.75, 0.25),
+        "bottom_right": (0.75, 0.75),
+    }.items():
+        got = raster[int(fy * height), int(fx * width)]
+        want = np.array(reference[name])
+        assert np.max(np.abs(got - want)) <= 3, f"{name}: got {got}, expected {want}"
