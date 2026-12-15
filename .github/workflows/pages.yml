@@ -46,6 +46,14 @@ jobs:
             -r .github/requirements/test.txt -r .github/requirements/corpus.txt
           maturin develop --release
 
+      - name: Build matplotvite with the ruviz backend
+        run: |
+          python -m venv .venv-ruviz
+          . .venv-ruviz/bin/activate
+          uv pip install --require-hashes -r .github/requirements/build.txt \
+            -r .github/requirements/test.txt -r .github/requirements/corpus.txt
+          maturin develop --release --no-default-features --features python,abi3,ruviz
+
       - name: Build the API reference
         run: |
           . .venv/bin/activate
@@ -77,6 +85,16 @@ jobs:
           python tools/harvest_matplotlib.py --examples /tmp/mpl-src --out dist/mpl-examples
           python tools/harvest_seaborn.py --source /tmp/sns-src --out dist/seaborn-gallery
           python tools/visual_compare.py dist/visual-svg --format svg
+
+      - name: Generate ruviz comparison galleries
+        env:
+          MPLBACKEND: Agg
+          MATPLOTVITE_GALLERY_BACKEND: ruviz
+        run: |
+          . .venv-ruviz/bin/activate
+          python tools/harvest_matplotlib.py --source /tmp/mpl-sdist --out dist/mpl-corpus-ruviz
+          python tools/harvest_matplotlib.py --examples /tmp/mpl-src --out dist/mpl-examples-ruviz
+          python tools/visual_compare.py dist/visual-svg-ruviz --format svg
 
       - name: Render the gallery assets
         env:

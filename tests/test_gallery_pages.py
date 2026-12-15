@@ -1,0 +1,45 @@
+"""Tests for the ruviz links and pages in the comparison galleries."""
+
+import json
+
+from tools.gallery_backend import ENV_VAR, backend_label
+
+
+def test_backend_label_defaults_to_matplotvite_and_reads_ruviz(monkeypatch):
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    assert backend_label() == "matplotvite"
+
+    monkeypatch.setenv(ENV_VAR, "ruviz")
+    assert backend_label() == "matplotvite (ruviz)"
+
+
+def test_ruviz_gallery_links_and_svg_page(tmp_path):
+    from tools.pages_gallery import generate_galleries_html, generate_svg_comparison_html
+
+    for directory in ("visual-svg", "visual-svg-ruviz"):
+        gallery = tmp_path / directory
+        gallery.mkdir()
+        (gallery / "metrics.json").write_text(json.dumps({
+            "lines": {"shape_match": True, "rms": 0.1, "mismatch_pct": 2.0},
+        }), encoding="utf-8")
+        (gallery / "lines.mpl.svg").write_text("<svg/>", encoding="utf-8")
+        (gallery / "lines.rs.svg").write_text("<svg/>", encoding="utf-8")
+
+    for directory in ("mpl-corpus", "mpl-corpus-ruviz"):
+        gallery = tmp_path / directory
+        gallery.mkdir()
+        (gallery / "manifest.json").write_text(
+            json.dumps([{"status": "rendered"}]), encoding="utf-8")
+
+    landing = generate_galleries_html(tmp_path)
+    assert "svg-comparison.html" in landing
+    assert "svg-comparison-ruviz.html" in landing
+    assert "Open plotters" in landing
+    assert "Open ruviz" in landing
+    assert "mpl-corpus-ruviz/index.html" in landing
+
+    ruviz_page = generate_svg_comparison_html(
+        tmp_path, "visual-svg-ruviz", "matplotvite (ruviz)")
+    assert ruviz_page is not None
+    assert "visual-svg-ruviz/lines.rs.svg" in ruviz_page
+    assert "matplotvite (ruviz) SVG" in ruviz_page

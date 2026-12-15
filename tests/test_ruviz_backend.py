@@ -252,6 +252,98 @@ def test_two_logit_contours_draw_one_panel_colorbar():
         plt.close(fig)
 
 
+def test_scatter_colorbar_uses_panel_range():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        sc = ax.scatter(
+            [1, 3, 7, 9],
+            [1, 5, 3, 9],
+            c=np.array([0.25, 0.25, 0.75, 0.75]),
+            cmap="viridis",
+        )
+        ax.set_xlim(0, 10)
+        ax.set_ylim(0, 10)
+        fig.colorbar(sc, label="level")
+
+        svg = fig.savefig(format="svg").decode()
+        texts = [
+            text.strip()
+            for text in re.findall(r"<text[^>]*>([^<]*)</text>", svg)
+        ]
+        assert texts.count("level") == 1
+        for tick in ("0.3", "0.4", "0.5", "0.6", "0.7"):
+            assert texts.count(tick) == 1, (
+                f"scatter colorbar tick {tick} should appear once"
+            )
+    finally:
+        plt.close(fig)
+
+
+def test_two_native_contours_draw_one_panel_colorbar():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        coords = np.linspace(1, 8, 5)
+        z = np.array([
+            [0, 1, 0, 1, 0],
+            [1, 0, 1, 0, 1],
+            [0, 1, 0, 1, 0],
+            [1, 0, 1, 0, 1],
+            [0, 1, 0, 1, 0],
+        ], dtype=float)
+        first = ax.contourf(coords, coords, z, levels=[0.25, 0.75], cmap="viridis")
+        ax.contourf(coords, coords, z * 20 + 25, levels=[30, 40], cmap="magma")
+        ax.set_xlim(0, 10)
+        ax.set_ylim(0, 10)
+        fig.colorbar(first, label="height")
+
+        svg = fig.savefig(format="svg").decode()
+        texts = [
+            text.strip()
+            for text in re.findall(r"<text[^>]*>([^<]*)</text>", svg)
+        ]
+        assert texts.count("height") == 1
+        for tick in ("0.3", "0.4", "0.5", "0.6", "0.7"):
+            assert texts.count(tick) == 1, (
+                f"native contour colorbar tick {tick} should appear once"
+            )
+        assert not any(
+            text.startswith(("30", "35", "40")) for text in texts
+        ), "second contour range should not label the colorbar"
+    finally:
+        plt.close(fig)
+
+
+def test_horizontal_log_colorbar_options():
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        coords = np.linspace(0.1, 0.8, 5)
+        z = np.array([
+            [0, 1, 0, 1, 0],
+            [1, 0, 1, 0, 1],
+            [0, 1, 0, 1, 0],
+            [1, 0, 1, 0, 1],
+            [0, 1, 0, 1, 0],
+        ], dtype=float)
+        first = ax.contourf(coords, coords, z, levels=[1, 1000], cmap="viridis")
+        cb = fig.colorbar(first, orientation="horizontal", label="level")
+        cb.ax.set_xscale("log")
+        cb.ax.set_xlim(20, 90)
+
+        svg = fig.savefig(format="svg").decode()
+        texts = [
+            text.strip()
+            for text in re.findall(r"<text[^>]*>([^<]*)</text>", svg)
+        ]
+        assert texts.count("level") == 1
+        assert texts.count("25.1189") == 1
+        assert texts.count("79.4328") == 1
+        label = re.search(r"<text[^>]*>\s*level\s*</text>", svg)
+        assert label is not None
+        assert "rotate(" not in label.group(0)
+    finally:
+        plt.close(fig)
+
+
 def test_high_dpi_png_size_and_custom_ticks():
     fig, ax = plt.subplots(figsize=(4, 3), dpi=300)
     try:

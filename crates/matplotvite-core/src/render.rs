@@ -368,13 +368,13 @@ mod tests {
         let svg = render_figure((320, 240), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");
         let text = String::from_utf8(svg).expect("SVG is UTF-8");
-        let rgb = |name: &str| {
+        let hex = |name: &str| {
             let c = Color::parse(name).rgba();
-            format!("rgb({},{},{})", c.0, c.1, c.2)
+            format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2)
         };
-        assert!(text.contains(&rgb("red")));
-        assert!(text.contains(&rgb("green")));
-        assert!(text.contains(&rgb("blue")));
+        assert!(text.contains(&hex("red")));
+        assert!(text.contains(&hex("green")));
+        assert!(text.contains(&hex("blue")));
         let mut radii: Vec<f64> = text
             .split("<circle ")
             .skip(1)
@@ -419,7 +419,7 @@ mod tests {
         let text = String::from_utf8(svg).expect("SVG is UTF-8");
         for t in [0.0, 1.0] {
             let c = cmap.sample(t);
-            let expected = format!("rgb({},{},{})", c[0], c[1], c[2]);
+            let expected = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
             assert!(text.contains(&expected), "missing {expected}");
         }
     }
@@ -449,8 +449,8 @@ mod tests {
             .expect("ruviz figure renders");
         let text = String::from_utf8(svg).expect("SVG is UTF-8");
         assert!(!text.contains("<polyline"));
-        assert!(text.contains("rgb(0,128,0)"));
-        assert!(text.contains("rgb(255,0,0)"));
+        assert!(text.contains("#008000"));
+        assert!(text.contains("#FF0000"));
     }
 
     #[cfg(feature = "ruviz")]
@@ -517,7 +517,7 @@ mod tests {
         let svg = render_figure((320, 240), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");
         let text = String::from_utf8(svg).expect("SVG is UTF-8");
-        assert!(text.contains("rgb(255,0,0)"));
+        assert!(text.contains("#FF0000"));
     }
 
     #[cfg(feature = "ruviz")]
@@ -1601,12 +1601,12 @@ mod tests {
                 .expect("ruviz figure renders");
             let text = String::from_utf8(svg).expect("SVG is UTF-8");
             let area = ruviz_test_plot_area(&text);
-            let marker = "data-ruviz-text-style=\"annotation\" transform=\"translate(";
-            let start = text.find(marker).expect("annotation group exists") + marker.len();
-            let end = start + text[start..].find(')').expect("translate closes");
-            let (sx, sy) = text[start..end].split_once(',').expect("translate pair");
-            let got_x: f64 = sx.parse().expect("numeric x");
-            let got_y: f64 = sy.parse().expect("numeric y");
+            let marker = ">marker</text>";
+            let end = text.find(marker).expect("annotation text exists");
+            let start = text[..end].rfind("<text").expect("annotation tag exists");
+            let tag = &text[start..end];
+            let got_x = ruviz_test_attr(tag, "x");
+            let got_y = ruviz_test_attr(tag, "y");
             let want_x = area.0 + ruviz_test_fraction(x, (low, high), Some(scale)) * area.2;
             let want_y = area.1 + (1.0 - ruviz_test_fraction(y, (low, high), Some(scale))) * area.3;
             assert!(
@@ -1976,7 +1976,7 @@ mod tests {
             1,
             "two logit contours should draw one colorbar label"
         );
-        for label in ["2.5", "3", "3.5"] {
+        for label in ["2.50", "3.00", "3.50"] {
             assert_eq!(
                 text.matches(&format!(">{label}</text>")).count(),
                 1,
@@ -1993,6 +1993,325 @@ mod tests {
         assert!(
             !ruviz_test_tags(group, "polygon").is_empty(),
             "two logit contours should draw filled polygons"
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_scatter_colorbar_uses_panel_range() {
+        let mut panel = smoke_panel();
+        panel.series.clear();
+        panel.x.lim = Some((0.0, 10.0));
+        panel.y.lim = Some((0.0, 10.0));
+        panel.scatter.push(Scatter {
+            x: vec![1.0, 3.0, 7.0, 9.0].into(),
+            y: vec![1.0, 5.0, 3.0, 9.0].into(),
+            sizes: vec![36.0; 4].into(),
+            values: Some(vec![0.25, 0.25, 0.75, 0.75].into()),
+            cmap: Cmap::parse("viridis"),
+            clim: Some((0.25, 0.75)),
+            colors: Vec::new(),
+            marker: Marker::Circle,
+            alpha: 1.0,
+            label: String::new(),
+            key: 0,
+        });
+        panel.colorbar = Some((
+            Cmap::parse("viridis"),
+            0.25,
+            0.75,
+            "level".to_string(),
+            false,
+            None,
+            10.0,
+            "vertical".to_string(),
+            "neither".to_string(),
+            false,
+            0.05,
+        ));
+        let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        assert_eq!(
+            text.matches(">level</text>").count(),
+            1,
+            "scatter should draw one colorbar label"
+        );
+        for label in ["0.3", "0.4", "0.5", "0.6", "0.7"] {
+            assert_eq!(
+                text.matches(&format!(">{label}</text>")).count(),
+                1,
+                "scatter colorbar tick {label} should appear once"
+            );
+        }
+        let area = ruviz_test_plot_area(&text);
+        let strip_rects = ruviz_test_tags(&text, "rect")
+            .into_iter()
+            .filter(|tag| ruviz_test_attr(tag, "x") > area.0 + area.2)
+            .count();
+        assert!(
+            strip_rects > 10,
+            "scatter should draw a colorbar strip, got {strip_rects} rects"
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_native_contours_use_one_panel_colorbar() {
+        let mut panel = smoke_panel();
+        panel.series.clear();
+        panel.x.lim = Some((0.0, 10.0));
+        panel.y.lim = Some((0.0, 10.0));
+        let z = ndarray::array![
+            [0.0, 1.0, 0.0, 1.0, 0.0],
+            [1.0, 0.0, 1.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 1.0, 0.0],
+            [1.0, 0.0, 1.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 1.0, 0.0],
+        ];
+        let coords: Vec<f64> = (0..5).map(|i| 1.0 + 7.0 * i as f64 / 4.0).collect();
+        for (array, levels, cmap) in [
+            (z.clone(), vec![0.25, 0.75], "viridis"),
+            (
+                z.mapv(|value| value * 20.0 + 25.0),
+                vec![30.0, 40.0],
+                "magma",
+            ),
+        ] {
+            panel.contours.push((
+                coords.clone().into(),
+                coords.clone().into(),
+                OwnedArray2::from_array(array),
+                levels,
+                vec![2.0],
+                vec![Color::parse("red")],
+                Cmap::parse(cmap),
+                true,
+                1.0,
+            ));
+        }
+        panel.colorbar = Some((
+            Cmap::parse("viridis"),
+            2.0,
+            4.0,
+            "height".to_string(),
+            false,
+            None,
+            10.0,
+            "vertical".to_string(),
+            "neither".to_string(),
+            false,
+            0.05,
+        ));
+        let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        assert_eq!(
+            text.matches(">height</text>").count(),
+            1,
+            "two native contours should draw one colorbar label"
+        );
+        for label in ["2.50", "3.00", "3.50"] {
+            assert_eq!(
+                text.matches(&format!(">{label}</text>")).count(),
+                1,
+                "panel colorbar tick {label} should appear once"
+            );
+        }
+        for label in ["0.5", "30", "40"] {
+            assert!(
+                !text.contains(&format!(">{label}</text>")),
+                "unexpected contour-range tick {label}"
+            );
+        }
+        let group = ruviz_test_data_group(&text);
+        assert!(
+            !ruviz_test_tags(group, "polygon").is_empty(),
+            "two native contours should draw filled polygons"
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_horizontal_log_colorbar_options() {
+        let mut panel = smoke_panel();
+        panel.series.clear();
+        panel.x.lim = Some((0.1, 0.8));
+        panel.y.lim = Some((0.1, 0.8));
+        let coords: Vec<f64> = (0..5).map(|i| 0.1 + 0.7 * i as f64 / 4.0).collect();
+        panel.contours.push((
+            coords.clone().into(),
+            coords.into(),
+            OwnedArray2::from_array(ndarray::array![
+                [0.0, 1.0, 0.0, 1.0, 0.0],
+                [1.0, 0.0, 1.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0, 0.0],
+                [1.0, 0.0, 1.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0, 0.0],
+            ]),
+            vec![1.0, 1000.0],
+            vec![2.0],
+            vec![Color::parse("red")],
+            Cmap::parse("viridis"),
+            true,
+            1.0,
+        ));
+        panel.colorbar = Some((
+            Cmap::parse("viridis"),
+            1.0,
+            1000.0,
+            "level".to_string(),
+            true,
+            Some((20.0, 90.0)),
+            10.0,
+            "horizontal".to_string(),
+            "both".to_string(),
+            false,
+            0.1,
+        ));
+        let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        assert_eq!(
+            text.matches(">level</text>").count(),
+            1,
+            "horizontal log colorbar should draw one label"
+        );
+        assert_eq!(
+            text.matches(">25.1189</text>").count(),
+            1,
+            "log colorbar should use the display limits"
+        );
+        assert_eq!(
+            text.matches(">79.4328</text>").count(),
+            1,
+            "log colorbar should use the display limits"
+        );
+        let end = text.find(">level</text>").expect("colorbar label");
+        let start = text[..end].rfind("<text").expect("label tag");
+        assert!(
+            !text[start..end].contains("rotate("),
+            "horizontal colorbar label should not be rotated"
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_uses_custom_fonts_and_rotated_ticks() {
+        let mut panel = smoke_panel();
+        panel.title = "Custom Title".to_string();
+        panel.title_family = Some("DejaVu Sans Mono".to_string());
+        panel.font_family = "DejaVu Serif".to_string();
+        panel.foreground = Some(Color::parse("#ff0000"));
+        panel.x.label = "X Label".to_string();
+        panel.x.label_family = Some("DejaVu Serif".to_string());
+        panel.x.label_color = Some(Color::parse("#00aa00"));
+        panel.y.label = "Y Label".to_string();
+        panel.y.label_family = Some("DejaVu Sans Mono".to_string());
+        panel.y.label_color = Some(Color::parse("#0000ff"));
+        panel.ticks.xstyle.rotation = 45.0;
+        panel.ticks.ystyle.rotation = 90.0;
+
+        let svg = render_figure((500, 400), (1, 1), &[panel], smoke_options("svg"))
+            .expect("ruviz custom-font figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        let tag_for = |needle: &str| -> &str {
+            let end = text
+                .find(&format!(">{needle}</text>"))
+                .unwrap_or_else(|| panic!("missing text {needle}"));
+            let start = text[..end].rfind("<text").expect("text tag exists");
+            &text[start..end]
+        };
+
+        let title = tag_for("Custom Title");
+        assert!(title.contains("font-family=\"DejaVu Sans Mono\""));
+        assert!(title.contains("fill=\"#FF0000\""));
+        let x_label = tag_for("X Label");
+        assert!(x_label.contains("font-family=\"DejaVu Serif\""));
+        assert!(x_label.contains("fill=\"#00AA00\""));
+        let y_label = tag_for("Y Label");
+        assert!(y_label.contains("font-family=\"DejaVu Sans Mono\""));
+        assert!(y_label.contains("fill=\"#0000FF\""));
+
+        let rotated = text
+            .find("transform=\"rotate(90")
+            .expect("rotated tick label");
+        let tick_start = text[..rotated].rfind("<text").expect("tick tag exists");
+        let tick_end = text[tick_start..].find("</text>").expect("tick tag closes") + tick_start;
+        let tick = &text[tick_start..tick_end];
+        assert!(tick.contains("font-family=\"DejaVu Serif\""));
+        assert!(
+            text.matches("transform=\"rotate(90").count() >= 2,
+            "both x and y tick labels should rotate"
+        );
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
+    fn ruviz_twin_y_label_and_ticks_use_right_side() {
+        let mut primary = smoke_panel();
+        primary.title.clear();
+        primary.y.label = "left".to_string();
+        primary.y.label_color = Some(Color::parse("#c44e52"));
+        primary.twin_gap = 0.12;
+        primary.twin_reserve = "y".to_string();
+        primary.bounds = Some((0.1, 0.1, 0.8, 0.8));
+        primary.axes_bounds = false;
+
+        let mut twin = smoke_panel();
+        twin.title.clear();
+        twin.y.label = "right".to_string();
+        twin.y.label_color = Some(Color::parse("#4c72b0"));
+        twin.series = vec![Series {
+            x: vec![0.0, 1.0, 2.0].into(),
+            y: vec![100.0, 50.0, 10.0].into(),
+            color: Color::parse("blue"),
+            ..Default::default()
+        }];
+        twin.twin = "y".to_string();
+        twin.twin_gap = 0.12;
+        twin.twin_reserve = "y".to_string();
+        twin.bounds = primary.bounds;
+        twin.axes_bounds = false;
+        twin.facecolor = Some(Color::parse("none"));
+        twin.ticks.hide_xlabels = true;
+
+        let svg = render_figure((500, 400), (1, 1), &[primary, twin], smoke_options("svg"))
+            .expect("ruviz twin figure renders");
+        let text = String::from_utf8(svg).expect("SVG is UTF-8");
+        let area = ruviz_test_plot_area(&text);
+        let left = area.0;
+        let right = area.0 + area.2;
+
+        let label = text.find(">right</tspan>").expect("twin y label");
+        let label_start = text[..label].rfind("<text").expect("twin y label tag");
+        let label_tag = &text[label_start..label];
+        let label_x = ruviz_test_attr(label_tag, "x");
+        assert!(
+            label_x > right,
+            "twin y label should sit right of the plot area: {label_x} <= {right}"
+        );
+        assert!(
+            label_tag.contains("rotate("),
+            "twin y label should be rotated"
+        );
+
+        let tick = text.find(">100</text>").expect("twin y tick label");
+        let tick_start = text[..tick].rfind("<text").expect("twin y tick tag");
+        let tick_x = ruviz_test_attr(&text[tick_start..tick], "x");
+        assert!(
+            tick_x > right,
+            "twin y ticks should sit right of the plot area: {tick_x} <= {right}"
+        );
+
+        let left_label = text.find(">left</text>").expect("primary y label");
+        let left_start = text[..left_label]
+            .rfind("<text")
+            .expect("primary y label tag");
+        let left_x = ruviz_test_attr(&text[left_start..left_label], "x");
+        assert!(
+            left_x < left,
+            "primary y label should stay left of the plot area: {left_x} >= {left}"
         );
     }
 

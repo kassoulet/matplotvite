@@ -517,7 +517,9 @@ percentage of pixels that differ visibly. It skips examples whose optional
 dependency is missing, so it covers the same material as the gallery. CI
 uploads `visual_diff.json` together with a side-by-side HTML gallery. With
 `--format svg`, both sides are exported as SVG first; the Pages build uses this
-to write `dist/svg-comparison.html`, which the galleries page links to.
+to write `dist/svg-comparison.html`, which the galleries page links to. It also
+writes `dist/svg-comparison-ruviz.html` from `dist/visual-svg-ruviz` when the
+ruviz backend gallery was generated.
 
 ### Harvested comparison galleries
 
@@ -536,7 +538,15 @@ python tools/harvest_seaborn.py --out dist/seaborn-gallery
 
 Each command writes an `index.html` and a `manifest.json`. The baseline gallery
 copies its reference images next to the page, so the page still works when the
-folder is moved. Results on the matplotlib 3.11.2 checkout used here:
+folder is moved. To generate the comparison galleries with the ruviz backend,
+build the extension with `maturin develop --release --no-default-features --features
+python,abi3,ruviz`, set `MATPLOTVITE_GALLERY_BACKEND=ruviz`, and use the same
+commands with `-ruviz` output directories (for example
+`--out dist/mpl-corpus-ruviz`, `--out dist/mpl-examples-ruviz` and
+`dist/visual-svg-ruviz`). The Pages build runs both backends and links the
+ruviz gallery beside each default gallery.
+
+Results on the matplotlib 3.11.2 checkout used here:
 
 - **Examples gallery: 389 of 507** scripts render, with no remaining API errors.
   114 are interactive, 3-D, GUI/toolkit or otherwise depend on their

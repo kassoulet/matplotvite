@@ -32,6 +32,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 try:
+    from tools.gallery_backend import backend_label
     from tools.mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -80,6 +81,7 @@ try:
         render_matplotlib,
     )
 except ModuleNotFoundError:  # `python tools/harvest_matplotlib.py`
+    from gallery_backend import backend_label
     from mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -282,7 +284,7 @@ def harvest_gallery(tests_root: pathlib.Path, out: pathlib.Path,
 
     (out / "index.html").write_text(
         "<table border=1 cellpadding=6><tr><th>case</th><th>matplotlib baseline</th>"
-        "<th>matplotvite</th></tr>" + "".join(rows)
+        f"<th>{html.escape(backend_label())}</th></tr>" + "".join(rows)
         + "</table><style>img{max-width:420px}"
         "details.source pre,.source{max-height:24rem;overflow:auto;"
         "background:#f6f8fa;padding:.5rem;font-size:.8rem}</style>",
@@ -489,7 +491,8 @@ def harvest_examples_gallery(source: pathlib.Path, out: pathlib.Path,
         f"{reasons['out_of_scope']} out of scope, "
         f"{reasons['harvester']} harvester, {reasons['needs_api']} needs API, "
         f"{reasons['bug']} bugs</p><ul>{summary}</ul>"
-        "<table border=1 cellpadding=6><tr><th>example</th><th>matplotvite</th>"
+        "<table border=1 cellpadding=6><tr><th>example</th>"
+        f"<th>{html.escape(backend_label())}</th>"
         "<th>matplotlib</th><th>status</th></tr>" + "".join(rows)
         + "</table><style>img{max-width:420px}"
         "details.source pre,.source{max-height:24rem;overflow:auto;"
