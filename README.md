@@ -206,20 +206,20 @@ are not a general guarantee.
 
 | Workload | plotters | ruviz | matplotlib |
 |---|---:|---:|---:|
-| Single line, 100 points, PNG | 5.88 ms | 4.99 ms | 79.50 ms |
-| Single line, 1,000 points, PNG | 3.80 ms | 4.91 ms | 73.56 ms |
-| Single line, 10,000 points, PNG | 4.31 ms | 13.21 ms | 79.02 ms |
-| Single line, 100,000 points, PNG | 6.85 ms | 136.67 ms | 101.62 ms |
-| Five series, 2,000 points each, PNG | 6.29 ms | 12.04 ms | 109.48 ms |
-| 2×2 subplot grid, PNG | 5.85 ms | 10.60 ms | 125.42 ms |
-| Scatter, 5,000 points, PNG | 6.64 ms | 33.35 ms | 150.72 ms |
-| Scatter, 50,000 points, PNG | 6.10 ms | 287.19 ms | 90.18 ms |
-| Bar chart, 20 categories, PNG | 5.64 ms | 6.04 ms | 106.21 ms |
-| Filled contours, 160×160, PNG | 8.52 ms | 370.11 ms | 59.87 ms |
-| Hexagonal bins, 5,000 points, PNG | 9.87 ms | 786.94 ms | 84.37 ms |
-| SVG export, 1,000 points | 0.52 ms | 1.07 ms | 66.20 ms |
-| PDF export, 1,000 points | 2.55 ms | 7.92 ms | 62.08 ms |
-| Cold CLI process, plot, and save | 221.20 ms | 204.10 ms | 710.50 ms |
+| Single line, 100 points, PNG | 6.80 ms | 6.41 ms | 83.43 ms |
+| Single line, 1,000 points, PNG | 3.90 ms | 6.51 ms | 85.19 ms |
+| Single line, 10,000 points, PNG | 5.03 ms | 7.14 ms | 85.21 ms |
+| Single line, 100,000 points, PNG | 7.00 ms | 8.18 ms | 120.45 ms |
+| Five series, 2,000 points each, PNG | 7.22 ms | 12.14 ms | 129.29 ms |
+| 2×2 subplot grid, PNG | 7.76 ms | 13.01 ms | 141.67 ms |
+| Scatter, 5,000 points, PNG | 6.35 ms | 11.57 ms | 176.56 ms |
+| Scatter, 50,000 points, PNG | 7.01 ms | 10.92 ms | 138.21 ms |
+| Bar chart, 20 categories, PNG | 7.07 ms | 7.32 ms | 118.64 ms |
+| Filled contours, 160×160, PNG | 11.86 ms | 16.81 ms | 71.14 ms |
+| Hexagonal bins, 5,000 points, PNG | 12.93 ms | 30.16 ms | 105.84 ms |
+| SVG export, 1,000 points | 0.59 ms | 0.67 ms | 70.13 ms |
+| PDF export, 1,000 points | 2.93 ms | 3.97 ms | 70.67 ms |
+| Cold CLI process, plot, and save | 247.90 ms | 253.70 ms | 832.30 ms |
 
 Measured on a Linux x86_64 host (Python 3.12.3, matplotlib 3.11.2, Matplotvite
 0.7.0). Timings vary with machine load, so reproduce them on your target

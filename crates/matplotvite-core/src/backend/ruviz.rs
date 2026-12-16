@@ -1719,6 +1719,14 @@ fn colorbar_svg(p: &Panel, area: &SvgPlotArea, width: u32, height: u32, dpi: f64
 }
 
 fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+    polygon_svg(points, col, false)
+}
+
+fn seam_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+    polygon_svg(points, col, true)
+}
+
+fn polygon_svg(points: &[(f64, f64)], col: RGBAColor, seam_stroke: bool) -> String {
     if points.len() < 3 || col.3 <= 0.0 {
         return String::new();
     }
@@ -1726,15 +1734,22 @@ fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
         .iter()
         .map(|&(x, y)| format!("{x:.2},{y:.2}"))
         .collect();
+    let stroke = if seam_stroke {
+        format!(
+            " stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"0.5\" \
+             stroke-linejoin=\"round\"",
+            svg_rgb(col),
+            col.3.clamp(0.0, 1.0)
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\" \
-         stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"0.5\" \
-         stroke-linejoin=\"round\"/>\n",
+        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\"{}/>\n",
         points.join(" "),
         svg_rgb(col),
         col.3.clamp(0.0, 1.0),
-        svg_rgb(col),
-        col.3.clamp(0.0, 1.0)
+        stroke
     )
 }
 
@@ -1915,7 +1930,7 @@ fn filled_contours_svg(
                 cmap,
                 opacity,
                 &map,
-                |points, col| out.push_str(&contour_polygon_svg(points, col)),
+                |points, col| out.push_str(&seam_polygon_svg(points, col)),
             );
         }
     }
@@ -1998,7 +2013,7 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
                     .filter(|&(x, y)| valid_point(x, y, p))
                     .map(|(x, y)| map(x, y))
                     .collect();
-                out.push_str(&contour_polygon_svg(&pts, col));
+                out.push_str(&seam_polygon_svg(&pts, col));
             }
             continue;
         }
