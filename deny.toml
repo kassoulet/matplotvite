@@ -55,6 +55,10 @@ deny = [
 ]
 skip-tree = [
     { crate = "svg2pdf@0.13.0", reason = "its documented older usvg/pdf-writer stack is intentionally pinned" },
+    # ruviz 0.15's optional cosmic-text text stack pins an older font stack
+    # (harfrust 0.4, read-fonts 0.36, skrifa 0.39) beside usvg 0.51's newer one.
+    # The versions are fixed by ruviz and usvg, so skip cosmic-text's tree here.
+    { crate = "cosmic-text@0.16.0", reason = "ruviz's text stack pins an older font stack than usvg 0.51" },
 ]
 
 [sources]

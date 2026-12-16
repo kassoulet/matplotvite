@@ -597,6 +597,7 @@ mod tests {
     use super::*;
     use ndarray::array;
 
+    #[cfg(any(feature = "plotters", feature = "ruviz"))]
     #[test]
     fn axes_color_stores_quiver_arrow_colour() {
         let mut figure = Figure::new(640, 480);
@@ -617,6 +618,7 @@ mod tests {
         );
     }
 
+    #[cfg(any(feature = "plotters", feature = "ruviz"))]
     #[test]
     fn priority_methods_render_without_python() {
         let mut figure = Figure::new(640, 480);
@@ -650,6 +652,7 @@ mod tests {
         assert!(text.contains("native"));
     }
 
+    #[cfg(any(feature = "plotters", feature = "ruviz"))]
     #[test]
     fn builder_covers_the_panel_surface() {
         let mut figure = Figure::new(640, 480);
