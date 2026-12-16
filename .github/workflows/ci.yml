@@ -87,8 +87,11 @@ jobs:
           CARGO_TARGET_DIR: target/coverage
         run: |
           cargo llvm-cov clean --workspace
+          # The plotters backend is pure Rust; compiling it lets the builder
+          # API tests render through the core and cover the renderer.
           cargo llvm-cov -p matplotvite-core -p matplotvite --all-targets \
-            --no-default-features --ignore-filename-regex 'crates/matplotvite/src/' \
+            --no-default-features --features plotters \
+            --ignore-filename-regex 'crates/matplotvite/src/' \
             --summary-only --fail-under-lines 45
 
   ruviz:
