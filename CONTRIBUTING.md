@@ -104,5 +104,7 @@ under the corresponding `CHANGELOG.md` headings. Do not add private names to
 Releases are cut from a `v*` tag. `Cargo.toml` is the version source; update it
 and `Cargo.lock`, move the changelog entries from Unreleased, then push the tag.
 The release workflow reuses the full CI matrix, validates the metadata and
-installed wheel, publishes through PyPI trusted publishing, and attaches build
-provenance attestations and an SPDX SBOM.
+installed wheels, publishes through PyPI trusted publishing, and attaches build
+provenance attestations and an SPDX SBOM. The `matplotvite-ruviz` wheels use a
+separate PyPI trusted publisher and the `pypi-ruviz` GitHub environment; the
+`matplotvite` project uses `pypi`.

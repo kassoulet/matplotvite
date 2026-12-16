@@ -1,11 +1,8 @@
 //! Marker geometry and marker rendering.
 
 use super::*;
+pub(super) use crate::marker::{draw_marker_raster, MAX_MARKER_RADIUS};
 use crate::marker::{marker_shape, MarkerShape};
-
-/// Largest marker radius drawn; a bad `s` value should not ask the backend
-/// to build an arbitrarily large path.
-pub(super) const MAX_MARKER_RADIUS: f64 = 4096.0;
 
 pub(super) fn marker_radius(area: f64) -> f64 {
     (area.max(0.0).sqrt() / 2.0 * 1.39).clamp(1.0, MAX_MARKER_RADIUS)
@@ -86,129 +83,6 @@ where
         }
     }
     Ok(())
-}
-
-/// Paint one marker into a transparent raster layer. Dense raster scatters use
-/// this instead of one SVG element per point, which keeps resvg's per-element
-/// work out of the save path.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_marker_raster(
-    pixmap: &mut tiny_skia::Pixmap,
-    base: (i32, i32),
-    pos: (i32, i32),
-    r: f64,
-    fill: RGBAColor,
-    edge: RGBAColor,
-    stroke: u32,
-    marker: Marker,
-) {
-    let (x, y) = ((pos.0 - base.0) as f64, (pos.1 - base.1) as f64);
-    // Keep the fractional radius on the dense raster path: rounding it down
-    // shrank every small marker (s=4 is 1.39 px) to a hard two-pixel block
-    // instead of an anti-aliased disc.
-    let r = r.clamp(1.0, MAX_MARKER_RADIUS);
-    let span = 2.0 * r;
-    let hollow = fill.3 == 0.0;
-    let map = |(vx, vy): (f64, f64)| ((x + vx * span) as f32, (y - vy * span) as f32);
-    let paint_of = |col: RGBAColor| {
-        let alpha = (col.3.clamp(0.0, 1.0) * 255.0).round() as u8;
-        tiny_skia::Paint {
-            shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
-                col.0, col.1, col.2, alpha,
-            )),
-            anti_alias: true,
-            ..Default::default()
-        }
-    };
-    let paint = paint_of(if hollow { edge } else { fill });
-    match marker_shape(marker) {
-        MarkerShape::Strokes(segs) => {
-            let mut pb = tiny_skia::PathBuilder::new();
-            for (a, b) in segs {
-                let (ax, ay) = map(a);
-                let (bx, by) = map(b);
-                pb.move_to(ax, ay);
-                pb.line_to(bx, by);
-            }
-            if let Some(path) = pb.finish() {
-                let stroke = tiny_skia::Stroke {
-                    width: stroke.max(1) as f32,
-                    ..Default::default()
-                };
-                pixmap.stroke_path(
-                    &path,
-                    &paint_of(edge),
-                    &stroke,
-                    tiny_skia::Transform::identity(),
-                    None,
-                );
-            }
-        }
-        MarkerShape::Circle(frac) => {
-            let mut pb = tiny_skia::PathBuilder::new();
-            pb.push_circle(x as f32, y as f32, (r * frac).max(1.0) as f32);
-            if let Some(path) = pb.finish() {
-                if hollow {
-                    if stroke > 0 {
-                        let outline = tiny_skia::Stroke {
-                            width: stroke as f32,
-                            ..Default::default()
-                        };
-                        pixmap.stroke_path(
-                            &path,
-                            &paint_of(edge),
-                            &outline,
-                            tiny_skia::Transform::identity(),
-                            None,
-                        );
-                    }
-                } else {
-                    pixmap.fill_path(
-                        &path,
-                        &paint,
-                        tiny_skia::FillRule::Winding,
-                        tiny_skia::Transform::identity(),
-                        None,
-                    );
-                    // A face-coloured edge like Matplotlib's marker linewidth.
-                    if stroke > 0 {
-                        let outline = tiny_skia::Stroke {
-                            width: stroke as f32,
-                            ..Default::default()
-                        };
-                        pixmap.stroke_path(
-                            &path,
-                            &paint,
-                            &outline,
-                            tiny_skia::Transform::identity(),
-                            None,
-                        );
-                    }
-                }
-            }
-        }
-        MarkerShape::Polygon(verts) => {
-            let mut pb = tiny_skia::PathBuilder::new();
-            if let Some((vx, vy)) = verts.first() {
-                let (px, py) = map((*vx, *vy));
-                pb.move_to(px, py);
-                for v in &verts[1..] {
-                    let (px, py) = map(*v);
-                    pb.line_to(px, py);
-                }
-                pb.close();
-            }
-            if let Some(path) = pb.finish() {
-                pixmap.fill_path(
-                    &path,
-                    &paint,
-                    tiny_skia::FillRule::Winding,
-                    tiny_skia::Transform::identity(),
-                    None,
-                );
-            }
-        }
-    }
 }
 
 #[cfg(test)]

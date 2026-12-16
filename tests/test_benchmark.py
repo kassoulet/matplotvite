@@ -4,7 +4,11 @@ import json
 import sys
 from pathlib import Path
 
-from tools.benchmark import measure_callable
+import pytest
+
+from tools import benchmark as benchmark_tools
+from tools import benchmark_cases
+from tools.benchmark import measure_callable, merge_benchmark_results
 from tools.benchmark_guard import main as benchmark_guard
 from tools.build_pages import build_pages
 from tools.criterion_guard import load_estimates
@@ -24,6 +28,152 @@ def test_measure_callable():
     elapsed = measure_callable(sample_work, iters=10, warmup=2)
     assert elapsed >= 0.0
     assert counter == 12
+
+
+def _backend_run(backend, timestamp, rows):
+    return {
+        "system": {
+            "os": "Linux",
+            "arch": "x86_64",
+            "python_version": "3.12.3",
+            "matplotlib_version": "3.11.2",
+            "matplotvite_version": "0.7.0",
+            "backend": backend,
+            "timestamp": timestamp,
+        },
+        "results": rows,
+    }
+
+
+def _bench_row(name, points, rs_ms, mpl_ms, speedup):
+    return {
+        "category": "Data Scaling",
+        "name": name,
+        "points": points,
+        "rs_ms": rs_ms,
+        "mpl_ms": mpl_ms,
+        "speedup": speedup,
+    }
+
+
+def test_merge_benchmark_results_builds_combined_rows():
+    line = "Single Line (1,000 points, PNG)"
+    scatter = "Scatter (5,000 points, PNG)"
+    plotters = _backend_run("plotters", "2026-01-01 00:00:00 UTC", [
+        _bench_row(line, 1000, 4.0, 80.0, 20.0),
+        _bench_row(scatter, 5000, 6.0, 120.0, 20.0),
+    ])
+    ruviz = _backend_run("ruviz", "2026-01-02 00:00:00 UTC", [
+        _bench_row(line, 1000, 5.0, 79.0, 15.8),
+    ])
+
+    merged = merge_benchmark_results(plotters, ruviz)
+
+    assert merged["system"]["backends"] == ["plotters", "ruviz"]
+    assert merged["system"]["timestamp"] == "2026-01-02 00:00:00 UTC"
+    assert "backend" not in merged["system"]
+    first, second = merged["results"]
+    assert first == {
+        "category": "Data Scaling",
+        "name": line,
+        "points": 1000,
+        "rs_ms": 4.0,
+        "ruviz_ms": 5.0,
+        "mpl_ms": 80.0,
+        "speedup": 20.0,
+        "ruviz_speedup": 16.0,
+    }
+    assert second["ruviz_ms"] is None
+    assert second["ruviz_speedup"] is None
+
+
+def test_merge_benchmark_results_rejects_wrong_backend():
+    plotters = _backend_run("plotters", "2026-01-01 00:00:00 UTC", [])
+    wrong = _backend_run("plotters", "2026-01-01 00:00:00 UTC", [])
+    with pytest.raises(RuntimeError, match="ruviz build"):
+        merge_benchmark_results(plotters, wrong)
+
+
+def test_run_benchmark_both_merges_process_results(monkeypatch):
+    calls = []
+
+    def fake_process(python, out, quick):
+        calls.append((str(python), out.name, quick))
+        backend = "plotters" if "plotters" in str(python) else "ruviz"
+        if backend == "plotters":
+            row = _bench_row("Line", 1000, 4.0, 80.0, 20.0)
+        else:
+            row = _bench_row("Line", 1000, 5.0, 79.0, 15.8)
+        return _backend_run(backend, "2026-01-01 00:00:00 UTC", [row])
+
+    monkeypatch.setattr(benchmark_tools, "_run_benchmark_process", fake_process)
+    merged = benchmark_tools.run_benchmark_both(
+        "plotters-python", "ruviz-python", quick=True
+    )
+
+    assert calls == [
+        ("plotters-python", "plotters.json", True),
+        ("ruviz-python", "ruviz.json", True),
+    ]
+    assert merged["results"][0]["ruviz_ms"] == 5.0
+
+
+def test_benchmark_both_cli_writes_data_and_page(tmp_path, monkeypatch):
+    merged = {
+        "system": {
+            "os": "Linux",
+            "arch": "x86_64",
+            "python_version": "3.12.3",
+            "matplotlib_version": "3.11.2",
+            "matplotvite_version": "0.7.0",
+            "backends": ["plotters", "ruviz"],
+            "timestamp": "2026-01-01 00:00:00 UTC",
+        },
+        "results": [
+            {
+                "category": "Data Scaling",
+                "name": "Single Line (1,000 points, PNG)",
+                "points": 1000,
+                "rs_ms": 4.0,
+                "ruviz_ms": 5.0,
+                "mpl_ms": 80.0,
+                "speedup": 20.0,
+                "ruviz_speedup": 16.0,
+            },
+        ],
+    }
+
+    def fake_run(plotters_python, ruviz_python, quick=False):
+        assert str(plotters_python) == "plotters-python"
+        assert str(ruviz_python) == "ruviz-python"
+        assert quick is True
+        return merged
+
+    monkeypatch.setattr(benchmark_tools, "run_benchmark_both", fake_run)
+    data_path = tmp_path / "data" / "benchmarks.json"
+    page_path = tmp_path / "site" / "benchmarks.html"
+    benchmark_tools.main([
+        "--both",
+        "--plotters-python", "plotters-python",
+        "--ruviz-python", "ruviz-python",
+        "--out", str(data_path),
+        "--page-out", str(page_path),
+        "--quick",
+    ])
+
+    assert json.loads(data_path.read_text(encoding="utf-8")) == merged
+    page = page_path.read_text(encoding="utf-8")
+    assert "Static rendering benchmarks" in page
+    assert "ruviz 5.00 ms" in page
+    assert (page_path.parent / "benchmark_scaling.png").exists()
+
+
+def test_measure_backend_skips_failure(capsys):
+    def broken():
+        raise RuntimeError("node limit reached")
+
+    assert benchmark_cases._measure_backend("broken case", broken, 1) is None
+    assert "Skipping broken case" in capsys.readouterr().err
 
 
 def test_criterion_estimates_are_read_from_median(tmp_path):

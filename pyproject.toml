@@ -163,5 +163,6 @@ exclude = [
     ".github/**",
     ".jules/**",
     ".freebuff/**",
+    "packaging/**",
     "review.md",
 ]

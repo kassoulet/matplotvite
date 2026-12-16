@@ -116,6 +116,19 @@ as well. Every other platform, and the remaining free-threaded ones, installs
 from the sdist. The latest release is 0.7.0, and every later version tag
 publishes automatically.
 
+The optional `ruviz` backend ships as a separate `matplotvite-ruviz` wheel
+distribution. It covers the same stable-ABI platforms as the default wheels,
+plus the free-threaded `cp314-cp314t` wheels for Linux x86_64, macOS (arm64,
+x86_64) and Windows (x64). It installs the same `matplotvite` import name, so
+install either `matplotvite` or `matplotvite-ruviz`, not both:
+
+```bash
+uv pip install matplotvite-ruviz
+```
+
+No compiler is needed. `matplotvite.backend_name()` returns `"ruviz"` for that
+wheel.
+
 ### Build from source
 
 ```bash
@@ -128,8 +141,9 @@ headers.
 
 ### Plotting backends
 
-The default build uses the `plotters` backend. To build with the optional
-`ruviz` backend instead, use:
+The default build uses the `plotters` backend. To install the optional `ruviz`
+backend without compiling, install the `matplotvite-ruviz` wheel above. To build
+with `ruviz` from source, use:
 
 ```bash
 cargo build -p matplotvite --no-default-features --features ruviz
@@ -211,8 +225,7 @@ Measured on a Linux x86_64 host (Python 3.12.3, matplotlib 3.11.2, Matplotvite
 0.7.0). Timings vary with machine load, so reproduce them on your target
 system. The full suite has 34 workloads and also covers histograms, box and
 violin plots, contour lines, images and quad meshes, 2-D histograms, quiver
-fields, datetime axes and repeated saves. The 1,000,000-point scatter case has
-no ruviz value because it exceeds ruviz's SVG node limit. The
+fields, datetime axes and repeated saves. The
 [benchmark page](https://kassoulet.github.io/matplotvite/benchmarks.html) has
 the full matrix, ratios and methodology.
 
@@ -512,8 +525,16 @@ To run the benchmark suite and the visual comparison:
 
 ```bash
 python tools/benchmark.py
+python tools/benchmark.py --both \
+  --plotters-python .venv/bin/python --ruviz-python .venv-ruviz/bin/python
 python tools/visual_compare.py visual --json visual_diff.json
 ```
+
+The `--both` command measures both builds in separate processes and writes the
+combined data to `tools/benchmarks_data.json`, plus `dist/benchmarks.html` and
+`dist/benchmark_scaling.png`. The current Python is used for plotters unless
+`--plotters-python` is given. Add `--quick` for a faster check. If one backend
+cannot run a case, the case is skipped and shown as `n/a` on the page.
 
 The visual comparison renders every gallery example with both matplotlib and
 matplotvite and records, for each one, the RMS pixel difference and the

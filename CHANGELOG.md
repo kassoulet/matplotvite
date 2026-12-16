@@ -11,6 +11,12 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Added
 
+- The ruviz backend has release wheels in a separate `matplotvite-ruviz`
+  distribution. They cover the same stable-ABI and free-threaded platforms as
+  the default wheels, install the same `matplotvite` import name with
+  `backend_name() == "ruviz"`, and need no Rust toolchain. CI tests installed
+  ruviz wheels, and the release attaches the wheels to the GitHub release and
+  publishes them to PyPI through a trusted publisher for `matplotvite-ruviz`.
 - Free-threaded `cp314-cp314t` wheels are published next to the stable-ABI
   wheels, for Linux x86_64, macOS (arm64, x86_64) and Windows (x64). A
   free-threaded CPython 3.14 cannot load the `cp310-abi3` wheel, because the

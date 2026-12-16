@@ -289,4 +289,8 @@ documented in the README.
   (x86_64, aarch64), macOS (arm64, x86_64), and Windows (x64, arm64), plus
   free-threaded `cp314-cp314t` wheels for manylinux x86_64, macOS (arm64,
   x86_64) and Windows (x64), each with its own installed-wheel test. The release
-  uploads those tested artifacts instead of building a second set.
+  uploads those tested artifacts instead of building a second set. A separate
+  `matplotvite-ruviz` wheel job builds the same stable-ABI and free-threaded
+  platforms from `packaging/ruviz` with the ruviz backend, and tests installed
+  wheels. It starts after the default wheel matrix so the two together stay
+  within the five concurrent macOS jobs limit.

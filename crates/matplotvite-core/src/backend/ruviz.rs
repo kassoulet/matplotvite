@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use ruviz::core::{
     ArrowStyle, Image as RuvizImage, IntoPlot, MarginConfig, Plot, PlotConfig, ShapeStyle,
@@ -23,11 +24,12 @@ use crate::export::{
     RenderOutput,
 };
 use crate::fonts::SANS_FAMILY;
+use crate::image::base64;
 use crate::layout::{auto_ticks, auto_ticks_for, axis_bounds, panel_ranges, tick_target};
-use crate::marker::{marker_shape, MarkerShape};
+use crate::marker::{draw_circle_raster_fast, draw_marker_raster, marker_shape, MarkerShape};
 use crate::model::{
     legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker,
-    OwnedArray1, OwnedArray2, Panel, QuiverUnits, Scatter,
+    OwnedArray1, OwnedArray2, Panel, PngCompression, QuiverUnits, Scatter,
 };
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
@@ -187,6 +189,17 @@ fn has_custom_markers(p: &Panel) -> bool {
         .any(|s| s.markersize > 0.0 && needs_custom_marker(s.marker))
         || p.scatter.iter().any(|s| needs_custom_marker(s.marker))
         || p.collections.iter().any(|c| needs_custom_marker(c.marker))
+}
+
+/// Matches the dense marker-layer threshold in the plotters backend.
+const DENSE_SCATTER_THRESHOLD: usize = 4_096;
+
+fn dense_scatter(p: &Panel) -> bool {
+    p.scatter
+        .iter()
+        .map(|s| s.x.as_array().len().min(s.y.as_array().len()))
+        .sum::<usize>()
+        >= DENSE_SCATTER_THRESHOLD
 }
 
 fn svg_paint(c: RGBAColor, attr: &str) -> String {
@@ -786,58 +799,6 @@ fn is_pie(p: &Panel) -> bool {
     p.axis_off && p.aspect == Some(1.0)
 }
 
-fn add_bands(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
-    if is_pie(p) {
-        return plot;
-    }
-    let background = panel_background(p);
-    for band in &p.bands {
-        let xs: Vec<f64> = band.x.as_array().iter().copied().collect();
-        let ys: Vec<f64> = band.y.as_array().iter().copied().collect();
-        let n = xs.len().min(ys.len());
-        if n < 3 {
-            continue;
-        }
-        let a = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
-        if a < 1.0 || band.color.rgba().3 < 1.0 {
-            continue;
-        }
-        if band.cells > 0
-            && band.cell_colors.len() == band.cells * 6
-            && n.is_multiple_of(band.cells)
-        {
-            let per_cell = n / band.cells;
-            for k in 0..band.cells {
-                let start = k * per_cell;
-                let hex = &band.cell_colors[k * 6..k * 6 + 6];
-                let col = band_cell_color(hex, a);
-                let pts: Vec<(f64, f64)> = (start..start + per_cell)
-                    .map(|i| (xs[i], ys[i]))
-                    .filter(|&(x, y)| valid_point(x, y, p))
-                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
-                    .collect();
-                plot = add_filled_polygon(plot, &pts, col, background, strip_count);
-            }
-            continue;
-        }
-        let pts: Vec<(f64, f64)> = xs
-            .iter()
-            .zip(ys.iter())
-            .map(|(&x, &y)| (x, y))
-            .filter(|&(x, y)| valid_point(x, y, p))
-            .map(|(x, y)| (data_x(p, x), data_y(p, y)))
-            .collect();
-        let col = RGBAColor(
-            band.color.rgba().0,
-            band.color.rgba().1,
-            band.color.rgba().2,
-            band.color.rgba().3 * a,
-        );
-        plot = add_filled_polygon(plot, &pts, col, background, strip_count);
-    }
-    plot
-}
-
 fn add_bars(mut plot: Plot, p: &Panel) -> Plot {
     for bar in &p.bars {
         let (l, b) = (bar.left.as_array(), bar.bottom.as_array());
@@ -1097,7 +1058,74 @@ fn step_points(
     (out_x, out_y)
 }
 
-fn add_series(mut plot: Plot, p: &Panel) -> Plot {
+fn simplify_dense_line(
+    p: &Panel,
+    raw_xs: &[f64],
+    raw_ys: &[f64],
+    columns: usize,
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let columns = columns.max(1);
+    if raw_xs.len() <= columns.saturating_mul(4) || raw_xs.len() < 3 {
+        return None;
+    }
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    for &x in raw_xs {
+        let chart_x = ruviz_transform(&p.x, x);
+        if chart_x.is_finite() {
+            min_x = min_x.min(chart_x);
+            max_x = max_x.max(chart_x);
+        }
+    }
+    let span = max_x - min_x;
+    if !min_x.is_finite() || !span.is_finite() || span <= 0.0 {
+        return None;
+    }
+    let flush = |idx: [usize; 4], out_x: &mut Vec<f64>, out_y: &mut Vec<f64>| {
+        let mut idx = idx;
+        idx.sort_unstable();
+        let mut prev = usize::MAX;
+        for i in idx {
+            if i != prev {
+                out_x.push(data_x(p, raw_xs[i]));
+                out_y.push(data_y(p, raw_ys[i]));
+                prev = i;
+            }
+        }
+    };
+    let mut out_x = Vec::with_capacity(columns.saturating_mul(4));
+    let mut out_y = Vec::with_capacity(columns.saturating_mul(4));
+    let mut bucket: Option<(i64, [usize; 4], f64, f64)> = None;
+    for i in 0..raw_xs.len() {
+        let chart_x = ruviz_transform(&p.x, raw_xs[i]);
+        let chart_y = ruviz_transform(&p.y, raw_ys[i]);
+        let column = (((chart_x - min_x) / span) * columns as f64).floor() as i64;
+        if let Some((current, idx, lo, hi)) = bucket.as_mut() {
+            if *current == column {
+                if chart_y < *lo {
+                    *lo = chart_y;
+                    idx[1] = i;
+                }
+                if chart_y > *hi {
+                    *hi = chart_y;
+                    idx[2] = i;
+                }
+                idx[3] = i;
+                continue;
+            }
+        }
+        if let Some((_, idx, _, _)) = bucket.take() {
+            flush(idx, &mut out_x, &mut out_y);
+        }
+        bucket = Some((column, [i; 4], chart_y, chart_y));
+    }
+    if let Some((_, idx, _, _)) = bucket {
+        flush(idx, &mut out_x, &mut out_y);
+    }
+    (out_x.len() < raw_xs.len()).then_some((out_x, out_y))
+}
+
+fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
     for s in &p.series {
         let xs: Vec<f64> = s.x.as_array().iter().copied().collect();
         let ys: Vec<f64> = s.y.as_array().iter().copied().collect();
@@ -1138,8 +1166,11 @@ fn add_series(mut plot: Plot, p: &Panel) -> Plot {
         if line_visible {
             let (line_xs, line_ys) = if s.drawstyle.is_step() {
                 step_points(&raw_xs, &raw_ys, s.drawstyle, p)
-            } else {
+            } else if show_markers {
                 (xs.clone(), ys.clone())
+            } else {
+                simplify_dense_line(p, &raw_xs, &raw_ys, columns)
+                    .unwrap_or_else(|| (xs.clone(), ys.clone()))
             };
             let mut builder = plot
                 .line(&line_xs, &line_ys)
@@ -1244,6 +1275,9 @@ fn add_errors(mut plot: Plot, p: &Panel) -> Plot {
 }
 
 fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
+    if dense_scatter(p) {
+        return plot;
+    }
     for Scatter {
         x,
         y,
@@ -1346,74 +1380,45 @@ fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
 }
 
 fn add_contours(mut plot: Plot, p: &Panel) -> Plot {
-    let manual = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
     for item in &p.contours {
-        let (x, y, z, levels, linewidths, colors, cmap, filled, opacity) = item;
-        let style_override = !colors.is_empty() || !linewidths.is_empty();
+        let (x, y, z, levels, linewidths, colors, cmap, _filled, opacity) = item;
         let Some((xs, ys, grid)) = contour_grid(p, x, y, z) else {
             continue;
         };
-        if manual || (!*filled && style_override) {
-            // Manual scales cannot use ruviz's contour series, so draw the
-            // level lines here; manual_filled_contours_svg draws the fills.
-            if !levels.is_empty() {
-                let opacity = opacity.clamp(0.0, 1.0);
-                let n = levels.len() as f64;
-                for (li, level) in levels.iter().enumerate() {
-                    let base = if colors.is_empty() {
-                        let t = if n > 1.0 { li as f64 / (n - 1.0) } else { 0.5 };
-                        let c = cmap.sample(t);
-                        RGBAColor(c[0], c[1], c[2], 1.0)
-                    } else {
-                        colors[li % colors.len()].rgba()
-                    };
-                    let col = base.mix(opacity);
-                    let width = linewidths
-                        .get(li)
-                        .or_else(|| linewidths.first())
-                        .copied()
-                        .unwrap_or(2.0)
-                        .clamp(0.25, 64.0) as f32;
-                    for line in contour_polylines(contour_segments(&xs, &ys, &grid, *level)) {
-                        if line.len() < 2 {
-                            continue;
-                        }
-                        let px: Vec<f64> = line
-                            .iter()
-                            .map(|&(x, _)| ruviz_transform(&p.x, x))
-                            .collect();
-                        let py: Vec<f64> = line
-                            .iter()
-                            .map(|&(_, y)| ruviz_transform(&p.y, y))
-                            .collect();
-                        plot = plot
-                            .line(&px, &py)
-                            .line_width(width)
-                            .color(rgba(RGBAColor(col.0, col.1, col.2, 1.0)))
-                            .alpha(alpha_f32(col.3))
-                            .into_plot();
-                    }
-                }
-            }
+        if levels.is_empty() {
             continue;
         }
-        let mut builder = plot
-            .contour(&xs, &ys, &grid)
-            .cmap(cmap.name())
-            .filled(*filled && colors.is_empty())
-            .show_lines(true)
-            .show_labels(false)
-            .line_width(linewidths.first().copied().unwrap_or(1.0).max(0.1) as f32);
-        {
-            let cfg = builder.get_config_mut();
-            cfg.color_lines_by_level = true;
-            cfg.alpha = alpha_f32(*opacity);
+        let opacity = opacity.clamp(0.0, 1.0);
+        let n = levels.len() as f64;
+        for (li, level) in levels.iter().enumerate() {
+            let base = if colors.is_empty() {
+                let t = if n > 1.0 { li as f64 / (n - 1.0) } else { 0.5 };
+                let c = cmap.sample(t);
+                RGBAColor(c[0], c[1], c[2], 1.0)
+            } else {
+                colors[li % colors.len()].rgba()
+            };
+            let col = base.mix(opacity);
+            let width = linewidths
+                .get(li)
+                .or_else(|| linewidths.first())
+                .copied()
+                .unwrap_or(2.0)
+                .clamp(0.25, 64.0) as f32;
+            for line in contour_polylines(contour_segments(&xs, &ys, &grid, *level)) {
+                if line.len() < 2 {
+                    continue;
+                }
+                let px: Vec<f64> = line.iter().map(|&(x, _)| data_x(p, x)).collect();
+                let py: Vec<f64> = line.iter().map(|&(_, y)| data_y(p, y)).collect();
+                plot = plot
+                    .line(&px, &py)
+                    .line_width(width)
+                    .color(rgba(RGBAColor(col.0, col.1, col.2, 1.0)))
+                    .alpha(alpha_f32(col.3))
+                    .into_plot();
+            }
         }
-        if !levels.is_empty() {
-            builder = builder.level_values(levels.clone());
-        }
-        builder = builder.colorbar(false);
-        plot = builder.into_plot();
     }
     plot
 }
@@ -1722,8 +1727,12 @@ fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
         .map(|&(x, y)| format!("{x:.2},{y:.2}"))
         .collect();
     format!(
-        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\"/>\n",
+        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\" \
+         stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"0.5\" \
+         stroke-linejoin=\"round\"/>\n",
         points.join(" "),
+        svg_rgb(col),
+        col.3.clamp(0.0, 1.0),
         svg_rgb(col),
         col.3.clamp(0.0, 1.0)
     )
@@ -1760,10 +1769,101 @@ fn contour_grid(
     Some((xs, ys, grid))
 }
 
-fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
-    let manual = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
-    if !manual && !p.contours.iter().any(|item| !item.5.is_empty()) {
-        return String::new();
+#[allow(clippy::too_many_arguments)]
+fn contour_fill_polygons<F>(
+    xs: &[f64],
+    ys: &[f64],
+    zs: &[f64],
+    levels: &[f64],
+    colors: &[crate::color::Color],
+    cmap: &crate::color::Cmap,
+    opacity: f64,
+    map: &impl Fn(f64, f64) -> (f64, f64),
+    mut emit: F,
+) where
+    F: FnMut(&[(f64, f64)], RGBAColor),
+{
+    let (rows, cols) = (ys.len(), xs.len());
+    let bands = levels.len() - 1;
+    for band in 0..bands {
+        let (lo, hi) = (levels[band], levels[band + 1]);
+        let base = if colors.is_empty() {
+            let c = cmap.sample((band as f64 + 0.5) / bands as f64);
+            RGBAColor(c[0], c[1], c[2], 1.0)
+        } else {
+            colors[band % colors.len()].rgba()
+        };
+        let col = base.mix(opacity);
+        if col.3 <= 0.0 {
+            continue;
+        }
+        for i in 0..rows - 1 {
+            let y0 = ys[i];
+            let y1 = ys[i + 1];
+            for j in 0..cols - 1 {
+                let z00 = zs[i * cols + j];
+                let z01 = zs[i * cols + j + 1];
+                let z10 = zs[(i + 1) * cols + j];
+                let z11 = zs[(i + 1) * cols + j + 1];
+                let zmin = z00.min(z01).min(z10).min(z11);
+                let zmax = z00.max(z01).max(z10).max(z11);
+                if zmin > hi || zmax < lo {
+                    continue;
+                }
+                if zmin >= lo && zmax <= hi {
+                    let mapped: Vec<(f64, f64)> =
+                        [(xs[j], y0), (xs[j + 1], y0), (xs[j + 1], y1), (xs[j], y1)]
+                            .iter()
+                            .map(|&(x, y)| map(x, y))
+                            .collect();
+                    emit(&mapped, col);
+                    continue;
+                }
+                let p00 = (xs[j], y0, z00);
+                let p01 = (xs[j + 1], y0, z01);
+                let p11 = (xs[j + 1], y1, z11);
+                let p10 = (xs[j], y1, z10);
+                for tri in [[p00, p01, p11], [p00, p11, p10]] {
+                    let poly = clip_band(&tri, lo, hi);
+                    if poly.len() < 3 {
+                        continue;
+                    }
+                    let mapped: Vec<(f64, f64)> = poly.iter().map(|&(x, y, _)| map(x, y)).collect();
+                    emit(&mapped, col);
+                }
+            }
+        }
+    }
+}
+
+/// Above this many grid-band samples, filled contours become one raster
+/// overlay instead of tens of thousands of SVG polygons.
+const MAX_VECTOR_CONTOUR_SAMPLES: usize = 40_000;
+
+fn contour_fill_is_dense(xs: &[f64], ys: &[f64], levels: &[f64]) -> bool {
+    let bands = levels.len().saturating_sub(1);
+    xs.len().saturating_mul(ys.len()).saturating_mul(bands) > MAX_VECTOR_CONTOUR_SAMPLES
+}
+
+fn append_contour_polygon(pb: &mut tiny_skia::PathBuilder, points: &[(f64, f64)]) {
+    if let Some(&(x, y)) = points.first() {
+        pb.move_to(x as f32, y as f32);
+        for &(x, y) in &points[1..] {
+            pb.line_to(x as f32, y as f32);
+        }
+        pb.close();
+    }
+}
+
+fn filled_contours_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    if !p.contours.iter().any(|item| item.7 && item.3.len() >= 2) {
+        return Ok(String::new());
     }
     let map = |x: f64, y: f64| {
         (
@@ -1772,68 +1872,97 @@ fn manual_filled_contours_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) 
         )
     };
     let mut out = String::new();
+    let mut paths: Vec<(RGBAColor, tiny_skia::PathBuilder)> = Vec::new();
     for (x, y, z, levels, _linewidths, colors, cmap, filled, opacity) in &p.contours {
-        if !*filled || levels.len() < 2 || (!manual && colors.is_empty()) {
+        if !*filled || levels.len() < 2 {
             continue;
         }
         let Some((xs, ys, zs)) = contour_grid(p, x, y, z) else {
             continue;
         };
-        let (rows, cols) = (ys.len(), xs.len());
         let opacity = opacity.clamp(0.0, 1.0);
-        let bands = levels.len() - 1;
-        for band in 0..bands {
-            let (lo, hi) = (levels[band], levels[band + 1]);
-            let base = if colors.is_empty() {
-                let c = cmap.sample((band as f64 + 0.5) / bands as f64);
-                RGBAColor(c[0], c[1], c[2], 1.0)
-            } else {
-                colors[band % colors.len()].rgba()
-            };
-            let col = base.mix(opacity);
-            if col.3 <= 0.0 {
-                continue;
-            }
-            for i in 0..rows - 1 {
-                let y0 = ys[i];
-                let y1 = ys[i + 1];
-                for j in 0..cols - 1 {
-                    let z00 = zs[i * cols + j];
-                    let z01 = zs[i * cols + j + 1];
-                    let z10 = zs[(i + 1) * cols + j];
-                    let z11 = zs[(i + 1) * cols + j + 1];
-                    let zmin = z00.min(z01).min(z10).min(z11);
-                    let zmax = z00.max(z01).max(z10).max(z11);
-                    if zmin > hi || zmax < lo {
-                        continue;
+        if contour_fill_is_dense(&xs, &ys, levels) {
+            contour_fill_polygons(
+                &xs,
+                &ys,
+                &zs,
+                levels,
+                colors,
+                cmap,
+                opacity,
+                &map,
+                |points, col| {
+                    let key = (col.0, col.1, col.2, col.3.to_bits());
+                    let index = paths
+                        .iter()
+                        .position(|(c, _)| (c.0, c.1, c.2, c.3.to_bits()) == key);
+                    if let Some(index) = index {
+                        append_contour_polygon(&mut paths[index].1, points);
+                    } else {
+                        let mut pb = tiny_skia::PathBuilder::new();
+                        append_contour_polygon(&mut pb, points);
+                        paths.push((col, pb));
                     }
-                    if zmin >= lo && zmax <= hi {
-                        let mapped: Vec<(f64, f64)> =
-                            [(xs[j], y0), (xs[j + 1], y0), (xs[j + 1], y1), (xs[j], y1)]
-                                .iter()
-                                .map(|&(x, y)| map(x, y))
-                                .collect();
-                        out.push_str(&contour_polygon_svg(&mapped, col));
-                        continue;
-                    }
-                    let p00 = (xs[j], y0, z00);
-                    let p01 = (xs[j + 1], y0, z01);
-                    let p11 = (xs[j + 1], y1, z11);
-                    let p10 = (xs[j], y1, z10);
-                    for tri in [[p00, p01, p11], [p00, p11, p10]] {
-                        let poly = clip_band(&tri, lo, hi);
-                        if poly.len() < 3 {
-                            continue;
-                        }
-                        let mapped: Vec<(f64, f64)> =
-                            poly.iter().map(|&(x, y, _)| map(x, y)).collect();
-                        out.push_str(&contour_polygon_svg(&mapped, col));
-                    }
-                }
-            }
+                },
+            );
+        } else {
+            contour_fill_polygons(
+                &xs,
+                &ys,
+                &zs,
+                levels,
+                colors,
+                cmap,
+                opacity,
+                &map,
+                |points, col| out.push_str(&contour_polygon_svg(points, col)),
+            );
         }
     }
-    out
+    if !paths.is_empty() {
+        let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
+            .ok_or("failed to allocate contour raster layer")?;
+        for (col, pb) in paths {
+            let Some(path) = pb.finish() else {
+                continue;
+            };
+            let alpha = (col.3.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let paint = tiny_skia::Paint {
+                shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
+                    col.0, col.1, col.2, alpha,
+                )),
+                anti_alias: true,
+                ..Default::default()
+            };
+            pixmap.fill_path(
+                &path,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            let outline = tiny_skia::Stroke {
+                width: 0.5,
+                ..Default::default()
+            };
+            pixmap.stroke_path(
+                &path,
+                &paint,
+                &outline,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
+            .map_err(|e| e.to_string())?;
+        let _ = writeln!(
+            out,
+            "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
+             preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+            base64(&png)
+        );
+    }
+    Ok(out)
 }
 
 fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
@@ -1859,9 +1988,6 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
             && band.cell_colors.len() == band.cells * 6
             && n.is_multiple_of(band.cells)
         {
-            if alpha >= 1.0 {
-                continue;
-            }
             let per_cell = n / band.cells;
             for k in 0..band.cells {
                 let start = k * per_cell;
@@ -1877,9 +2003,6 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
             continue;
         }
         let col = band.color.rgba().mix(alpha);
-        if col.3 >= 1.0 {
-            continue;
-        }
         let pts: Vec<(f64, f64)> = xs
             .iter()
             .zip(ys.iter())
@@ -1932,6 +2055,96 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
         out.push_str(&contour_polygon_svg(&pts, col));
     }
     out
+}
+
+fn dense_scatter_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    width: u32,
+    height: u32,
+    dpi: f64,
+) -> Result<String, String> {
+    if !dense_scatter(p) {
+        return Ok(String::new());
+    }
+    let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
+        .ok_or("failed to allocate scatter raster layer")?;
+    let map = |x: f64, y: f64| {
+        (
+            map_x(ruviz_transform(&p.x, x), axes.x.chart, area),
+            map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
+        )
+    };
+    for sc in &p.scatter {
+        let xs = sc.x.as_array();
+        let ys = sc.y.as_array();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let sizes = sc.sizes.as_array();
+        let values = sc.values.as_ref().map(|v| v.as_array());
+        let (lo, hi) = sc.clim.unwrap_or_else(|| {
+            values
+                .map(|vals| crate::layout::range(vals.iter().copied()))
+                .unwrap_or((0.0, 1.0))
+        });
+        let alpha = sc.alpha.clamp(0.0, 1.0);
+        let stroke = u32::from(needs_custom_marker(sc.marker));
+        for i in 0..n {
+            if !valid_point(xs[i], ys[i], p) {
+                continue;
+            }
+            let base = if !sc.colors.is_empty() {
+                sc.colors[i % sc.colors.len()].rgba()
+            } else if let Some(vals) = values {
+                let value = vals.get(i).copied().unwrap_or(lo);
+                let t = if hi > lo {
+                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let rgb = sc.cmap.sample(t);
+                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+            } else {
+                RGBAColor(31, 119, 180, 1.0)
+            };
+            let col = base.mix(alpha);
+            let size = sizes
+                .get(i)
+                .or_else(|| sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            let radius = (size.sqrt() * 0.5 * dpi / 72.0).max(0.5);
+            let (px, py) = map(xs[i], ys[i]);
+            if !px.is_finite() || !py.is_finite() {
+                continue;
+            }
+            if matches!(sc.marker, Marker::None | Marker::Circle) && radius <= 64.0 {
+                draw_circle_raster_fast(&mut pixmap, px, py, radius, col);
+            } else {
+                draw_marker_raster(
+                    &mut pixmap,
+                    (0, 0),
+                    (px.round() as i32, py.round() as i32),
+                    radius,
+                    col,
+                    col,
+                    stroke,
+                    sc.marker,
+                );
+            }
+        }
+    }
+    let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
+         preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+        base64(&png)
+    ))
 }
 
 fn svg_clip_id(svg: &str) -> Option<String> {
@@ -3099,12 +3312,21 @@ fn render_panel_svg(
     };
     let render_size = panel_render_size(p, width, height);
     let mut plot = base_plot(p, width, height, figure_size, manual, render_size);
+    if !p.bands.is_empty() || !p.contours.is_empty() || dense_scatter(p) {
+        let (xlo, xhi) = axes.x.limits;
+        if xlo.is_finite() && xhi.is_finite() && xlo != xhi {
+            plot = plot.xlim(xlo, xhi);
+        }
+        let (ylo, yhi) = axes.y.limits;
+        if ylo.is_finite() && yhi.is_finite() && ylo != yhi {
+            plot = plot.ylim(ylo, yhi);
+        }
+    }
     let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
     plot = add_images(plot, p)?;
-    plot = add_bands(plot, p, strip_count);
     plot = add_bars(plot, p);
     plot = add_patches_and_collections(plot, p, strip_count);
-    plot = add_series(plot, p);
+    plot = add_series(plot, p, render_size.0 as usize);
     plot = add_errors(plot, p);
     plot = add_scatter(plot, p);
     plot = add_contours(plot, p);
@@ -3155,7 +3377,7 @@ fn render_panel_svg(
     );
     let area = svg_plot_area(&body);
     if let Some(area) = &area {
-        let mut filled = manual_filled_contours_svg(p, &axes, area);
+        let mut filled = filled_contours_svg(p, &axes, area, render_size.0, render_size.1)?;
         filled.push_str(&translucent_fills_svg(p, &axes, area));
         if !filled.is_empty() {
             if let Some(group_start) = body.find("<g clip-path=\"") {
@@ -3185,6 +3407,16 @@ fn render_panel_svg(
                 } else {
                     body.push_str(&markers);
                 }
+            }
+        }
+    }
+    if dense_scatter(p) {
+        if let Some(area) = &area {
+            let scatter = dense_scatter_svg(p, &axes, area, render_size.0, render_size.1, dpi)?;
+            if let Some(clip) = svg_clip_id(&body) {
+                body.push_str(&format!("<g clip-path=\"url(#{clip})\">{scatter}</g>"));
+            } else {
+                body.push_str(&scatter);
             }
         }
     }
@@ -3600,7 +3832,7 @@ fn custom_markers_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> Strin
         }
     }
     for sc in &p.scatter {
-        if !needs_custom_marker(sc.marker) {
+        if dense_scatter(p) || !needs_custom_marker(sc.marker) {
             continue;
         }
         let xs = sc.x.as_array();
@@ -4049,6 +4281,83 @@ fn background_svg(size: (u32, u32), background: Option<RGBAColor>) -> String {
     }
 }
 
+struct RuvizPanelCache {
+    entries: HashMap<String, Arc<(String, String)>>,
+    bytes: usize,
+}
+
+impl RuvizPanelCache {
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    const MAX_ENTRIES: usize = 256;
+
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            bytes: 0,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<Arc<(String, String)>> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: String, body: String, texts: String) {
+        let bytes = body.len() + texts.len();
+        if bytes > Self::MAX_BYTES {
+            return;
+        }
+        if self.bytes.saturating_add(bytes) > Self::MAX_BYTES
+            || self.entries.len() >= Self::MAX_ENTRIES
+        {
+            self.entries.clear();
+            self.bytes = 0;
+        }
+        self.bytes += bytes;
+        self.entries.insert(key, Arc::new((body, texts)));
+    }
+}
+
+static RUVIZ_PANEL_CACHE: OnceLock<Mutex<RuvizPanelCache>> = OnceLock::new();
+
+#[allow(clippy::too_many_arguments)]
+fn cached_panel_svg(
+    p: &Panel,
+    width: u32,
+    height: u32,
+    size: (u32, u32),
+    panel_index: usize,
+    offset: (f64, f64),
+    dpi: f64,
+) -> Result<Arc<(String, String)>, String> {
+    if p.cache_key.is_empty() {
+        let (body, texts) = render_panel_svg(p, width, height, size, panel_index, offset)?;
+        return Ok(Arc::new((body, texts)));
+    }
+    let key = format!(
+        "{}:{}x{}:{}x{}:{}:{}:{}:{:x}",
+        p.cache_key,
+        width,
+        height,
+        size.0,
+        size.1,
+        panel_index,
+        offset.0,
+        offset.1,
+        dpi.to_bits()
+    );
+    let cache = RUVIZ_PANEL_CACHE.get_or_init(|| Mutex::new(RuvizPanelCache::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&key) {
+            return Ok(hit);
+        }
+    }
+    let (body, texts) = render_panel_svg(p, width, height, size, panel_index, offset)?;
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, body.clone(), texts.clone());
+    }
+    Ok(Arc::new((body, texts)))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_svg(
     size: (u32, u32),
@@ -4073,13 +4382,13 @@ pub(crate) fn render_svg(
         let Some((x, y, w, h)) = panel_rect(size, grid, p, top_pad) else {
             return Err("subplot index out of range".into());
         };
-        let (transformed, texts) =
-            render_panel_svg(p, w, h, size, panel_index, (x as f64, y as f64))?;
+        let panel = cached_panel_svg(p, w, h, size, panel_index, (x as f64, y as f64), dpi)?;
+        let (transformed, texts) = panel.as_ref();
         let _ = writeln!(
             panel_svg,
             "<g transform=\"translate({x} {y})\">{transformed}</g>"
         );
-        panel_text_svg.push_str(&texts);
+        panel_text_svg.push_str(texts);
     }
 
     let images = figure_images_fragment(size, figure_images)?;

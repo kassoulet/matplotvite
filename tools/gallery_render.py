@@ -103,6 +103,8 @@ def render_scaling_chart(out_path: Path, results: list[dict[str, object]]) -> No
         r for r in results
         if r.get("category") == "Data Scaling" and "Single Line" in str(r.get("name", ""))
     ]
+    if not scaling:
+        return
     points = np.array([r["points"] for r in scaling], dtype=np.float64)
     latencies = np.array([r["rs_ms"] for r in scaling], dtype=np.float64)
 

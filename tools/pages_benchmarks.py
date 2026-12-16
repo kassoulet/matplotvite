@@ -247,7 +247,7 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
       matplotlib: {html.escape(str(sys_info.get("matplotlib_version", "3.11.2")))};
       Matplotvite: {html.escape(str(sys_info.get("matplotvite_version", matplotvite.__version__)))}<br>
       Measured: {html.escape(str(sys_info.get("timestamp", "unknown")))}<br>
-      Reproduce: <code>python tools/benchmark.py</code> for the plotters build and for the ruviz build
+      Reproduce: <code>python tools/benchmark.py --both --plotters-python .venv/bin/python --ruviz-python .venv-ruviz/bin/python</code>
     </div>
   </main>
 

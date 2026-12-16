@@ -16,10 +16,28 @@ def _extension_path() -> Path:
     return Path(_core.__file__)
 
 
+def _distribution() -> str:
+    # Both distributions install the same package, with different names.
+    for name in ("matplotvite", "matplotvite-ruviz"):
+        try:
+            metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+        return name
+    raise AssertionError("missing matplotvite distribution metadata")
+
+
 def test_package_exposes_its_version():
     # Cargo.toml is the only source. Wheel metadata normalises a Cargo
     # pre-release such as 0.6.1-dev to 0.6.1.dev0, so compare PEP 440 values.
-    assert Version(plt.__version__) == Version(metadata.version("matplotvite"))
+    assert Version(plt.__version__) == Version(metadata.version(_distribution()))
+
+
+def test_installed_backend_matches_distribution():
+    # The ruviz wheel is a separate distribution name but exposes the same
+    # matplotvite package, so its backend must report ruviz.
+    if _distribution() == "matplotvite-ruviz":
+        assert plt.backend_name() == "ruviz"
 
 
 def test_compiled_extension_is_installed():
@@ -40,7 +58,7 @@ def test_toolkit_shim_is_scoped_inside_matplotvite():
     assert (package / "mpl_toolkits/axes_grid1/inset_locator.py").is_file()
     # Editable installs only expose their dist-info here, not the wheel's file
     # list; the wheel-test job checks this half against a real install.
-    files = [str(path) for path in metadata.files("matplotvite")]
+    files = [str(path) for path in metadata.files(_distribution())]
     if "matplotvite/__init__.py" in files:
         assert not any(path.startswith("mpl_toolkits/") for path in files)
 
@@ -48,7 +66,7 @@ def test_toolkit_shim_is_scoped_inside_matplotvite():
 def test_only_project_licences_are_installed():
     # The font licences ship in the sdist next to the fonts, but they are not
     # project licences, so the wheel installs only the MIT and Apache-2.0 texts.
-    files = [str(path) for path in metadata.files("matplotvite")]
+    files = [str(path) for path in metadata.files(_distribution())]
     if "matplotvite/__init__.py" not in files:
         pytest.skip("editable installs do not expose the wheel's licence list")
     assert any(path.endswith("LICENSE-MIT") for path in files)

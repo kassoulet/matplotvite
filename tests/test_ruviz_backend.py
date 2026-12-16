@@ -796,3 +796,161 @@ def test_large_imshow_raster_matches_plotters():
         got = raster[int(fy * height), int(fx * width), :3]
         want = np.array(reference[name])
         assert np.max(np.abs(got - want)) <= 3, f"{name}: got {got}, expected {want}"
+
+
+def test_large_dense_scatter_rasterizes_visible_markers():
+    if plt.backend_name() != "ruviz":
+        return
+    rng = np.random.default_rng(1234)
+    x = rng.random(4200)
+    y = rng.random(4200)
+    for marker in ("o", "s"):
+        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+        try:
+            ax.scatter(x, y, s=36, c="red", marker=marker)
+            svg = fig.savefig(format="svg").decode()
+            png = fig.savefig(format="png")
+        finally:
+            plt.close(fig)
+
+        assert svg.count("<image") == 1, marker
+        assert len(re.findall(r"<circle[^>]*>", svg)) < 10, marker
+        raster = _embedded_raster(svg)
+        visible = (raster[..., 3] > 0) & (raster[..., 0] > 150)
+        assert int(visible.sum()) > 500, (marker, int(visible.sum()))
+
+        width, height, rows = decode_png_rgba(png)
+        assert (width, height) == (400, 300)
+        red = sum(
+            1
+            for row in rows
+            for offset in range(0, len(row), 4)
+            if row[offset] > 150
+            and row[offset + 1] < 100
+            and row[offset + 2] < 100
+        )
+        assert red > 500, (marker, red)
+
+
+def test_dense_line_is_simplified_without_losing_extrema():
+    if plt.backend_name() != "ruviz":
+        return
+    count = 40_000
+    x = np.linspace(0.0, 10.0, count)
+    y = np.sin(x) + 0.05 * np.sin(997.0 * x)
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.plot(x, y, color="#1f77b4", linewidth=1.0)
+        ax.set_xlim(0.0, 10.0)
+        ax.set_ylim(-1.5, 1.5)
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    lines = [
+        tag
+        for tag in re.findall(r"<polyline[^>]*>", svg)
+        if 'stroke="#1f77b4"' in tag.lower()
+    ]
+    assert lines
+    main = max(lines, key=lambda tag: len(_points(tag)))
+    points = _points(main)
+    assert 50 <= len(points) < count // 4, len(points)
+
+    geometry = _polyline_geometry(svg, "#1f77b4")
+    assert geometry[0][0] <= 0.01 and geometry[-1][0] >= 0.99
+    assert min(fy for _, fy in geometry) <= 1.0 / 6.0 + 0.02
+    assert max(fy for _, fy in geometry) >= 5.0 / 6.0 - 0.02
+
+
+def test_hexbin_emits_a_hexagon_polygon_per_cell():
+    if plt.backend_name() != "ruviz":
+        return
+    rng = np.random.default_rng(321)
+    x = rng.random(300)
+    y = rng.random(300)
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        handle = ax.hexbin(x, y, gridsize=6, cmap="viridis", mincnt=1)
+        band = ax._panel()["bands"][0]
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+
+    cells = int(band["cells"])
+    assert cells == handle.get_offsets().shape[0] > 0
+    polygons = re.findall(r"<polygon[^>]*>", svg)
+    assert len(polygons) == cells, (len(polygons), cells)
+    colors = [
+        band["cell_colors"][i * 6:(i + 1) * 6].upper()
+        for i in range(cells)
+    ]
+    for polygon, color in zip(polygons, colors):
+        assert len(_points(polygon)) == 6, polygon
+        assert f'FILL="#{color}"' in polygon.upper(), (polygon, color)
+        assert 'stroke-width="0.5"' in polygon
+
+
+def test_dense_filled_contours_use_raster_overlay():
+    if plt.backend_name() != "ruviz":
+        return
+    coords = np.linspace(-2.0, 2.0, 150)
+    xx, yy = np.meshgrid(coords, coords)
+    z = np.exp(-(xx ** 2 + yy ** 2)) + 0.25 * np.sin(3 * xx) * np.cos(3 * yy)
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.contourf(coords, coords, z, levels=6, cmap="viridis")
+        svg = fig.savefig(format="svg").decode()
+        png = fig.savefig(format="png")
+    finally:
+        plt.close(fig)
+
+    assert svg.count("<image") == 1
+    assert len(re.findall(r"<polygon[^>]*>", svg)) < 10
+    raster = _embedded_raster(svg)
+    opaque = raster[..., 3] > 200
+    assert int(opaque.sum()) > 1000
+    colors = np.unique(raster[opaque][:, :3], axis=0)
+    assert len(colors) >= 4, len(colors)
+
+    width, height, rows = decode_png_rgba(png)
+    assert (width, height) == (400, 300)
+    nonwhite = sum(
+        1
+        for row in rows
+        for offset in range(0, len(row), 4)
+        if min(row[offset:offset + 3]) < 245
+    )
+    assert nonwhite > 1000
+
+
+def test_panel_cache_reuses_fragment_and_invalidates_on_change():
+    if plt.backend_name() != "ruviz":
+        return
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.plot([0, 1], [0, 1], color="red")
+        ax.set_title("cache-first")
+        panels = fig._render_panels(100.0, False)
+        options = fig._savefig_options(
+            "svg", 100.0, None, False, None, None, None
+        )
+        size = (400, 300)
+        first = plt._render(size, fig.grid, panels, options).decode()
+        assert "cache-first" in first
+
+        # The same panel key and geometry reuse the cached fragment.
+        panels[0]["title"] = "cache-second"
+        cached = plt._render(size, fig.grid, panels, options).decode()
+        assert "cache-first" in cached
+        assert "cache-second" not in cached
+
+        # A changed panel gets a new fingerprint and invalidates the fragment.
+        ax.set_title("cache-third")
+        refreshed = fig._render_panels(100.0, False)
+        assert refreshed[0]["cache_key"] != panels[0]["cache_key"]
+        fresh = plt._render(size, fig.grid, refreshed, options).decode()
+        assert "cache-third" in fresh
+        assert "cache-first" not in fresh
+    finally:
+        plt.close(fig)

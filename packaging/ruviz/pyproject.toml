@@ -1,0 +1,54 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "matplotvite-ruviz"
+# Cargo.toml is the single version source; maturin reads it through the
+# dynamic metadata field.
+dynamic = ["version"]
+description = "Matplotvite with the ruviz backend"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Gautier Portet", email = "kassoulet@gmail.com" }]
+keywords = ["matplotlib", "plotting", "charts", "svg", "pdf", "ruviz"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = ["numpy"]
+
+[project.urls]
+Homepage = "https://kassoulet.github.io/matplotvite/"
+Documentation = "https://kassoulet.github.io/matplotvite/"
+Repository = "https://github.com/kassoulet/matplotvite"
+Issues = "https://github.com/kassoulet/matplotvite/issues"
+Changelog = "https://github.com/kassoulet/matplotvite/blob/main/CHANGELOG.md"
+
+[tool.maturin]
+manifest-path = "../../crates/matplotvite-py/Cargo.toml"
+python-source = "../../python"
+module-name = "matplotvite._core"
+# The Python source lives outside this packaging project. Include its source
+# and typing files explicitly; patterns are relative to python-source.
+include = [
+    { path = "matplotvite/**/*.py", format = "wheel" },
+    { path = "matplotvite/**/*.pyi", format = "wheel" },
+    { path = "matplotvite/py.typed", format = "wheel" },
+]
+
+[tool.maturin.sbom]
+rust = false

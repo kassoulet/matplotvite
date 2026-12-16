@@ -1402,23 +1402,25 @@ mod tests {
             let text = String::from_utf8(svg).expect("SVG is UTF-8");
             let area = ruviz_test_plot_area(&text);
             let group = ruviz_test_data_group(&text);
-            let tags = ruviz_test_tags(group, "rect");
-            assert!(!tags.is_empty(), "{scale} band should draw strips");
+            let tags = ruviz_test_tags(group, "polygon");
+            assert!(!tags.is_empty(), "{scale} band should draw a polygon");
+            let tag = tags[0];
+            let points_start = tag.find("points=\"").expect("points attribute") + 8;
+            let points_end = tag[points_start..].find('"').expect("points close") + points_start;
             let mut bbox = (
                 f64::INFINITY,
                 f64::INFINITY,
                 f64::NEG_INFINITY,
                 f64::NEG_INFINITY,
             );
-            for tag in tags {
-                let x = ruviz_test_attr(tag, "x");
-                let y = ruviz_test_attr(tag, "y");
-                let width = ruviz_test_attr(tag, "width");
-                let height = ruviz_test_attr(tag, "height");
+            for pair in tag[points_start..points_end].split_whitespace() {
+                let (x, y) = pair.split_once(',').expect("x,y pair");
+                let x: f64 = x.parse().expect("numeric x");
+                let y: f64 = y.parse().expect("numeric y");
                 bbox.0 = bbox.0.min(x);
                 bbox.1 = bbox.1.min(y);
-                bbox.2 = bbox.2.max(x + width);
-                bbox.3 = bbox.3.max(y + height);
+                bbox.2 = bbox.2.max(x);
+                bbox.3 = bbox.3.max(y);
             }
             let expected = (
                 area.0 + ruviz_test_fraction(x0, (low, high), Some(scale)) * area.2,

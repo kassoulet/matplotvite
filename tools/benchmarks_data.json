@@ -9,348 +9,348 @@
       "plotters",
       "ruviz"
     ],
-    "timestamp": "2026-12-15 20:17:57 UTC"
+    "timestamp": "2026-12-16 07:24:02 UTC"
   },
   "results": [
     {
       "category": "Data Scaling",
       "name": "Single Line (100 points, PNG)",
       "points": 100,
-      "rs_ms": 5.88,
-      "ruviz_ms": 4.99,
-      "mpl_ms": 79.5,
-      "speedup": 13.5,
-      "ruviz_speedup": 15.93
+      "rs_ms": 6.8,
+      "ruviz_ms": 6.41,
+      "mpl_ms": 83.43,
+      "speedup": 12.3,
+      "ruviz_speedup": 13.02
     },
     {
       "category": "Data Scaling",
       "name": "Single Line (1,000 points, PNG)",
       "points": 1000,
-      "rs_ms": 3.8,
-      "ruviz_ms": 4.91,
-      "mpl_ms": 73.56,
-      "speedup": 19.3,
-      "ruviz_speedup": 14.98
+      "rs_ms": 3.9,
+      "ruviz_ms": 6.51,
+      "mpl_ms": 85.19,
+      "speedup": 21.8,
+      "ruviz_speedup": 13.09
     },
     {
       "category": "Data Scaling",
       "name": "Single Line (10,000 points, PNG)",
       "points": 10000,
-      "rs_ms": 4.31,
-      "ruviz_ms": 13.21,
-      "mpl_ms": 79.02,
-      "speedup": 18.3,
-      "ruviz_speedup": 5.98
+      "rs_ms": 5.03,
+      "ruviz_ms": 7.14,
+      "mpl_ms": 85.21,
+      "speedup": 16.9,
+      "ruviz_speedup": 11.93
     },
     {
       "category": "Data Scaling",
       "name": "Single Line (100,000 points, PNG)",
       "points": 100000,
-      "rs_ms": 6.85,
-      "ruviz_ms": 136.67,
-      "mpl_ms": 101.62,
-      "speedup": 14.8,
-      "ruviz_speedup": 0.74
+      "rs_ms": 7.0,
+      "ruviz_ms": 8.18,
+      "mpl_ms": 120.45,
+      "speedup": 17.2,
+      "ruviz_speedup": 14.72
     },
     {
       "category": "Complex Layouts",
       "name": "Multi-Series (5 lines x 2,000 pts, PNG)",
       "points": 10000,
-      "rs_ms": 6.29,
-      "ruviz_ms": 12.04,
-      "mpl_ms": 109.48,
-      "speedup": 17.4,
-      "ruviz_speedup": 9.09
+      "rs_ms": 7.22,
+      "ruviz_ms": 12.14,
+      "mpl_ms": 129.29,
+      "speedup": 17.9,
+      "ruviz_speedup": 10.65
     },
     {
       "category": "Complex Layouts",
       "name": "Subplots (2x2 grid, PNG)",
       "points": 4000,
-      "rs_ms": 5.85,
-      "ruviz_ms": 10.6,
-      "mpl_ms": 125.42,
-      "speedup": 21.4,
-      "ruviz_speedup": 11.83
+      "rs_ms": 7.76,
+      "ruviz_ms": 13.01,
+      "mpl_ms": 141.67,
+      "speedup": 18.3,
+      "ruviz_speedup": 10.89
     },
     {
       "category": "Vector Output",
       "name": "Vector SVG Export (1,000 pts, SVG)",
       "points": 1000,
-      "rs_ms": 0.52,
-      "ruviz_ms": 1.07,
-      "mpl_ms": 66.2,
-      "speedup": 127.8,
-      "ruviz_speedup": 61.87
+      "rs_ms": 0.59,
+      "ruviz_ms": 0.67,
+      "mpl_ms": 70.13,
+      "speedup": 118.8,
+      "ruviz_speedup": 104.67
     },
     {
       "category": "Startup & Process",
       "name": "Cold CLI Execution (Process start + plot + save)",
       "points": 1000,
-      "rs_ms": 221.2,
-      "ruviz_ms": 204.1,
-      "mpl_ms": 710.5,
-      "speedup": 3.2,
-      "ruviz_speedup": 3.48
+      "rs_ms": 247.9,
+      "ruviz_ms": 253.7,
+      "mpl_ms": 832.3,
+      "speedup": 3.4,
+      "ruviz_speedup": 3.28
     },
     {
       "category": "Statistical",
       "name": "Scatter (5,000 points, PNG)",
       "points": 5000,
-      "rs_ms": 6.64,
-      "ruviz_ms": 33.35,
-      "mpl_ms": 150.72,
-      "speedup": 22.7,
-      "ruviz_speedup": 4.52
+      "rs_ms": 6.35,
+      "ruviz_ms": 11.57,
+      "mpl_ms": 176.56,
+      "speedup": 27.8,
+      "ruviz_speedup": 15.26
     },
     {
       "category": "Categorical",
       "name": "Bar chart (20 categories, PNG)",
       "points": 20,
-      "rs_ms": 5.64,
-      "ruviz_ms": 6.04,
-      "mpl_ms": 106.21,
-      "speedup": 18.8,
-      "ruviz_speedup": 17.58
+      "rs_ms": 7.07,
+      "ruviz_ms": 7.32,
+      "mpl_ms": 118.64,
+      "speedup": 16.8,
+      "ruviz_speedup": 16.21
     },
     {
       "category": "Statistical",
       "name": "Histogram (5,000 samples, PNG)",
       "points": 5000,
-      "rs_ms": 5.43,
-      "ruviz_ms": 5.41,
-      "mpl_ms": 95.38,
-      "speedup": 17.6,
-      "ruviz_speedup": 17.63
+      "rs_ms": 5.98,
+      "ruviz_ms": 6.85,
+      "mpl_ms": 101.57,
+      "speedup": 17.0,
+      "ruviz_speedup": 14.83
     },
     {
       "category": "Statistical",
       "name": "Box plots (5 groups, PNG)",
       "points": 1000,
-      "rs_ms": 5.87,
-      "ruviz_ms": 6.66,
-      "mpl_ms": 65.56,
-      "speedup": 11.2,
-      "ruviz_speedup": 9.84
+      "rs_ms": 7.01,
+      "ruviz_ms": 8.26,
+      "mpl_ms": 73.73,
+      "speedup": 10.5,
+      "ruviz_speedup": 8.93
     },
     {
       "category": "Statistical",
       "name": "Violin plots (5 groups, PNG)",
       "points": 1000,
-      "rs_ms": 6.04,
-      "ruviz_ms": 7.88,
-      "mpl_ms": 67.66,
-      "speedup": 11.2,
-      "ruviz_speedup": 8.59
+      "rs_ms": 8.34,
+      "ruviz_ms": 9.19,
+      "mpl_ms": 86.18,
+      "speedup": 10.3,
+      "ruviz_speedup": 9.38
     },
     {
       "category": "Gridded",
       "name": "Filled contours (160x160, PNG)",
       "points": 25600,
-      "rs_ms": 8.52,
-      "ruviz_ms": 370.11,
-      "mpl_ms": 59.87,
-      "speedup": 7.0,
-      "ruviz_speedup": 0.16
+      "rs_ms": 11.86,
+      "ruviz_ms": 16.81,
+      "mpl_ms": 71.14,
+      "speedup": 6.0,
+      "ruviz_speedup": 4.23
     },
     {
       "category": "Gridded",
       "name": "Image heatmap (160x160, PNG)",
       "points": 25600,
-      "rs_ms": 6.71,
-      "ruviz_ms": 15.88,
-      "mpl_ms": 111.95,
-      "speedup": 16.7,
-      "ruviz_speedup": 7.05
+      "rs_ms": 7.45,
+      "ruviz_ms": 9.83,
+      "mpl_ms": 134.64,
+      "speedup": 18.1,
+      "ruviz_speedup": 13.7
     },
     {
       "category": "Gridded",
       "name": "Quad mesh (160x160, PNG)",
       "points": 25600,
-      "rs_ms": 5.74,
-      "ruviz_ms": 19.19,
-      "mpl_ms": 82.39,
-      "speedup": 14.4,
-      "ruviz_speedup": 4.29
+      "rs_ms": 7.18,
+      "ruviz_ms": 8.28,
+      "mpl_ms": 90.78,
+      "speedup": 12.7,
+      "ruviz_speedup": 10.96
     },
     {
       "category": "Gridded",
       "name": "2-D histogram (5,000 points, PNG)",
       "points": 5000,
-      "rs_ms": 6.32,
-      "ruviz_ms": 11.17,
-      "mpl_ms": 63.51,
-      "speedup": 10.1,
-      "ruviz_speedup": 5.69
+      "rs_ms": 8.35,
+      "ruviz_ms": 13.05,
+      "mpl_ms": 68.26,
+      "speedup": 8.2,
+      "ruviz_speedup": 5.23
     },
     {
       "category": "Gridded",
       "name": "Hexagonal bins (5,000 points, PNG)",
       "points": 5000,
-      "rs_ms": 9.87,
-      "ruviz_ms": 786.94,
-      "mpl_ms": 84.37,
-      "speedup": 8.6,
-      "ruviz_speedup": 0.11
+      "rs_ms": 12.93,
+      "ruviz_ms": 30.16,
+      "mpl_ms": 105.84,
+      "speedup": 8.2,
+      "ruviz_speedup": 3.51
     },
     {
       "category": "Gridded",
       "name": "Vector field (24x24, PNG)",
       "points": 576,
-      "rs_ms": 7.99,
-      "ruviz_ms": 9.31,
-      "mpl_ms": 72.04,
-      "speedup": 9.0,
-      "ruviz_speedup": 7.74
+      "rs_ms": 9.42,
+      "ruviz_ms": 10.38,
+      "mpl_ms": 87.3,
+      "speedup": 9.3,
+      "ruviz_speedup": 8.41
     },
     {
       "category": "Data types",
       "name": "Datetime axis (365 points, PNG)",
       "points": 365,
-      "rs_ms": 5.97,
-      "ruviz_ms": 8.61,
-      "mpl_ms": 73.36,
-      "speedup": 12.3,
-      "ruviz_speedup": 8.52
+      "rs_ms": 7.78,
+      "ruviz_ms": 9.05,
+      "mpl_ms": 74.29,
+      "speedup": 9.5,
+      "ruviz_speedup": 8.21
     },
     {
       "category": "Vector Output",
       "name": "Vector PDF Export (1,000 pts, PDF)",
       "points": 1000,
-      "rs_ms": 2.55,
-      "ruviz_ms": 7.92,
-      "mpl_ms": 62.08,
-      "speedup": 24.3,
-      "ruviz_speedup": 7.84
+      "rs_ms": 2.93,
+      "ruviz_ms": 3.97,
+      "mpl_ms": 70.67,
+      "speedup": 24.1,
+      "ruviz_speedup": 17.8
     },
     {
       "category": "Vector Output",
       "name": "Single Line (100,000 points, SVG)",
       "points": 100000,
-      "rs_ms": 1.55,
-      "ruviz_ms": 30.39,
-      "mpl_ms": 56.3,
-      "speedup": 36.3,
-      "ruviz_speedup": 1.85
+      "rs_ms": 2.21,
+      "ruviz_ms": 2.1,
+      "mpl_ms": 59.8,
+      "speedup": 27.1,
+      "ruviz_speedup": 28.48
     },
     {
       "category": "Gridded",
       "name": "Contour lines (160x160, 12 levels, PNG)",
       "points": 25600,
-      "rs_ms": 5.33,
-      "ruviz_ms": 36.67,
-      "mpl_ms": 64.83,
-      "speedup": 12.2,
-      "ruviz_speedup": 1.77
+      "rs_ms": 6.21,
+      "ruviz_ms": 8.46,
+      "mpl_ms": 68.58,
+      "speedup": 11.0,
+      "ruviz_speedup": 8.11
     },
     {
       "category": "Statistical",
       "name": "Scatter (50,000 points, PNG)",
       "points": 50000,
-      "rs_ms": 6.1,
-      "ruviz_ms": 287.19,
-      "mpl_ms": 90.18,
-      "speedup": 14.8,
-      "ruviz_speedup": 0.31
+      "rs_ms": 7.01,
+      "ruviz_ms": 10.92,
+      "mpl_ms": 138.21,
+      "speedup": 19.7,
+      "ruviz_speedup": 12.66
     },
     {
       "category": "Data Scaling",
       "name": "Scatter (1,000 points, PNG)",
       "points": 1000,
-      "rs_ms": 4.7,
-      "ruviz_ms": 9.97,
-      "mpl_ms": 60.01,
-      "speedup": 12.8,
-      "ruviz_speedup": 6.02
+      "rs_ms": 5.87,
+      "ruviz_ms": 11.34,
+      "mpl_ms": 68.76,
+      "speedup": 11.7,
+      "ruviz_speedup": 6.06
     },
     {
       "category": "Data Scaling",
       "name": "Histogram (1,000 samples, PNG)",
       "points": 1000,
-      "rs_ms": 4.59,
-      "ruviz_ms": 6.22,
-      "mpl_ms": 68.93,
-      "speedup": 15.0,
-      "ruviz_speedup": 11.08
+      "rs_ms": 5.67,
+      "ruviz_ms": 8.71,
+      "mpl_ms": 82.81,
+      "speedup": 14.6,
+      "ruviz_speedup": 9.51
     },
     {
       "category": "Data Scaling",
       "name": "Scatter (10,000 points, PNG)",
       "points": 10000,
-      "rs_ms": 5.26,
-      "ruviz_ms": 58.78,
-      "mpl_ms": 62.64,
-      "speedup": 11.9,
-      "ruviz_speedup": 1.07
+      "rs_ms": 6.31,
+      "ruviz_ms": 10.16,
+      "mpl_ms": 82.98,
+      "speedup": 13.1,
+      "ruviz_speedup": 8.17
     },
     {
       "category": "Data Scaling",
       "name": "Histogram (10,000 samples, PNG)",
       "points": 10000,
-      "rs_ms": 4.69,
-      "ruviz_ms": 5.91,
-      "mpl_ms": 76.89,
-      "speedup": 16.4,
-      "ruviz_speedup": 13.01
+      "rs_ms": 5.89,
+      "ruviz_ms": 9.56,
+      "mpl_ms": 95.26,
+      "speedup": 16.2,
+      "ruviz_speedup": 9.96
     },
     {
       "category": "Data Scaling",
       "name": "Scatter (100,000 points, PNG)",
       "points": 100000,
-      "rs_ms": 6.73,
-      "ruviz_ms": 560.09,
-      "mpl_ms": 132.8,
-      "speedup": 19.7,
-      "ruviz_speedup": 0.24
+      "rs_ms": 7.71,
+      "ruviz_ms": 13.39,
+      "mpl_ms": 214.04,
+      "speedup": 27.8,
+      "ruviz_speedup": 15.99
     },
     {
       "category": "Data Scaling",
       "name": "Histogram (100,000 samples, PNG)",
       "points": 100000,
-      "rs_ms": 5.78,
-      "ruviz_ms": 6.04,
-      "mpl_ms": 74.29,
-      "speedup": 12.9,
-      "ruviz_speedup": 12.3
+      "rs_ms": 14.04,
+      "ruviz_ms": 7.72,
+      "mpl_ms": 76.8,
+      "speedup": 5.5,
+      "ruviz_speedup": 9.95
     },
     {
       "category": "Data Scaling",
       "name": "Scatter (1,000,000 points, PNG)",
       "points": 1000000,
-      "rs_ms": 30.42,
-      "ruviz_ms": null,
-      "mpl_ms": 817.15,
-      "speedup": 26.9,
-      "ruviz_speedup": null
+      "rs_ms": 57.07,
+      "ruviz_ms": 42.49,
+      "mpl_ms": 1553.63,
+      "speedup": 27.2,
+      "ruviz_speedup": 36.56
     },
     {
       "category": "Data Scaling",
       "name": "Histogram (1,000,000 samples, PNG)",
       "points": 1000000,
-      "rs_ms": 11.1,
-      "ruviz_ms": 14.16,
-      "mpl_ms": 78.41,
-      "speedup": 7.1,
-      "ruviz_speedup": 5.54
+      "rs_ms": 13.14,
+      "ruviz_ms": 14.1,
+      "mpl_ms": 89.79,
+      "speedup": 6.8,
+      "ruviz_speedup": 6.37
     },
     {
       "category": "Data Scaling",
       "name": "Noisy Line (1,000,000 points, PNG)",
       "points": 1000000,
-      "rs_ms": 35.31,
-      "ruviz_ms": 19603.36,
-      "mpl_ms": 252.0,
-      "speedup": 7.1,
-      "ruviz_speedup": 0.01
+      "rs_ms": 38.44,
+      "ruviz_ms": 38.22,
+      "mpl_ms": 279.6,
+      "speedup": 7.3,
+      "ruviz_speedup": 7.32
     },
     {
       "category": "Repeated Output",
       "name": "Repeated savefig (unchanged figure, PNG)",
       "points": 1000,
-      "rs_ms": 0.35,
-      "ruviz_ms": 0.49,
-      "mpl_ms": 28.11,
-      "speedup": 79.8,
-      "ruviz_speedup": 57.37
+      "rs_ms": 0.47,
+      "ruviz_ms": 1.14,
+      "mpl_ms": 35.54,
+      "speedup": 76.4,
+      "ruviz_speedup": 31.18
     }
   ]
 }

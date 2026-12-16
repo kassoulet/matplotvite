@@ -52,11 +52,16 @@ six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
 ruviz backend
 -------------
 
-The default build uses the plotters backend. The optional ruviz backend is
-built from source with Cargo or maturin; published wheels use the default
-backend.
+The default build uses the plotters backend. The optional ruviz backend ships
+as a separate ``matplotvite-ruviz`` wheel distribution, which covers the same
+stable-ABI and free-threaded platforms as the default wheels and installs the
+same ``matplotvite`` import name without compiling. Install either
+``matplotvite`` or ``matplotvite-ruviz``, not both.
 
 .. code-block:: bash
+
+   # Released wheel for Python
+   uv pip install matplotvite-ruviz
 
    # Native builder with only ruviz
    cargo build -p matplotvite --no-default-features --features ruviz
@@ -82,8 +87,6 @@ Known limits:
 - A ruviz-only build has no direct bitmap path. Raster formats (PNG, WebP
   and EPS) go through SVG rasterisation; the direct path for some opaque PNGs
   needs the ``plotters`` feature.
-- A 1,000,000-point scatter plot exceeds ruviz's SVG node limit, so the
-  benchmark page shows n/a for that case.
 
 .. toctree::
    :maxdepth: 2
