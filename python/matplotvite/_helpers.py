@@ -1242,7 +1242,12 @@ def _update_extent(ext: Any, values: Any) -> Any:
     else:
         arr = _as_f64(values)
     if arr.size:
-        fin = arr[np.isfinite(arr)]
+        finite = np.isfinite(arr)
+        if finite.all():
+            # Fast path: every value is finite, so np.min/np.max scan the
+            # original buffer without copying the finite subset.
+            return (min(ext[0], float(arr.min())), max(ext[1], float(arr.max())))
+        fin = arr[finite]
         if fin.size:
             return (min(ext[0], float(fin.min())), max(ext[1], float(fin.max())))
     return ext
