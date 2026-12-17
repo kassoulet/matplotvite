@@ -2,6 +2,7 @@
 import datetime as _datetime
 import hashlib as _hashlib
 import math as _math
+from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 import numpy as np
@@ -981,6 +982,51 @@ def _polygon_area_sign(points: Any) -> Any:
     area = 0.5 * np.sum(pts[:, 0] * np.roll(pts[:, 1], -1)
                         - np.roll(pts[:, 0], -1) * pts[:, 1])
     return 1.0 if area >= 0.0 else -1.0
+
+
+def _column(values: Any, data: Any, numeric: bool = True) -> Optional[np.ndarray]:
+    """Resolve one data column, or None when no data was given.
+
+    `numeric=False` keeps the values as given, for text labels such as `hue`.
+    """
+    if values is None:
+        return None
+    if isinstance(values, str):
+        if data is None:
+            raise ValueError(
+                f"cannot resolve the column {values!r} without data")
+        values = data[values]
+    return _as_f64(values) if numeric else np.asarray(values).ravel()
+
+
+def _linear_fit(x: Any, y: Any) -> tuple[float, float]:
+    """Ordinary least-squares slope and intercept."""
+    x, y = _as_f64(x), _as_f64(y)
+    sxx = float(((x - x.mean()) ** 2).sum())
+    if sxx <= 0.0:
+        return 0.0, float(y.mean())
+    slope = float(((x - x.mean()) * (y - y.mean())).sum() / sxx)
+    return slope, float(y.mean() - slope * x.mean())
+
+
+def _mean_ci(x: Any, y: Any, xs: Any, level: Any) -> Any:
+    """Half-width of the confidence band of the fitted mean at `xs`."""
+    confidence = float(level)
+    if not 0.0 < confidence < 100.0:
+        raise ValueError(f"ci must be between 0 and 100, got {level!r}")
+    x, y = _as_f64(x), _as_f64(y)
+    n = x.size
+    slope, intercept = _linear_fit(x, y)
+    if n <= 2:
+        return np.zeros_like(xs)
+    residual = y - (intercept + slope * x)
+    sxx = float(((x - x.mean()) ** 2).sum())
+    if sxx <= 0.0:
+        return np.zeros_like(xs)
+    variance = float((residual ** 2).sum()) / (n - 2)
+    se = np.sqrt(variance * (1.0 / n + (xs - x.mean()) ** 2 / sxx))
+    z = NormalDist().inv_cdf(0.5 + confidence / 200.0)
+    return z * se
 
 
 # Bound by `_plotting` once every module is imported: importing

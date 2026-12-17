@@ -51,6 +51,13 @@ Before 1.0, a minor release may contain a breaking change; see
   they name. Both take `hue=` to draw one labelled, coloured group per hue
   level, `set_titles`/`set`/`set_axis_labels` to label the grid, and
   `add_legend` for one deduplicated legend.
+- `regplot(x, y, data=, ax=, ...)` draws a scatter with an ordinary
+  least-squares fit line and a shaded mean confidence band (`ci=`, default 95,
+  `ci=None` hides it). The line spans the current x limits unless
+  `truncate=True`, `fit_reg=False` leaves out the fit, and `scatter=False`
+  leaves out the points. Non-finite pairs are dropped first. The shared `ci`
+  and fit helpers now live in `_plot_helpers` for both `regplot` and the
+  `jointplot` regression kind.
 - `Figure.subplots_adjust` and `plt.subplots_adjust` set the subplot grid
   margins and spacing and update `subplotpars`. Explicit `add_axes` boxes stay
   where they were placed, and twins move with their parent axes.

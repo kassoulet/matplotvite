@@ -1,32 +1,17 @@
 """Joint plots: a main axes with top and right marginal axes."""
-from statistics import NormalDist
 from typing import Any, Optional
 
 import numpy as np
 
+from ._families import _draw_regression
 from ._helpers import _as_f64, _norm_color, get_cmap
-from ._plot_helpers import _group_name, _hue_groups, _kde
+from ._plot_helpers import _column, _group_name, _hue_groups, _kde
 
 # Kinds the joint axes can draw.
 _KINDS = ("scatter", "hist", "kde", "reg", "hex")
 _MARGINAL_KINDS = ("hist", "kde")
 # Gap between the reserved legend room and the figure edge, in figure fraction.
 _ROOM_GAP = 0.03
-
-
-def _column(values: Any, data: Any, numeric: bool = True) -> Optional[np.ndarray]:
-    """Resolve one data column, or None when no data was given.
-
-    `numeric=False` keeps the values as given, for text labels such as `hue`.
-    """
-    if values is None:
-        return None
-    if isinstance(values, str):
-        if data is None:
-            raise ValueError(
-                f"cannot resolve the column {values!r} without data")
-        values = data[values]
-    return _as_f64(values) if numeric else np.asarray(values).ravel()
 
 
 def _span(name: Any, value: Any) -> Optional[Any]:
@@ -105,36 +90,6 @@ def _bivariate_kde(x: Any, y: Any, points: Any = 100,
                 + inv[1, 1] * dy * dy)
     density = np.exp(-0.5 * exponent).sum(axis=1) * norm
     return gx, gy, density.reshape(mesh_x.shape)
-
-
-def _linear_fit(x: Any, y: Any) -> tuple[float, float]:
-    """Ordinary least-squares slope and intercept."""
-    x, y = _as_f64(x), _as_f64(y)
-    sxx = float(((x - x.mean()) ** 2).sum())
-    if sxx <= 0.0:
-        return 0.0, float(y.mean())
-    slope = float(((x - x.mean()) * (y - y.mean())).sum() / sxx)
-    return slope, float(y.mean() - slope * x.mean())
-
-
-def _mean_ci(x: Any, y: Any, xs: Any, level: Any) -> Any:
-    """Half-width of the confidence band of the fitted mean at `xs`."""
-    confidence = float(level)
-    if not 0.0 < confidence < 100.0:
-        raise ValueError(f"ci must be between 0 and 100, got {level!r}")
-    x, y = _as_f64(x), _as_f64(y)
-    n = x.size
-    slope, intercept = _linear_fit(x, y)
-    if n <= 2:
-        return np.zeros_like(xs)
-    residual = y - (intercept + slope * x)
-    sxx = float(((x - x.mean()) ** 2).sum())
-    if sxx <= 0.0:
-        return np.zeros_like(xs)
-    variance = float((residual ** 2).sum()) / (n - 2)
-    se = np.sqrt(variance * (1.0 / n + (xs - x.mean()) ** 2 / sxx))
-    z = NormalDist().inv_cdf(0.5 + confidence / 200.0)
-    return z * se
 
 
 def _marginal_kde(ax: Any, values: Any, vertical: Any, **kwargs: Any) -> None:
@@ -318,24 +273,9 @@ class JointGrid:
         if color is None:
             color = self.ax_joint._next_color()
         label = options.pop("label", None)
-        scatter_options = {**options, **scatter_kws}
-        scatter_options.setdefault("c", color)
-        self.ax_joint.scatter(self.x, self.y, **scatter_options)
-        slope, intercept = _linear_fit(self.x, self.y)
-        xlo, xhi = float(self.x.min()), float(self.x.max())
-        if xhi <= xlo:
-            xlo, xhi = xlo - 0.5, xhi + 0.5
-        xs = np.linspace(xlo, xhi, 100)
-        ys = intercept + slope * xs
-        if ci not in (None, 0, False):
-            half = _mean_ci(self.x, self.y, xs, ci)
-            self.ax_joint.fill_between(xs, ys - half, ys + half,
-                                       color=color, alpha=0.25)
-        line_options = dict(line_kws)
-        line_options.setdefault("color", color)
-        if label is not None:
-            line_options.setdefault("label", label)
-        self.ax_joint.plot(xs, ys, **line_options)
+        _draw_regression(self.ax_joint, self.x, self.y, color=color,
+                         label=label, ci=ci, scatter_kws=scatter_kws,
+                         line_kws=line_kws, truncate=True, **options)
 
     def _plot_hue_groups(self, kwargs: Any) -> None:
         """Draw one scatter per hue group and label each in the reserved room."""

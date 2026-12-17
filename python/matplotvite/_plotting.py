@@ -559,6 +559,10 @@ from ._facets import (
     PairGrid,
 )
 
+from ._families import (
+    regplot,
+)
+
 from ._pyplot import (
     FormatStrFormatter,
     FuncFormatter,

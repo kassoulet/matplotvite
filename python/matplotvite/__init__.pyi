@@ -470,6 +470,8 @@ class JointGrid:
 
 def jointplot(x: Any, y: Any, data: Any = None, kind: Any = 'scatter', *, marginal_kind: Any = 'hist', height: Any = 6.0, ratio: Any = 4.0, space: Any = 0.2, xlim: Any = None, ylim: Any = None, marginal_ticks: Any = False, hue: Any = None, palette: Any = None, joint_kws: Any = None, marginal_kws: Any = None, **kwargs: Any) -> JointGrid: ...
 
+def regplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, ci: Any = 95, color: Any = None, marker: Any = 'o', scatter: Any = True, fit_reg: Any = True, truncate: Any = False, scatter_kws: Any = None, line_kws: Any = None, label: Any = None, **kwargs: Any) -> Any: ...
+
 
 # Remaining public exports. These keep the full __all__ surface visible to type
 # checkers; the renderer-facing classes and functions above carry detailed types.

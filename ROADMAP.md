@@ -273,7 +273,7 @@
 - [ ] KDE curves on arbitrary axes (`kdeplot`) including bivariate contours
 
 ### Regression (4 examples)
-- [ ] Ordinary-least-squares fit with a confidence band and scatter (`regplot`), dependency-free; a statsmodels path stays optional for the model-based variants
+- [x] Ordinary-least-squares fit with a confidence band and scatter (`regplot`), dependency-free; a statsmodels path stays optional for the model-based variants — `regplot(x, y, data=, ax=, ci=95, scatter=, fit_reg=, truncate=, scatter_kws=, line_kws=)` draws the points, OLS line and shaded mean band in one colour, sharing the fit helpers with the `jointplot` regression kind. Statsmodels-based variants (logistic, residual plots, `lmplot`) remain out of scope
 
 ### Not planned
 - [ ] `clustermap` — hierarchical clustering and dendrogram layout need SciPy, which the dependency-free renderer does not take on
