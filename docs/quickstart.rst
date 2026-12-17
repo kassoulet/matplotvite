@@ -24,12 +24,11 @@ Windows). Inside an existing uv project, add the dependency instead:
    uv add matplotvite
 
 Python 3.10 or newer is required. Wheels cover Linux (glibc and musl), macOS
-and Windows; other platforms build from the sdist and need Rust 1.88 or newer.
+and Windows; other platforms build from the sdist and need Rust 1.92 or newer.
 
-For the optional ruviz backend, install ``matplotvite-ruviz`` instead of
-``matplotvite``. It is a separate wheel distribution that exposes the same
-``matplotvite`` import name with ruviz as the backend, so install only one of
-the two.
+The wheels use the ruviz backend by default. The ``matplotvite-ruviz`` wheel
+distribution stays available with the same backend and exposes the same
+``matplotvite`` import name, so install only one of the two.
 
 .. code-block:: bash
 

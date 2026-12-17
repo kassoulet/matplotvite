@@ -149,7 +149,7 @@ jobs:
           . .venv/bin/activate
           uv pip install --require-hashes -r .github/requirements/build.txt
           uv pip install --require-hashes -r .github/requirements/test.txt
-          maturin develop --release --no-default-features --features python,plotters
+          maturin develop --release --no-default-features --features python,ruviz
       - name: Run the test suite
         env:
           MPLBACKEND: Agg

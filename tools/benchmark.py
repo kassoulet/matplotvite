@@ -251,13 +251,13 @@ def main(argv: list[str] | None = None) -> None:
         "--plotters-python",
         type=Path,
         default=None,
-        help="Python executable with the plotters build for --both (default: current Python)",
+        help="Python executable with the plotters build for --both",
     )
     parser.add_argument(
         "--ruviz-python",
         type=Path,
         default=None,
-        help="Python executable with the ruviz build for --both",
+        help="Python executable with the ruviz build for --both (default: current Python)",
     )
     parser.add_argument(
         "--page-out",
@@ -268,13 +268,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.both:
-        if args.ruviz_python is None:
-            parser.error("--both requires --ruviz-python (for example .venv-ruviz/bin/python)")
-        plotters_python = args.plotters_python or Path(sys.executable)
+        if args.plotters_python is None:
+            parser.error("--both requires --plotters-python (for example .venv-plotters/bin/python)")
+        ruviz_python = args.ruviz_python or Path(sys.executable)
         out = args.out or ROOT / "tools" / "benchmarks_data.json"
         page_out = args.page_out or ROOT / "dist" / "benchmarks.html"
         print("Running Matplotvite vs matplotlib benchmarks for plotters and ruviz...")
-        data = run_benchmark_both(plotters_python, args.ruviz_python, quick=args.quick)
+        data = run_benchmark_both(args.plotters_python, ruviz_python, quick=args.quick)
         write_benchmark_outputs(data, out, page_out)
         print(f"\nWrote combined benchmark data to: {out}")
         print(f"Wrote benchmark page to: {page_out}")

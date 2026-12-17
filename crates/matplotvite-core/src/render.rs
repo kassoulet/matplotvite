@@ -49,8 +49,9 @@ impl From<String> for RenderError {
 
 /// Name of the plotting backend compiled into this build.
 ///
-/// Returns `"ruviz"` when the `ruviz` feature is enabled, `"plotters"` for the
-/// default plotters build, or `"none"` when no backend feature is enabled.
+/// Returns `"ruviz"` for the default ruviz build, `"plotters"` when only the
+/// optional plotters feature is enabled, or `"none"` when no backend feature
+/// is enabled.
 pub fn backend_name() -> &'static str {
     if cfg!(feature = "ruviz") {
         "ruviz"

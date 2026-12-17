@@ -167,7 +167,11 @@ and standalone `Colorbar(ax, ...)` construction into that record; Rust maps the
 gradient and ticks through the requested axis scale and limits, then draws any
 extension triangles or rectangles at the requested length.
 
-`draw.rs` orchestrates one panel into an SVG fragment using plotters' SVG backend and delegates each artist layer to `draw/*`.
+The default ruviz backend in `backend/ruviz.rs` renders panels with ruviz and
+adds its own SVG overlays for the features ruviz does not cover. The optional
+plotters backend uses `draw.rs`, which orchestrates one panel into an SVG
+fragment using plotters' SVG backend and delegates each artist layer to
+`draw/*`.
 Each fragment uses absolute canvas coordinates, so `export.rs` can concatenate
 independent panel fragments in panel order rather than translating each panel
 into a shared coordinate system. Text uses embedded DejaVu Sans by default,
@@ -289,8 +293,8 @@ documented in the README.
   (x86_64, aarch64), macOS (arm64, x86_64), and Windows (x64, arm64), plus
   free-threaded `cp314-cp314t` wheels for manylinux x86_64, macOS (arm64,
   x86_64) and Windows (x64), each with its own installed-wheel test. The release
-  uploads those tested artifacts instead of building a second set. A separate
-  `matplotvite-ruviz` wheel job builds the same stable-ABI and free-threaded
-  platforms from `packaging/ruviz` with the ruviz backend, and tests installed
-  wheels. It starts after the default wheel matrix so the two together stay
-  within the five concurrent macOS jobs limit.
+  uploads those tested artifacts instead of building a second set. The default
+  wheels use the ruviz backend; a separate `matplotvite-ruviz` wheel job also
+  builds the same stable-ABI and free-threaded platforms from `packaging/ruviz`
+  and tests installed wheels. It starts after the default wheel matrix so the
+  two together stay within the five concurrent macOS jobs limit.

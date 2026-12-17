@@ -52,41 +52,40 @@ six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
 ruviz backend
 -------------
 
-The default build uses the plotters backend. The optional ruviz backend ships
-as a separate ``matplotvite-ruviz`` wheel distribution, which covers the same
-stable-ABI and free-threaded platforms as the default wheels and installs the
-same ``matplotvite`` import name without compiling. Install either
-``matplotvite`` or ``matplotvite-ruviz``, not both.
+The default build uses the ruviz backend. The optional plotters backend stays
+available as a Cargo feature. The ``matplotvite-ruviz`` wheel distribution
+remains available with the same backend, and installs the same ``matplotvite``
+import name without compiling. Install either ``matplotvite`` or
+``matplotvite-ruviz``, not both.
 
 .. code-block:: bash
 
-   # Released wheel for Python
-   uv pip install matplotvite-ruviz
+   # Released wheel for Python (ruviz is the default)
+   uv pip install matplotvite
 
-   # Native builder with only ruviz
-   cargo build -p matplotvite --no-default-features --features ruviz
+   # Native builder with the optional plotters backend
+   cargo build -p matplotvite --no-default-features --features plotters
 
-   # Python extension with only ruviz
-   maturin develop --release --no-default-features --features python,abi3,ruviz
+   # Python extension with the optional plotters backend
+   maturin develop --release --no-default-features --features python,abi3,plotters
 
-   # Add ruviz to the default features
-   maturin develop --release --features ruviz
-
-The ruviz backend needs Rust 1.92 or newer. The default plotters build keeps
-the project MSRV at Rust 1.89. Call ``matplotvite.backend_name()`` to check
-which backend a build uses. The gallery tools fail when
-``MATPLOTVITE_GALLERY_BACKEND`` does not match ``matplotvite.backend_name()``.
+The default ruviz backend needs Rust 1.92 or newer, which is the project MSRV.
+Call ``matplotvite.backend_name()`` to check which backend a build uses. The
+gallery tools fail when ``MATPLOTVITE_GALLERY_BACKEND`` does not match
+``matplotvite.backend_name()``.
 
 Known limits:
 
 - Figure layout and rendering details, such as plot margins and marker sizes,
-  can differ from the default plotters backend. The two backends do not
+  can differ from the optional plotters backend. The two backends do not
   produce identical files.
 - When both the ``plotters`` and ``ruviz`` features are enabled, ruviz takes
   precedence.
 - A ruviz-only build has no direct bitmap path. Raster formats (PNG, WebP
   and EPS) go through SVG rasterisation; the direct path for some opaque PNGs
-  needs the ``plotters`` feature.
+  needs the ``plotters`` feature. The ruviz backend also uses the default
+  margins for ``add_axes`` panels, does not emit SVG ids for artists, and uses
+  box adjustment for equal aspect.
 
 .. toctree::
    :maxdepth: 2

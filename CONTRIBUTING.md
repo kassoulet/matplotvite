@@ -9,7 +9,7 @@ public issue.
 
 ## Development setup
 
-You need Rust 1.89 or newer, Python 3.10 or newer, and a C compiler for the
+You need Rust 1.92 or newer, Python 3.10 or newer, and a C compiler for the
 bundled WebP sources. The extension is built with maturin:
 
 ```bash

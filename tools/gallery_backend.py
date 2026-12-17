@@ -1,8 +1,8 @@
 """Backend label for the generated comparison galleries.
 
-The Python extension contains one rendering backend per build. Set
-`MATPLOTVITE_GALLERY_BACKEND=ruviz` when running the gallery tools against a
-ruviz build so the HTML names that backend; the default stays plotters.
+The Python extension contains one rendering backend per build. The default
+build uses ruviz; set `MATPLOTVITE_GALLERY_BACKEND=plotters` when running the
+gallery tools against a plotters build so the HTML names that backend.
 The tools fail when the requested backend does not match the built extension.
 """
 
@@ -16,12 +16,12 @@ ENV_VAR = "MATPLOTVITE_GALLERY_BACKEND"
 
 
 def expected_backend() -> str:
-    """Return the backend requested by the environment, defaulting to plotters."""
+    """Return the backend requested by the environment, defaulting to ruviz."""
     value = os.environ.get(ENV_VAR, "").strip().lower()
-    if value in {"", "plotters"}:
-        return "plotters"
-    if value == "ruviz":
+    if value in {"", "ruviz"}:
         return "ruviz"
+    if value == "plotters":
+        return "plotters"
     raise ValueError(f"{ENV_VAR} must be 'plotters' or 'ruviz', not {value!r}")
 
 

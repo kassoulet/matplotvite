@@ -12,7 +12,7 @@ categories = ["visualization"]
 publish = false
 
 [features]
-default = ["plotters"]
+default = ["ruviz"]
 plotters = ["matplotvite-core/plotters"]
 ruviz = ["matplotvite-core/ruviz"]
 

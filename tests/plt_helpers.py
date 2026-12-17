@@ -43,9 +43,38 @@ def _png_colour_counts(rows):
 
 
 def _image_box(svg_path):
-    m = re.search(r'<image x="[-\d]+" y="[-\d]+" width="(\d+)" height="(\d+)"',
-                  svg_path.read_text(encoding="utf-8"))
-    return int(m.group(1)), int(m.group(2))
+    text = svg_path.read_text(encoding="utf-8")
+    m = re.search(r'<image x="[-\d]+" y="[-\d]+" width="(\d+)" height="(\d+)"', text)
+    if m is not None:
+        return int(m.group(1)), int(m.group(2))
+    # ruviz draws small images as cells clipped to the axes box.
+    m = re.search(
+        r'<clipPath[^>]*>\s*<rect[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"',
+        text,
+    )
+    assert m is not None, "no image or plot-area box in SVG"
+    return float(m.group(1)), float(m.group(2))
+
+
+def _stroke_width_matches(svg, width):
+    """Match a point linewidth, allowing for ruviz's pixel units."""
+    scale = 100.0 / 72.0 if plt.backend_name() == "ruviz" else 1.0
+    wanted = width * scale
+    return any(
+        abs(float(value) - wanted) <= 0.06
+        for value in re.findall(r'stroke-width="([0-9.]+)"', svg)
+    )
+
+
+def _has_alpha(svg, value, tol=0.01):
+    """Find a colour alpha whether it is an opacity attribute or rgba()."""
+    for m in re.finditer(r'(?:opacity|fill-opacity|stroke-opacity)="([0-9.]+)"', svg):
+        if abs(float(m.group(1)) - value) <= tol:
+            return True
+    for m in re.finditer(r'rgba\([^)]*,\s*([0-9.]+)\)', svg):
+        if abs(float(m.group(1)) - value) <= tol:
+            return True
+    return False
 
 
 def _bump(n=30):

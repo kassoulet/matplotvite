@@ -116,18 +116,21 @@ as well. Every other platform, and the remaining free-threaded ones, installs
 from the sdist. The latest release is 0.7.0, and every later version tag
 publishes automatically.
 
-The optional `ruviz` backend ships as a separate `matplotvite-ruviz` wheel
-distribution. It covers the same stable-ABI platforms as the default wheels,
-plus the free-threaded `cp314-cp314t` wheels for Linux x86_64, macOS (arm64,
-x86_64) and Windows (x64). It installs the same `matplotvite` import name, so
-install either `matplotvite` or `matplotvite-ruviz`, not both:
+The default `matplotvite` wheels use the `ruviz` backend:
+
+```bash
+uv pip install matplotvite
+```
+
+The `matplotvite-ruviz` wheel distribution remains available with the same
+backend and platform coverage, and installs the same `matplotvite` import name,
+so install either `matplotvite` or `matplotvite-ruviz`, not both:
 
 ```bash
 uv pip install matplotvite-ruviz
 ```
 
-No compiler is needed. `matplotvite.backend_name()` returns `"ruviz"` for that
-wheel.
+No compiler is needed. `matplotvite.backend_name()` returns `"ruviz"` for both.
 
 ### Build from source
 
@@ -136,36 +139,27 @@ uv pip install maturin numpy
 maturin develop --release
 ```
 
-The build needs Rust 1.89+ (the MSRV), `maturin`, and CPython with development
+The build needs Rust 1.92+ (the MSRV), `maturin`, and CPython with development
 headers.
 
 ### Plotting backends
 
-The default build uses the `plotters` backend. To install the optional `ruviz`
-backend without compiling, install the `matplotvite-ruviz` wheel above. To build
-with `ruviz` from source, use:
+The default build uses the `ruviz` backend. The optional `plotters` backend
+stays available as a Cargo feature. Build the native builder with plotters:
 
 ```bash
-cargo build -p matplotvite --no-default-features --features ruviz
+cargo build -p matplotvite --no-default-features --features plotters
 ```
 
-For a Python development build, add the `ruviz` feature to the default
-features:
+For a Python development build with plotters:
 
 ```bash
-maturin develop --release --features ruviz
-```
-
-To build the Python extension with only `ruviz`:
-
-```bash
-maturin develop --release --no-default-features --features python,abi3,ruviz
+maturin develop --release --no-default-features --features python,abi3,plotters
 ```
 
 When both `plotters` and `ruviz` are enabled, `ruviz` takes precedence. The
-`ruviz` backend needs Rust 1.92 or newer. The default build keeps its MSRV at
-Rust 1.89. Call `matplotvite.backend_name()` to check which backend a build
-uses.
+`ruviz` backend needs Rust 1.92 or newer, which is the project MSRV. Call
+`matplotvite.backend_name()` to check which backend a build uses.
 
 ### Python support
 
@@ -262,14 +256,14 @@ NumPy.
 |---|---|---|
 | Python runtime | `numpy` | the only required Python package |
 | Native FFI | `pyo3` → CPython, `numpy` crate → NumPy C API | **non-Rust boundary**: CPython and NumPy are C/C++; these crates contain `unsafe` FFI code |
-| Rendering | `plotters` | Rust |
+| Rendering | `ruviz` (default), optional `plotters` | Rust |
 | Rendering | `resvg`, `usvg`, `tiny-skia` | Rust (`tiny-skia` contains some `unsafe` SIMD internals) |
 | Rendering | `svg2pdf`, `pdf-writer`, `png` | Rust |
 | WebP | `webp` → bundled `libwebp-sys` | C library compiled into the extension |
 | Text | `ab_glyph` plus the `usvg`/`svg2pdf` font stack | Rust; only the embedded DejaVu Sans and Geist faces are loaded |
 | Data / parallelism | `ndarray`, `rayon` | Rust |
 | Fonts | DejaVu Sans regular/bold, Geist serif/mono TTFs | Bitstream Vera / OFL, embedded in the binary (see `assets/fonts/`) |
-| Build | Rust 1.89+ (MSRV), `maturin`, CPython (with development headers) | NumPy is only needed to import the built module |
+| Build | Rust 1.92+ (MSRV), `maturin`, CPython (with development headers) | NumPy is only needed to import the built module |
 
 The font stack also pulls in `fontdb`, `ttf-parser`, `rustybuzz`, `subsetter`,
 `libc` and `memmap2` indirectly. They are not direct dependencies and need no
@@ -526,14 +520,14 @@ To run the benchmark suite and the visual comparison:
 ```bash
 python tools/benchmark.py
 python tools/benchmark.py --both \
-  --plotters-python .venv/bin/python --ruviz-python .venv-ruviz/bin/python
+  --plotters-python .venv-plotters/bin/python
 python tools/visual_compare.py visual --json visual_diff.json
 ```
 
 The `--both` command measures both builds in separate processes and writes the
 combined data to `tools/benchmarks_data.json`, plus `dist/benchmarks.html` and
-`dist/benchmark_scaling.png`. The current Python is used for plotters unless
-`--plotters-python` is given. Add `--quick` for a faster check. If one backend
+`dist/benchmark_scaling.png`. The current Python is used for ruviz unless
+`--ruviz-python` is given. Add `--quick` for a faster check. If one backend
 cannot run a case, the case is skipped and shown as `n/a` on the page.
 
 The visual comparison renders every gallery example with both matplotlib and
@@ -543,8 +537,8 @@ dependency is missing, so it covers the same material as the gallery. CI
 uploads `visual_diff.json` together with a side-by-side HTML gallery. With
 `--format svg`, both sides are exported as SVG first; the Pages build uses this
 to write `dist/svg-comparison.html`, which the galleries page links to. It also
-writes `dist/svg-comparison-ruviz.html` from `dist/visual-svg-ruviz` when the
-ruviz backend gallery was generated.
+writes `dist/svg-comparison-plotters.html` from `dist/visual-svg-plotters` when
+the plotters backend gallery was generated.
 
 ### Harvested comparison galleries
 
@@ -563,15 +557,16 @@ python tools/harvest_seaborn.py --out dist/seaborn-gallery
 
 Each command writes an `index.html` and a `manifest.json`. The baseline gallery
 copies its reference images next to the page, so the page still works when the
-folder is moved. To generate the comparison galleries with the ruviz backend,
-build the extension with `maturin develop --release --no-default-features --features
-python,abi3,ruviz`, set `MATPLOTVITE_GALLERY_BACKEND=ruviz`, and use the same
-commands with `-ruviz` output directories (for example
-`--out dist/mpl-corpus-ruviz`, `--out dist/mpl-examples-ruviz` and
-`dist/visual-svg-ruviz`). The gallery tools fail when
+folder is moved. The default ruviz build uses those commands directly. To
+generate the comparison galleries with the optional plotters backend, build the
+extension with `maturin develop --release --no-default-features --features
+python,abi3,plotters`, set `MATPLOTVITE_GALLERY_BACKEND=plotters`, and use the
+same commands with `-plotters` output directories (for example
+`--out dist/mpl-corpus-plotters`, `--out dist/mpl-examples-plotters` and
+`dist/visual-svg-plotters`). The gallery tools fail when
 `MATPLOTVITE_GALLERY_BACKEND` does not match `matplotvite.backend_name()`. The
-Pages build runs both backends and links the ruviz gallery beside each default
-gallery.
+Pages build runs both backends and links the plotters gallery beside each
+default gallery.
 
 Results on the matplotlib 3.11.2 checkout used here:
 
@@ -690,7 +685,7 @@ hand-assembled PDF path is not changed on its own.
 CI also runs `cargo deny check` to enforce the licence, duplicate-version,
 banned-crate and registry-source policies. The `svg2pdf 0.13` dependency tree
 is the one documented exception to the duplicate-version rule. The MSRV check
-compiles with Rust 1.89.
+compiles with Rust 1.92.
 
 ## Contributing
 

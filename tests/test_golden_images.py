@@ -10,6 +10,7 @@ from __future__ import annotations
 import pathlib
 
 import golden_scenes
+import matplotvite as plt
 import pytest
 
 # `tools.visual_compare` imports matplotlib at module level, and the wheel test
@@ -18,6 +19,12 @@ import pytest
 pytest.importorskip("matplotlib")
 
 from tools.visual_compare import compare_images
+
+# The shared goldens were rendered by plotters; a ruviz build draws differently
+# and matches its own geometry tests in test_ruviz_backend.py instead.
+if plt.backend_name() != "plotters":
+    pytest.skip("shared goldens were rendered by the plotters backend",
+                allow_module_level=True)
 
 GOLDEN_DIR = pathlib.Path(__file__).resolve().parent / "golden"
 SCENES = golden_scenes.read_manifest()

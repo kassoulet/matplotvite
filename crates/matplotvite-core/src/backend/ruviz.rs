@@ -171,8 +171,6 @@ fn native_marker_style(marker: Marker) -> Option<MarkerStyle> {
         Marker::TriangleUp => MarkerStyle::Triangle,
         Marker::TriangleDown => MarkerStyle::TriangleDown,
         Marker::Diamond => MarkerStyle::Diamond,
-        Marker::Plus => MarkerStyle::Plus,
-        Marker::Cross => MarkerStyle::Cross,
         _ => return None,
     })
 }
@@ -257,7 +255,7 @@ fn marker_svg(
                 let (bx, by) = map(b);
                 let _ = writeln!(
                     out,
-                    "<line x1=\"{ax:.2}\" y1=\"{ay:.2}\" x2=\"{bx:.2}\" y2=\"{by:.2}\" {} stroke-width=\"{stroke_width:.2}\"/>",
+                    "<polyline points=\"{ax:.2},{ay:.2} {bx:.2},{by:.2}\" fill=\"none\" {} stroke-width=\"{stroke_width:.2}\"/>",
                     svg_paint(edge, "stroke")
                 );
             }
@@ -3655,11 +3653,58 @@ fn decoration_svg(size: (u32, u32), decorations: &FigureDecorations<'_>, dpi: f6
             s.family,
         ));
     }
-    for (x, y, text, color, size, ha, va, _bbox, rotation, family, offset) in decorations.texts {
+    for (x, y, text, color, size, ha, va, bbox, rotation, family, offset) in decorations.texts {
         let px = size.max(1.0) * dpi / 72.0;
+        let tx = x * w + offset.0 * dpi / 72.0;
+        let ty = (1.0 - y) * h - offset.1 * dpi / 72.0;
+        if let Some(bb) = bbox {
+            let lines: Vec<&str> = text
+                .split('\n')
+                .map(|line| line.trim_end_matches('\r'))
+                .collect();
+            let line_h = px * 1.2;
+            let total_h = line_h * lines.len().saturating_sub(1) as f64;
+            let pad = bb.pad.max(0.0) * px;
+            let width = lines
+                .iter()
+                .map(|line| crate::fonts::text_width(line, px))
+                .fold(0.0, f64::max);
+            let height = line_h * lines.len() as f64;
+            let left = match ha.as_str() {
+                "center" => tx - width / 2.0,
+                "right" => tx - width,
+                _ => tx,
+            };
+            let top = match va.as_str() {
+                "top" => ty,
+                "center" => ty - total_h / 2.0 - px / 2.0,
+                "bottom" => ty - total_h - px,
+                _ => ty - px,
+            };
+            let fill = bb
+                .facecolor
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(255, 255, 255, 0.0));
+            let stroke = bb
+                .edgecolor
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(0, 0, 0, 0.0));
+            let rx = if bb.rounded { 3.0 } else { 0.0 };
+            out.push_str(&format!(
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"{rx:.1}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\"/>\n",
+                left - pad,
+                top - pad,
+                width + 2.0 * pad,
+                height + 2.0 * pad,
+                svg_rgb(fill),
+                (fill.3 * bb.alpha).clamp(0.0, 1.0),
+                svg_rgb(stroke),
+                (stroke.3 * bb.alpha).clamp(0.0, 1.0)
+            ));
+        }
         out.push_str(&svg_text_element(
-            x * w + offset.0 * dpi / 72.0,
-            (1.0 - y) * h - offset.1 * dpi / 72.0,
+            tx,
+            ty,
             text,
             color.rgba(),
             px,

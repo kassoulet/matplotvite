@@ -145,8 +145,8 @@ def generate_benchmarks_html(bench_data: dict[str, object]) -> str:
     <p class="hero-subtitle">
       End-to-end wall-clock time for data transfer, layout, rasterization or
       vector serialization, and writing the output file. Measurements compare
-      Matplotvite's plotters backend (the default), the ruviz backend, and
-      matplotlib's Agg backend on the same figures and data.
+      Matplotvite's ruviz backend (the default), the optional plotters backend,
+      and matplotlib's Agg backend on the same figures and data.
     </p>
     <ul class="hero-meta">
       <li>Single Linux x86_64 host</li>

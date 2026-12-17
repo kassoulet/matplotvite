@@ -244,6 +244,7 @@ pub fn figure_background(transparent: bool, facecolor: Option<RGBAColor>) -> Opt
 }
 
 /// The body of an SVG document, without its root tag.
+#[cfg(feature = "plotters")]
 pub(crate) fn svg_body(svg: &str) -> &str {
     let Some(start) = svg.find('>') else {
         return "";

@@ -10,11 +10,11 @@ readme = "../../README.md"
 publish = false
 
 [features]
-# Default builds use plotters, so existing output and golden images stay the
-# same. Select `--no-default-features --features ruviz` for the ruviz backend.
-# The extension enables `python` only to derive the PyO3 extraction traits used
-# at the FFI boundary.
-default = ["plotters"]
+# Default builds use ruviz. Select `--no-default-features --features plotters`
+# for the optional plotters backend. When both features are enabled, ruviz
+# takes precedence. The extension enables `python` only to derive the PyO3
+# extraction traits used at the FFI boundary.
+default = ["ruviz"]
 python = ["dep:pyo3", "dep:numpy"]
 plotters = ["dep:plotters", "dep:plotters-backend"]
 ruviz = ["dep:ruviz"]

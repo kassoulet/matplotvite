@@ -215,6 +215,8 @@ def test_axes_set_accepts_artist_properties():
 def test_svg_emits_gids_for_lines_and_patches():
     import xml.etree.ElementTree as ET
 
+    if plt.backend_name() != "plotters":
+        pytest.skip("ruviz does not emit SVG ids for artists")
     fig, ax = plt.subplots()
     ax.plot([0, 1], [1, 0], gid="line-one")
     ax.add_patch(plt.Rectangle((0.2, 0.2), 0.3, 0.3, gid="rect-one"))

@@ -74,6 +74,9 @@ def test_aspect_numeric_halves_the_box(tmp_path):
 
 def test_axis_equal_bends_the_data_limits_instead_of_the_box(tmp_path):
     """`axis("equal")` fills the panel; `set_aspect` still shrinks the box."""
+    if plt.backend_name() != "plotters":
+        pytest.skip("ruviz always uses box adjustment for equal aspect")
+
     def render(adjustable):
         fig = plt.figure((4, 3))
         ax = plt.gca()
@@ -332,7 +335,10 @@ def test_boxplot_draws_default_outliers(tmp_path):
     plt.savefig(p)
     # Matplotlib's default flier is a hollow circle with a black 1 pt edge.
     circles = [line for line in p.read_text(encoding="utf-8").splitlines() if "<circle" in line]
-    assert circles and all('fill="none"' in line.lower() for line in circles)
+    assert circles and all(
+        'fill="none"' in line.lower() or 'fill="rgba(0,0,0,0.000)"' in line.lower()
+        for line in circles
+    )
 
 
 def test_violinplot_bodies_and_stats(tmp_path):

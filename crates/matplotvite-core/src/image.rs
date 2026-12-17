@@ -2,7 +2,9 @@ use ndarray::ArrayViewD;
 use rayon::prelude::*;
 
 use crate::color::Cmap;
-use crate::model::{ImageItem, PngCompression};
+#[cfg(feature = "plotters")]
+use crate::model::ImageItem;
+use crate::model::PngCompression;
 
 /// Upper bound on `imshow` pixels, matching the figure-canvas budget. Without
 /// it a huge array could ask `Pixmap::new` for an allocation that aborts the
@@ -64,6 +66,7 @@ pub(crate) fn image_value_range(
 
 /// Matplotlib's `antialiased` keeps nearest sampling until an image is shrunk
 /// by more than 3x, where it filters to avoid aliasing.
+#[cfg(feature = "plotters")]
 fn needs_box_filter(source_width: u32, source_height: u32, width: u32, height: u32) -> bool {
     width > 0
         && height > 0
@@ -71,6 +74,7 @@ fn needs_box_filter(source_width: u32, source_height: u32, width: u32, height: u
 }
 
 /// Area-average a premultiplied source pixmap into the requested size.
+#[cfg(feature = "plotters")]
 fn resample_area(
     source: &tiny_skia::Pixmap,
     width: u32,
@@ -120,6 +124,7 @@ fn resample_area(
 }
 
 /// Convert an `imshow` array into premultiplied RGBA pixels.
+#[cfg(feature = "plotters")]
 pub fn image_pixmap(item: &ImageItem) -> Result<tiny_skia::Pixmap, String> {
     let (arr, cmap, vmin, vmax, _, _, opacity, _interpolation) = item;
     image_pixmap_parts(arr.as_array(), *cmap, *vmin, *vmax, *opacity)
@@ -238,6 +243,7 @@ pub fn image_pixmap_parts(
 
 /// Encode an axes image at the size it will occupy, box-filtering
 /// `antialiased` images that are shrunk by more than 3x.
+#[cfg(feature = "plotters")]
 pub fn image_png_for_size(item: &ImageItem, width: u32, height: u32) -> Result<Vec<u8>, String> {
     let (arr, _, _, _, _, _, opacity, interpolation) = item;
     let shape = arr.as_array().shape().to_vec();
@@ -272,6 +278,7 @@ pub fn image_png_parts(
 /// Flatten an image into opaque RGB at the requested size, blending its alpha
 /// over the axes background. The direct bitmap path uses this instead of
 /// encoding a PNG and handing it to resvg.
+#[cfg(feature = "plotters")]
 pub fn image_rgb(
     item: &ImageItem,
     width: u32,
@@ -290,6 +297,7 @@ pub fn image_rgb(
 }
 
 /// Flatten a premultiplied pixmap over the axes background at the target size.
+#[cfg(feature = "plotters")]
 fn rgba_to_rgb(
     pm: &tiny_skia::Pixmap,
     width: u32,
@@ -321,7 +329,7 @@ fn rgba_to_rgb(
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "plotters"))]
 mod tests {
     use super::*;
 

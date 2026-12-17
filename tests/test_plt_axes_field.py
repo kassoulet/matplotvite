@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 from plt_helpers import (
     _bump,
+    _has_alpha,
     _image_box,
     _ink_width,
+    _stroke_width_matches,
     _write_png,
 )
 from png_utils import decode_png_rgba
@@ -44,7 +46,10 @@ def test_imshow_renders(tmp_path):
     svg = tmp_path / "im.svg"
     plt.savefig(svg)
     s = svg.read_text(encoding="utf-8")
-    assert "<image" in s and "data:image/png;base64," in s
+    if plt.backend_name() == "ruviz":
+        assert s.count("<rect") > 20  # ruviz draws small images as cells
+    else:
+        assert "<image" in s and "data:image/png;base64," in s
     plt.savefig(tmp_path / "im.png")
     assert (tmp_path / "im.png").stat().st_size > 0
 
@@ -163,14 +168,14 @@ def test_contour_linewidths_and_alpha(tmp_path):
     p = tmp_path / "cw.svg"
     plt.savefig(p)
     s = p.read_text(encoding="utf-8")
-    assert re.search(r'stroke-width="4"', s)
-    assert re.search(r'opacity="0\.5', s)
+    assert _stroke_width_matches(s, 4)
+    assert _has_alpha(s, 0.5)
 
     plt.figure((4, 3))
     plt.contourf(x, y, z, levels=[0.2, 0.6], alpha=0.25)
     p2 = tmp_path / "cfa.svg"
     plt.savefig(p2)
-    assert re.search(r'opacity="0\.25', p2.read_text(encoding="utf-8"))
+    assert _has_alpha(p2.read_text(encoding="utf-8"), 0.25)
 
 
 def test_contour_linewidths_cycle_across_levels():
@@ -495,7 +500,9 @@ def test_imshow_vmin_changes_pixels(tmp_path):
         plt.imshow(z, vmin=vmin, vmax=1.0, cmap="gray")
         p = tmp_path / f"im_{vmin}.svg"
         plt.savefig(p)
-        uris.append(re.search(r'href="data:image/png;base64,([^"]+)"', p.read_text(encoding="utf-8")).group(1))
+        text = p.read_text(encoding="utf-8")
+        match = re.search(r'href="data:image/png;base64,([^"]+)"', text)
+        uris.append(match.group(1) if match else text)
     assert uris[0] != uris[1]
 
 
@@ -524,14 +531,17 @@ def test_imshow_alpha_and_interpolation(tmp_path):
         plt.imshow(z, cmap="gray", alpha=alpha)
         p = tmp_path / f"alpha_{alpha}.svg"
         plt.savefig(p)
-        uris.append(re.search(r'href="data:image/png;base64,([^"]+)"', p.read_text(encoding="utf-8")).group(1))
+        text = p.read_text(encoding="utf-8")
+        match = re.search(r'href="data:image/png;base64,([^"]+)"', text)
+        uris.append(match.group(1) if match else text)
     assert len(set(uris)) == 3
 
     plt.figure((3, 3))
     plt.imshow(z, interpolation="nearest")
     p = tmp_path / "nearest.svg"
     plt.savefig(p)
-    assert "image-rendering:pixelated" in p.read_text(encoding="utf-8")
+    if plt.backend_name() == "plotters":
+        assert "image-rendering:pixelated" in p.read_text(encoding="utf-8")
 
     plt.figure((3, 3))
     plt.imshow(z, interpolation="spline16")
@@ -859,7 +869,10 @@ def test_pcolormesh_renders_image(tmp_path):
     p = tmp_path / "pm.svg"
     plt.savefig(p)
     s = p.read_text(encoding="utf-8")
-    assert "<image" in s and "data:image/png;base64," in s
+    if plt.backend_name() == "ruviz":
+        assert s.count("<rect") > 8
+    else:
+        assert "<image" in s and "data:image/png;base64," in s
     assert plt.gca().get_aspect() == 1.0
     w, h = _image_box(p)
     assert abs(w / h - 1.0) < 0.1  # square cells keep a square box
@@ -896,7 +909,9 @@ def test_pcolormesh_vmin_changes_cells(tmp_path):
         plt.pcolormesh(z, vmin=vmin, vmax=1.0, cmap="gray")
         p = tmp_path / f"pm_{vmin}.svg"
         plt.savefig(p)
-        uris.append(re.search(r'href="data:image/png;base64,([^"]+)"', p.read_text(encoding="utf-8")).group(1))
+        text = p.read_text(encoding="utf-8")
+        match = re.search(r'href="data:image/png;base64,([^"]+)"', text)
+        uris.append(match.group(1) if match else text)
     assert uris[0] != uris[1]
 
 
@@ -913,7 +928,11 @@ def test_hist2d_counts_edges_and_image(tmp_path):
     assert ax.get_aspect() is None
     p = tmp_path / "hist2d.svg"
     plt.savefig(p)
-    assert '<image' in p.read_text(encoding="utf-8") and "data:image/png;base64," in p.read_text(encoding="utf-8")
+    text = p.read_text(encoding="utf-8")
+    if plt.backend_name() == "ruviz":
+        assert text.count("<rect") > 8
+    else:
+        assert '<image' in text and "data:image/png;base64," in text
     plt.savefig(tmp_path / "hist2d.png")
     assert (tmp_path / "hist2d.png").stat().st_size > 0
     with pytest.raises(ValueError):

@@ -346,13 +346,13 @@ def generate_comparison_html(samples_info: list[dict[str, object]], mpl_availabl
 
 SVG_COMPARISON_DIR = "visual-svg"
 SVG_COMPARISON_PAGES = (
-    (SVG_COMPARISON_DIR, "matplotvite", "svg-comparison.html", "plotters"),
-    ("visual-svg-ruviz", "matplotvite (ruviz)", "svg-comparison-ruviz.html", "ruviz"),
+    (SVG_COMPARISON_DIR, "matplotvite (ruviz)", "svg-comparison.html", "ruviz"),
+    ("visual-svg-plotters", "matplotvite", "svg-comparison-plotters.html", "plotters"),
 )
 
-RUVIZ_GALLERY_DIRS = {
-    "mpl-corpus": "mpl-corpus-ruviz",
-    "mpl-examples": "mpl-examples-ruviz",
+PLOTTERS_GALLERY_DIRS = {
+    "mpl-corpus": "mpl-corpus-plotters",
+    "mpl-examples": "mpl-examples-plotters",
 }
 
 def generate_svg_comparison_html(out_dir: Path,
@@ -493,9 +493,9 @@ def generate_galleries_html(out_dir: Path) -> str:
         )
     for title, directory, description in GALLERY_PAGES:
         manifest = out_dir / directory / "manifest.json"
-        ruviz_directory = RUVIZ_GALLERY_DIRS.get(directory)
-        ruviz_manifest = (out_dir / ruviz_directory / "manifest.json"
-                          if ruviz_directory else None)
+        plotters_directory = PLOTTERS_GALLERY_DIRS.get(directory)
+        plotters_manifest = (out_dir / plotters_directory / "manifest.json"
+                             if plotters_directory else None)
         actions = []
         if manifest.exists():
             meta = _manifest_meta(manifest)
@@ -504,12 +504,12 @@ def generate_galleries_html(out_dir: Path) -> str:
                 'Open gallery</a>')
         else:
             meta = "No manifest found"
-        if ruviz_manifest is not None and ruviz_manifest.exists():
+        if plotters_manifest is not None and plotters_manifest.exists():
             if not actions:
-                meta = _manifest_meta(ruviz_manifest)
+                meta = _manifest_meta(plotters_manifest)
             actions.append(
-                f'<a class="btn btn-secondary" href="{html.escape(ruviz_manifest.parent.name)}/index.html">'
-                'Open ruviz gallery</a>')
+                f'<a class="btn btn-secondary" href="{html.escape(plotters_manifest.parent.name)}/index.html">'
+                'Open plotters gallery</a>')
         action = (" ".join(actions) if actions
                   else '<span class="gallery-missing">Not generated in this build.</span>')
         cards.append(
@@ -529,7 +529,7 @@ def generate_galleries_html(out_dir: Path) -> str:
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Matplotvite — Comparison galleries</title>
-  <meta name="description" content="Generated Matplotlib baseline, Matplotlib example, and Seaborn comparison galleries for the plotters and ruviz backends.">
+  <meta name="description" content="Generated Matplotlib baseline, Matplotlib example, and Seaborn comparison galleries for the ruviz and plotters backends.">
   <style>
     {shared_css()}
     .galleries-hero {{ padding-bottom: 2rem; }}
@@ -551,8 +551,8 @@ def generate_galleries_html(out_dir: Path) -> str:
     <p class="hero-subtitle">
       These pages are rebuilt from the pinned Matplotlib and Seaborn sources on
       every Pages deployment. They are the API-gap work queue, not curated examples.
-      The rendered comparison galleries are available for both the default plotters
-      backend and the ruviz backend.
+      The rendered comparison galleries are available for both the default ruviz
+      backend and the optional plotters backend.
     </p>
   </header>
   <main>

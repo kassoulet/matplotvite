@@ -44,20 +44,20 @@ jobs:
           . .venv/bin/activate
           uv pip install --require-hashes -r .github/requirements/build.txt \
             -r .github/requirements/test.txt -r .github/requirements/corpus.txt
-          mkdir -p /tmp/wheels/plotters
-          maturin build --release --out /tmp/wheels/plotters
-          uv pip install --no-deps /tmp/wheels/plotters/matplotvite-*.whl
+          mkdir -p /tmp/wheels/default
+          maturin build --release --out /tmp/wheels/default
+          uv pip install --no-deps /tmp/wheels/default/matplotvite-*.whl
 
-      - name: Build matplotvite with the ruviz backend
+      - name: Build matplotvite with the plotters backend
         run: |
-          python -m venv .venv-ruviz
-          . .venv-ruviz/bin/activate
+          python -m venv .venv-plotters
+          . .venv-plotters/bin/activate
           uv pip install --require-hashes -r .github/requirements/build.txt \
             -r .github/requirements/test.txt -r .github/requirements/corpus.txt
-          mkdir -p /tmp/wheels/ruviz
-          maturin build --release --no-default-features --features python,abi3,ruviz \
-            --out /tmp/wheels/ruviz
-          uv pip install --no-deps /tmp/wheels/ruviz/matplotvite-*.whl
+          mkdir -p /tmp/wheels/plotters
+          maturin build --release --no-default-features --features python,abi3,plotters \
+            --out /tmp/wheels/plotters
+          uv pip install --no-deps /tmp/wheels/plotters/matplotvite-*.whl
 
       - name: Build the API reference
         run: |
@@ -84,6 +84,7 @@ jobs:
       - name: Generate comparison galleries
         env:
           MPLBACKEND: Agg
+          MATPLOTVITE_GALLERY_BACKEND: ruviz
         run: |
           . .venv/bin/activate
           python tools/harvest_matplotlib.py --source /tmp/mpl-sdist --out dist/mpl-corpus
@@ -91,15 +92,15 @@ jobs:
           python tools/harvest_seaborn.py --source /tmp/sns-src --out dist/seaborn-gallery
           python tools/visual_compare.py dist/visual-svg --format svg
 
-      - name: Generate ruviz comparison galleries
+      - name: Generate plotters comparison galleries
         env:
           MPLBACKEND: Agg
-          MATPLOTVITE_GALLERY_BACKEND: ruviz
+          MATPLOTVITE_GALLERY_BACKEND: plotters
         run: |
-          . .venv-ruviz/bin/activate
-          python tools/harvest_matplotlib.py --source /tmp/mpl-sdist --out dist/mpl-corpus-ruviz
-          python tools/harvest_matplotlib.py --examples /tmp/mpl-src --out dist/mpl-examples-ruviz
-          python tools/visual_compare.py dist/visual-svg-ruviz --format svg
+          . .venv-plotters/bin/activate
+          python tools/harvest_matplotlib.py --source /tmp/mpl-sdist --out dist/mpl-corpus-plotters
+          python tools/harvest_matplotlib.py --examples /tmp/mpl-src --out dist/mpl-examples-plotters
+          python tools/visual_compare.py dist/visual-svg-plotters --format svg
 
       - name: Render the gallery assets
         env:

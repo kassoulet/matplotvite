@@ -53,9 +53,16 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
-- The minimum supported Rust version is 1.89, because `usvg` 0.51 requires it.
-  `usvg` 0.51 takes the font database as a resolver next to the options now,
-  instead of a field inside them.
+- **Breaking:** the default build now uses the `ruviz` backend. The wheels
+  published as `matplotvite` use ruviz; `plotters` stays available as an
+  optional Cargo feature (`--no-default-features --features plotters` for the
+  native builder, `--no-default-features --features python,abi3,plotters` for
+  the Python extension). When both features are enabled, ruviz takes
+  precedence. The separate `matplotvite-ruviz` distribution keeps working.
+- The minimum supported Rust version is 1.92, because the default ruviz
+  backend requires it and `usvg` 0.51 requires 1.89. `usvg` 0.51 takes the
+  font database as a resolver next to the options now, instead of a field
+  inside them.
 - **Breaking:** date numbers count days from Matplotlib's epoch,
   1970-01-01, rather than from year 1, so `date2num` and `num2date` give the
   same values as Matplotlib, and `set_epoch` moves the origin. `num2date` keeps
