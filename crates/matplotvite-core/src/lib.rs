@@ -3,6 +3,7 @@
 mod backend;
 #[doc(hidden)]
 pub mod bench;
+mod cache;
 pub mod cmap_data;
 pub mod color;
 mod contour;

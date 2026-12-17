@@ -17,6 +17,7 @@ use ruviz::prelude::*;
 use ruviz::render::LineStyle as RuvizLineStyle;
 use ruviz::render::MarkerStyle;
 
+use crate::cache::{cached, PanelCache};
 use crate::color::RGBAColor;
 use crate::contour::{clip_band, contour_polylines, contour_segments};
 use crate::export::{
@@ -25,7 +26,10 @@ use crate::export::{
 };
 use crate::fonts::SANS_FAMILY;
 use crate::image::base64;
-use crate::layout::{auto_ticks, auto_ticks_for, axis_bounds, panel_ranges, tick_target};
+use crate::layout::{
+    auto_ticks, auto_ticks_for, axis_bounds, log_label, minor_grid_values, panel_ranges,
+    tick_format, tick_label, tick_target,
+};
 use crate::marker::{draw_circle_raster_fast, draw_marker_raster, marker_shape, MarkerShape};
 use crate::model::{
     legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker,
@@ -49,43 +53,9 @@ use panel::*;
 mod legend;
 use legend::*;
 
-pub(super) struct RuvizPanelCache {
-    entries: HashMap<String, Arc<(String, String)>>,
-    bytes: usize,
-}
+type PanelSvg = (String, String);
 
-impl RuvizPanelCache {
-    const MAX_BYTES: usize = 64 * 1024 * 1024;
-    const MAX_ENTRIES: usize = 256;
-
-    pub(super) fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            bytes: 0,
-        }
-    }
-
-    pub(super) fn get(&self, key: &str) -> Option<Arc<(String, String)>> {
-        self.entries.get(key).cloned()
-    }
-
-    pub(super) fn insert(&mut self, key: String, body: String, texts: String) {
-        let bytes = body.len() + texts.len();
-        if bytes > Self::MAX_BYTES {
-            return;
-        }
-        if self.bytes.saturating_add(bytes) > Self::MAX_BYTES
-            || self.entries.len() >= Self::MAX_ENTRIES
-        {
-            self.entries.clear();
-            self.bytes = 0;
-        }
-        self.bytes += bytes;
-        self.entries.insert(key, Arc::new((body, texts)));
-    }
-}
-
-pub(super) static RUVIZ_PANEL_CACHE: OnceLock<Mutex<RuvizPanelCache>> = OnceLock::new();
+static RUVIZ_PANEL_CACHE: OnceLock<Mutex<PanelCache<PanelSvg>>> = OnceLock::new();
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cached_panel_svg(
@@ -113,17 +83,11 @@ pub(super) fn cached_panel_svg(
         offset.1,
         dpi.to_bits()
     );
-    let cache = RUVIZ_PANEL_CACHE.get_or_init(|| Mutex::new(RuvizPanelCache::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(hit) = guard.get(&key) {
-            return Ok(hit);
-        }
-    }
-    let (body, texts) = render_panel_svg(p, width, height, size, panel_index, offset)?;
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(key, body.clone(), texts.clone());
-    }
-    Ok(Arc::new((body, texts)))
+    cached(&RUVIZ_PANEL_CACHE, &key, || {
+        let (body, texts) = render_panel_svg(p, width, height, size, panel_index, offset)?;
+        let bytes = body.len() + texts.len();
+        Ok(((body, texts), bytes))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

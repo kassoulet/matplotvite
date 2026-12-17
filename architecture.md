@@ -157,8 +157,11 @@ stay on the SVG path, where resvg applies the full vector rendering.
 ## Drawing and layout
 
 `layout.rs` turns data and explicit limits into finite axis ranges, applies the
-matplotlib-style padding rule, and computes tick positions and labels. It also
-handles logarithmic scales and the figure/axes panel rectangles.
+matplotlib-style padding rule, and computes tick positions and labels; the tick
+label formatting (`TickFormat`, `tick_format`, `tick_label`, `log_label`) lives
+here too so both backends share it. It also handles logarithmic scales and the
+figure/axes panel rectangles. `cache.rs` holds the generic, byte-bounded panel
+fragment cache (`PanelCache<T>`, `cached`) used by both backends.
 
 Colorbar requests travel as panel metadata (`cmap`, `vmin`, `vmax`, `label`,
 orientation, axis scale, display limits, `extend` geometry and `extendfrac`

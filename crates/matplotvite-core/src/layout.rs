@@ -317,6 +317,97 @@ pub fn tick_target(pixels: f64, pixels_per_label: f64) -> usize {
     ((pixels / pixels_per_label.max(1.0)).round() as usize).clamp(3, 8)
 }
 
+/// One label style for every tick on an axis. Using the widest precision in
+/// the tick set keeps whole numbers aligned with fractional neighbours
+/// (`0.5, 1.0, 1.5`) instead of mixing `0.5` with `1`.
+#[derive(Clone, Copy)]
+pub struct TickFormat {
+    pub decimals: usize,
+    pub scientific: bool,
+}
+
+/// Minor tick positions: four intervals per major tick, excluding majors.
+pub fn minor_grid_values(major: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    if major.len() < 2 {
+        return Vec::new();
+    }
+    let step = (major[1] - major[0]).abs() / 4.0;
+    if !step.is_finite() || step <= 0.0 || !lo.is_finite() || !hi.is_finite() {
+        return Vec::new();
+    }
+    let mut values = Vec::new();
+    let mut value = (lo / step).ceil() * step;
+    while value <= hi && values.len() < 256 {
+        if !major
+            .iter()
+            .any(|major| (major - value).abs() <= step * 1.0e-6)
+        {
+            values.push(value);
+        }
+        value += step;
+    }
+    values
+}
+
+/// Decimal places needed to write every value in `values` without float noise.
+fn tick_decimals(values: &[f64]) -> usize {
+    values
+        .iter()
+        .map(|&v| {
+            let mut a = v.abs();
+            if !a.is_finite() {
+                return 0;
+            }
+            let mut decimals = 0;
+            while decimals < 4 && (a - a.round()).abs() > 1e-9 {
+                a *= 10.0;
+                decimals += 1;
+            }
+            decimals
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+pub fn tick_format(values: &[f64]) -> TickFormat {
+    // A single out-of-range magnitude makes the whole axis scientific; mixing
+    // plain and scientific labels on one axis is the same inconsistency.
+    let scientific = values
+        .iter()
+        .any(|&v| v != 0.0 && !(1e-3..1e5).contains(&v.abs()));
+    TickFormat {
+        decimals: tick_decimals(values),
+        scientific,
+    }
+}
+
+/// Tick label for a linear axis: short, without float noise.
+pub fn tick_label(v: f64, format: TickFormat) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    let label = if format.scientific {
+        format!("{v:.2e}")
+    } else {
+        format!("{v:.prec$}", prec = format.decimals)
+    };
+    label
+        .strip_prefix('-')
+        .map(|rest| format!("−{rest}"))
+        .unwrap_or(label)
+}
+
+/// Tick label for a log coordinate: base^v written as a plain number.
+pub fn log_label(v: f64, base: f64) -> String {
+    let value = base.powf(v);
+    if !(1e-4..1e5).contains(&value) {
+        format!("{value:.0e}")
+    } else {
+        format!("{value:.4}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

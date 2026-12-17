@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 #[cfg(feature = "plotters")]
-use std::collections::VecDeque;
-#[cfg(feature = "plotters")]
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
@@ -14,6 +12,8 @@ use plotters::style::IntoFont;
 #[cfg(feature = "plotters")]
 use rayon::prelude::*;
 
+#[cfg(feature = "plotters")]
+use crate::cache::{cached, PanelCache};
 use crate::color::RGBAColor;
 #[cfg(feature = "plotters")]
 use crate::draw::{draw_figure_legend, draw_label, draw_panel, text_px};
@@ -283,57 +283,6 @@ struct PanelFragment {
     legend: Vec<LegendEntry>,
 }
 
-/// A full SVG fragment can be megabytes for a dense scatter, so entry count
-/// alone is not a useful bound. Evict oldest insertions once either the entry
-/// or byte budget is reached; one oversized fragment is simply not cached.
-#[cfg(feature = "plotters")]
-struct PanelCache {
-    entries: HashMap<String, Arc<PanelFragment>>,
-    order: VecDeque<String>,
-    bytes: usize,
-}
-
-#[cfg(feature = "plotters")]
-impl PanelCache {
-    const MAX_BYTES: usize = 64 * 1024 * 1024;
-    const MAX_ENTRIES: usize = 256;
-
-    fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-            bytes: 0,
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<Arc<PanelFragment>> {
-        self.entries.get(key).cloned()
-    }
-
-    fn insert(&mut self, key: String, fragment: Arc<PanelFragment>) {
-        let bytes = fragment_bytes(&fragment);
-        if bytes > Self::MAX_BYTES {
-            return;
-        }
-        while !self.order.is_empty()
-            && (self.bytes + bytes > Self::MAX_BYTES || self.entries.len() >= Self::MAX_ENTRIES)
-        {
-            let Some(old_key) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(old) = self.entries.remove(&old_key) {
-                self.bytes = self.bytes.saturating_sub(fragment_bytes(&old));
-            }
-        }
-        if let Some(old) = self.entries.insert(key.clone(), fragment) {
-            self.bytes = self.bytes.saturating_sub(fragment_bytes(&old));
-        } else {
-            self.order.push_back(key);
-        }
-        self.bytes += bytes;
-    }
-}
-
 #[cfg(feature = "plotters")]
 fn fragment_bytes(fragment: &PanelFragment) -> usize {
     fragment.body.len()
@@ -346,7 +295,7 @@ fn fragment_bytes(fragment: &PanelFragment) -> usize {
 }
 
 #[cfg(feature = "plotters")]
-static PANEL_CACHE: OnceLock<Mutex<PanelCache>> = OnceLock::new();
+static PANEL_CACHE: OnceLock<Mutex<PanelCache<PanelFragment>>> = OnceLock::new();
 
 /// Draw one panel into a full-size transparent SVG and return its body. Each
 /// fragment uses absolute canvas coordinates, so the bodies can simply be
@@ -510,17 +459,11 @@ fn cached_panel_fragment(
         return panel_fragment(size, grid, p, top_pad, raster_scatter).map(Arc::new);
     }
     let key = fragment_key(size, grid, p, top_pad, raster_scatter);
-    let cache = PANEL_CACHE.get_or_init(|| Mutex::new(PanelCache::new()));
-    if let Ok(guard) = cache.lock() {
-        if let Some(fragment) = guard.get(&key) {
-            return Ok(fragment);
-        }
-    }
-    let fragment = Arc::new(panel_fragment(size, grid, p, top_pad, raster_scatter)?);
-    if let Ok(mut guard) = cache.lock() {
-        guard.insert(key, Arc::clone(&fragment));
-    }
-    Ok(fragment)
+    cached(&PANEL_CACHE, &key, || {
+        let fragment = panel_fragment(size, grid, p, top_pad, raster_scatter)?;
+        let bytes = fragment_bytes(&fragment);
+        Ok((fragment, bytes))
+    })
 }
 
 /// Figure-level decorations (title, text, legend and border), drawn after all

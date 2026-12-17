@@ -485,95 +485,9 @@ pub(super) struct AxisTicks {
     pub(super) labels: Vec<String>,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct TickFormat {
-    pub(super) decimals: usize,
-    pub(super) scientific: bool,
-}
-
-pub(super) fn minor_grid_values(major: &[f64], lo: f64, hi: f64) -> Vec<f64> {
-    if major.len() < 2 {
-        return Vec::new();
-    }
-    let step = (major[1] - major[0]).abs() / 4.0;
-    if !step.is_finite() || step <= 0.0 || !lo.is_finite() || !hi.is_finite() {
-        return Vec::new();
-    }
-    let mut values = Vec::new();
-    let mut value = (lo / step).ceil() * step;
-    while value <= hi && values.len() < 256 {
-        if !major
-            .iter()
-            .any(|major| (major - value).abs() <= step * 1.0e-6)
-        {
-            values.push(value);
-        }
-        value += step;
-    }
-    values
-}
-
-pub(super) fn tick_decimals(values: &[f64]) -> usize {
-    values
-        .iter()
-        .map(|&v| {
-            let mut a = v.abs();
-            if !a.is_finite() {
-                return 0;
-            }
-            let mut decimals = 0;
-            while decimals < 4 && (a - a.round()).abs() > 1e-9 {
-                a *= 10.0;
-                decimals += 1;
-            }
-            decimals
-        })
-        .max()
-        .unwrap_or(0)
-}
-
-pub(super) fn tick_format(values: &[f64]) -> TickFormat {
-    let scientific = values
-        .iter()
-        .any(|&v| v != 0.0 && !(1e-3..1e5).contains(&v.abs()));
-    TickFormat {
-        decimals: tick_decimals(values),
-        scientific,
-    }
-}
-
-pub(super) fn tick_label(v: f64, format: TickFormat) -> String {
-    let v = if v == 0.0 { 0.0 } else { v };
-    let label = if format.scientific {
-        format!("{v:.2e}")
-    } else {
-        format!("{v:.prec$}", prec = format.decimals)
-    };
-    label
-        .strip_prefix('-')
-        .map(|rest| format!("−{rest}"))
-        .unwrap_or(label)
-}
-
-pub(super) fn log_label_base(v: f64, base: f64) -> String {
-    let value = base.powf(v);
-    if !(1e-4..1e5).contains(&value) {
-        format!("{value:.0e}")
-    } else {
-        format!("{value:.4}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    }
-}
-
-pub(super) fn log_label(v: f64) -> String {
-    log_label_base(v, 10.0)
-}
-
 pub(super) fn format_tick_labels(positions: &[f64], spec: &AxisSpec) -> Vec<String> {
     if spec.log {
-        positions.iter().map(|&v| log_label(v)).collect()
+        positions.iter().map(|&v| log_label(v, 10.0)).collect()
     } else if spec.asinh || spec.logit {
         let values: Vec<f64> = positions.iter().map(|&v| ruviz_inverse(spec, v)).collect();
         let format = tick_format(&values);

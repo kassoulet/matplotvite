@@ -311,7 +311,7 @@ pub(super) fn colorbar_svg(
     let mut widest_tick = 0.0_f64;
     for &value in &positions {
         let text = if log {
-            log_label_base(value, base)
+            log_label(value, base)
         } else {
             tick_label(value, format)
         };
