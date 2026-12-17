@@ -39,8 +39,21 @@ Before 1.0, a minor release may contain a breaking change; see
   marginal is the room reserved for a figure-level legend, `ax_legend`.
   `hue=` splits the points by one more column: each group takes the next
   colour of the axes cycle and gets one legend entry in that room, or the
-  colours of a `palette=` colormap spread evenly over the groups. The `kde`,
-  `reg` and `hex` joint kinds are not supported yet and raise `ValueError`.
+  colours of a `palette=` colormap spread evenly over the groups. `kind=` also
+  takes `kde`, `reg` and `hex`: bivariate KDE contours, a scatter with an OLS
+  line and confidence band, and hexagonal bins.
+- `FacetGrid` and `PairGrid` draw small multiples in one figure. `FacetGrid`
+  splits the rows of `data` into a grid of axes by a `row` and/or `col` column
+  (with optional `col_wrap`), and `map`/`map_dataframe` call a plotting
+  function once per facet with the facet's rows and its `ax=`. `PairGrid`
+  builds a grid of pairwise axes over `vars`, `x_vars` and `y_vars`, and
+  `map`, `map_diag`, `map_offdiag`, `map_lower` and `map_upper` draw the cells
+  they name. Both take `hue=` to draw one labelled, coloured group per hue
+  level, `set_titles`/`set`/`set_axis_labels` to label the grid, and
+  `add_legend` for one deduplicated legend.
+- `Figure.subplots_adjust` and `plt.subplots_adjust` set the subplot grid
+  margins and spacing and update `subplotpars`. Explicit `add_axes` boxes stay
+  where they were placed, and twins move with their parent axes.
 - `tests/test_matplotlib_conformance.py` checks every function and method
   matplotvite shares with Matplotlib against a committed snapshot of
   Matplotlib 3.11.2's signatures (`tests/matplotlib_signatures.json`, written

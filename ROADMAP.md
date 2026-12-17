@@ -257,8 +257,8 @@
 - [x] Marginal histograms and KDE curves, including the shared tick grid and the space reserved for a figure-level legend — histogram bars, `_kde`-based curves, the shared tick grid and the empty `ax_legend` cell above the right marginal; `hue=` colours the joint points by group and fills that cell with one entry per group
 
 ### Multi-axes grids (6 examples)
-- [ ] `FacetGrid` / `PairGrid` over `subplots` — row/col variables, shared or independent axes, per-facet titles and figure-level legend
-- [ ] Per-facet plot calls (strip, box, line) without rebuilding the figure for each cell
+- [x] `FacetGrid` / `PairGrid` over `subplots` — row/col variables, shared or independent axes, per-facet titles and figure-level legend. `FacetGrid` wraps columns with `col_wrap`, `set_titles` names each facet and `set_axis_labels` labels the outer axes; `PairGrid` takes `vars`/`x_vars`/`y_vars` and a single deduplicated legend serves both
+- [x] Per-facet plot calls (strip, box, line) without rebuilding the figure for each cell — `FacetGrid.map`/`map_dataframe` and `PairGrid.map`/`map_diag`/`map_offdiag`/`map_lower`/`map_upper` call the plotting function once per facet (and per hue group) on that cell's axes
 
 ### Grouping and uncertainty (~18 examples)
 - [x] `hue` grouping that maps groups to the colour cycle — `plot`, `scatter` and `bar` draw one group each in the next cycle colour, with one legend entry per group and a legend title for a named column; `jointplot` does the same and also takes a named colormap via `palette=`

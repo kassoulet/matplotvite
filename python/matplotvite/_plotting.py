@@ -554,6 +554,11 @@ from ._joint import (
     jointplot,
 )
 
+from ._facets import (
+    FacetGrid,
+    PairGrid,
+)
+
 from ._pyplot import (
     FormatStrFormatter,
     FuncFormatter,
