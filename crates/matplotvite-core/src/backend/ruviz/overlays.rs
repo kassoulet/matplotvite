@@ -670,6 +670,9 @@ pub(super) fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlot
             && n.is_multiple_of(band.cells)
         {
             let per_cell = n / band.cells;
+            // One path per colour instead of one polygon per cell: a hexbin
+            // cmap has tens of colours, so this cuts the SVG to tens of paths.
+            let mut by_colour: Vec<(RGBAColor, String)> = Vec::new();
             for k in 0..band.cells {
                 let start = k * per_cell;
                 let hex = &band.cell_colors[k * 6..k * 6 + 6];
@@ -679,7 +682,34 @@ pub(super) fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlot
                     .filter(|&(x, y)| valid_point(x, y, p))
                     .map(|(x, y)| map(x, y))
                     .collect();
-                out.push_str(&seam_polygon_svg(&pts, col));
+                if pts.len() < 3 || col.3 <= 0.0 {
+                    continue;
+                }
+                let key = (col.0, col.1, col.2, col.3.to_bits());
+                let index = by_colour
+                    .iter()
+                    .position(|(c, _)| (c.0, c.1, c.2, c.3.to_bits()) == key);
+                let index = match index {
+                    Some(index) => index,
+                    None => {
+                        by_colour.push((col, String::new()));
+                        by_colour.len() - 1
+                    }
+                };
+                let target = &mut by_colour[index].1;
+                let _ = write!(target, "M{:.2} {:.2}", pts[0].0, pts[0].1);
+                for &(x, y) in &pts[1..] {
+                    let _ = write!(target, "L{x:.2} {y:.2}");
+                }
+                target.push('Z');
+            }
+            for (col, d) in by_colour {
+                let opacity = col.3.clamp(0.0, 1.0);
+                let rgb = svg_rgb(col);
+                let _ = writeln!(
+                    out,
+                    "<path d=\"{d}\" fill=\"{rgb}\" fill-opacity=\"{opacity:.3}\"/>"
+                );
             }
             continue;
         }

@@ -863,7 +863,7 @@ def test_dense_line_is_simplified_without_losing_extrema():
     assert max(fy for _, fy in geometry) >= 5.0 / 6.0 - 0.02
 
 
-def test_hexbin_emits_a_hexagon_polygon_per_cell():
+def test_hexbin_emits_one_path_per_colour_with_a_hexagon_per_cell():
     if plt.backend_name() != "ruviz":
         return
     rng = np.random.default_rng(321)
@@ -879,16 +879,21 @@ def test_hexbin_emits_a_hexagon_polygon_per_cell():
 
     cells = int(band["cells"])
     assert cells == handle.get_offsets().shape[0] > 0
-    polygons = re.findall(r"<polygon[^>]*>", svg)
-    assert len(polygons) == cells, (len(polygons), cells)
-    colors = [
+    colours = [
         band["cell_colors"][i * 6:(i + 1) * 6].upper()
         for i in range(cells)
     ]
-    for polygon, color in zip(polygons, colors):
-        assert len(_points(polygon)) == 6, polygon
-        assert f'FILL="#{color}"' in polygon.upper(), (polygon, color)
-        assert 'stroke-width="0.5"' in polygon
+    paths = re.findall(r"<path d=\"([^\"]+)\" fill=\"#([0-9A-Fa-f]{6})\"", svg)
+    assert len(paths) == len(set(colours)), (len(paths), len(set(colours)))
+    total = 0
+    for data, colour in paths:
+        assert colour.upper() in colours
+        hexagons = [part for part in data.split("M") if part]
+        total += len(hexagons)
+        for hexagon in hexagons:
+            assert hexagon.count("L") == 5, hexagon
+            assert hexagon.endswith("Z")
+    assert total == cells, (total, cells)
 
 
 def test_dense_filled_contours_use_raster_overlay():

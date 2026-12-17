@@ -952,7 +952,13 @@ def test_hexbin_cells_and_mincnt(tmp_path):
     assert np.all(occupied.get_array() >= 1)
     p = tmp_path / "hexbin.svg"
     plt.savefig(p)
-    assert p.read_text(encoding="utf-8").upper().count("<POLYGON") >= coll.get_array().size
+    svg = p.read_text(encoding="utf-8")
+    if plt.backend_name() == "ruviz":
+        # One path per colour holds the hexagon sub-paths of that colour.
+        assert svg.count("<path ") >= 1
+        assert sum(part.count("L") == 5 for part in svg.split("M")) >= 1
+    else:
+        assert svg.upper().count("<POLYGON") >= coll.get_array().size
     with pytest.raises(ValueError):
         ax.hexbin([1, 2], [1])
     with pytest.raises(ValueError):
