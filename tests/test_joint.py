@@ -242,7 +242,7 @@ def test_hue_rejects_a_hist_joint_and_a_short_column():
 def test_jointplot_rejects_an_unknown_kind():
     x, y = _data()
     with pytest.raises(ValueError, match="kind"):
-        plt.jointplot(x, y, kind="kde")
+        plt.jointplot(x, y, kind="raincloud")
     with pytest.raises(ValueError, match="kind"):
         plt.jointplot(x, y, marginal_kind="hex")
     with pytest.raises(ValueError, match="kind"):
@@ -398,3 +398,68 @@ def test_jointplot_saves_a_png_and_draws_the_top_marginal():
     ink = sum(1 for row in band for i in range(0, len(row), 4)
               if min(row[i], row[i + 1], row[i + 2]) < 200)
     assert ink > 0, "the top marginal did not draw"
+
+
+def test_jointplot_hex_kind_bins_into_hexagons():
+    x, y = _data()
+    grid = plt.jointplot(x, y, kind="hex", joint_kws={"gridsize": 8})
+    cells = [band for band in grid.ax_joint.bands if "cells" in band]
+    assert len(cells) == 1
+    assert cells[0]["cells"] > 0
+
+
+def test_jointplot_kde_kind_draws_bivariate_contours():
+    x, y = _data()
+    grid = plt.jointplot(x, y, kind="kde",
+                         joint_kws={"points": 30, "levels": 5})
+    assert len(grid.ax_joint.contours) == 1
+    entry = grid.ax_joint.contours[0]
+    assert not entry["filled"]
+    assert np.asarray(entry["z"]).shape == (30, 30)
+    assert float(np.max(entry["z"])) > 0.0
+    filled = plt.jointplot(x, y, kind="kde",
+                           joint_kws={"fill": True, "points": 20})
+    assert filled.ax_joint.contours[0]["filled"]
+    assert len(filled.ax_joint.contours[0]["levels"]) >= 2
+
+
+def test_jointplot_reg_kind_fits_a_line_with_a_confidence_band():
+    x, y = _data()
+    grid = plt.jointplot(x, y, kind="reg",
+                         joint_kws={"line_kws": {"label": "fit"}})
+    assert len(grid.ax_joint.scatter_pts) == 1
+    assert len(grid.ax_joint.lines) == 1
+    assert len(grid.ax_joint.bands) == 1
+    line = grid.ax_joint.lines[0]
+    assert line["label"] == "fit"
+    slope, intercept = np.polyfit(x, y, 1)
+    xs, ys = np.asarray(line["x"]), np.asarray(line["y"])
+    assert xs.min() == pytest.approx(x.min())
+    assert xs.max() == pytest.approx(x.max())
+    assert np.allclose(ys, intercept + slope * xs)
+    band = grid.ax_joint.bands[0]
+    assert band["alpha"] == pytest.approx(0.25)
+    # The band spans the same x range and is symmetric around the fit.
+    bx = np.asarray(band["x"])
+    by = np.asarray(band["y"])
+    half = len(bx) // 2
+    assert np.allclose(bx[:half], bx[half:][::-1])
+    assert np.all(by[:half] <= ys + 1e-12)
+    assert np.all(by[half:][::-1] >= ys - 1e-12)
+
+
+def test_jointplot_reg_kind_takes_ci_and_rejects_bad_levels():
+    x, y = _data()
+    plain = plt.jointplot(x, y, kind="reg", joint_kws={"ci": None})
+    assert not plain.ax_joint.bands
+    assert len(plain.ax_joint.lines) == 1
+    with pytest.raises(ValueError, match="ci"):
+        plt.jointplot(x, y, kind="reg", joint_kws={"ci": 150})
+
+
+def test_jointplot_hist_still_rejects_hue_and_kde_needs_two_points():
+    with pytest.raises(ValueError, match="hue works"):
+        plt.jointplot([1.0, 2.0], [1.0, 2.0], kind="kde",
+                      hue=np.array(["a", "b"]))
+    with pytest.raises(ValueError, match="two points"):
+        plt.jointplot([1.0], [2.0], kind="kde")
