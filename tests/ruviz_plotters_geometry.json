@@ -1,0 +1,28 @@
+{
+  "_comment": "Reference values measured from the plotters backend for tests/test_ruviz_backend.py: normalized plot-area geometry, plus alpha and RGB samples from the embedded large-image raster. Both plotters and ruviz must match these values.",
+  "line": [[0.0, 0.9955], [0.4968, 0.5], [0.9968, 0.0]],
+  "step": [
+    [0.0, 0.9955],
+    [0.3323, 0.9955],
+    [0.3323, 0.3318],
+    [0.6645, 0.3318],
+    [0.6645, 0.6636],
+    [0.9968, 0.6636],
+    [0.9968, 0.0]
+  ],
+  "log_line": [[0.0, 0.9955], [0.4968, 0.5], [0.9968, 0.0]],
+  "bars": [
+    [0.0806, 0.6, 0.1677, 0.3955],
+    [0.4129, 0.2, 0.1677, 0.7955],
+    [0.7452, 0.4, 0.1677, 0.5955]
+  ],
+  "scatter": [[0.1645, 0.6], [0.6645, 0.2], [0.829, 0.8]],
+  "image": [[0.2484, 0.201, 0.4968, 0.5979]],
+  "image_raster": {
+    "alpha": 128,
+    "top_left": [68, 2, 84],
+    "top_right": [60, 82, 139],
+    "bottom_left": [94, 201, 98],
+    "bottom_right": [253, 231, 38]
+  }
+}

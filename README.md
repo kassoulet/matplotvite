@@ -116,6 +116,19 @@ as well. Every other platform, and the remaining free-threaded ones, installs
 from the sdist. The latest release is 0.7.0, and every later version tag
 publishes automatically.
 
+The optional `ruviz` backend ships as a separate `matplotvite-ruviz` wheel
+distribution. It covers the same stable-ABI platforms as the default wheels,
+plus the free-threaded `cp314-cp314t` wheels for Linux x86_64, macOS (arm64,
+x86_64) and Windows (x64). It installs the same `matplotvite` import name, so
+install either `matplotvite` or `matplotvite-ruviz`, not both:
+
+```bash
+uv pip install matplotvite-ruviz
+```
+
+No compiler is needed. `matplotvite.backend_name()` returns `"ruviz"` for that
+wheel.
+
 ### Build from source
 
 ```bash
@@ -128,8 +141,9 @@ headers.
 
 ### Plotting backends
 
-The default build uses the `plotters` backend. To build with the optional
-`ruviz` backend instead, use:
+The default build uses the `plotters` backend. To install the optional `ruviz`
+backend without compiling, install the `matplotvite-ruviz` wheel above. To build
+with `ruviz` from source, use:
 
 ```bash
 cargo build -p matplotvite --no-default-features --features ruviz
@@ -150,7 +164,8 @@ maturin develop --release --no-default-features --features python,abi3,ruviz
 
 When both `plotters` and `ruviz` are enabled, `ruviz` takes precedence. The
 `ruviz` backend needs Rust 1.92 or newer. The default build keeps its MSRV at
-Rust 1.89.
+Rust 1.89. Call `matplotvite.backend_name()` to check which backend a build
+uses.
 
 ### Python support
 
@@ -185,32 +200,34 @@ installed wheel to catch stubs that no longer match the code.
 ## Measured performance
 
 These are typical end-to-end timings from `tools/benchmark.py`, comparing
-against matplotlib's Agg backend on the same figures and data. The ratio
-depends on the machine and its load, so it is not a general guarantee.
+Matplotvite's plotters and ruviz backends against matplotlib's Agg backend on
+the same figures and data. Timings depend on the machine and its load, so they
+are not a general guarantee.
 
-| Workload | Matplotvite | matplotlib | Ratio |
+| Workload | plotters | ruviz | matplotlib |
 |---|---:|---:|---:|
-| Single line, 100 points, PNG | 5.43 ms | 75.64 ms | 13.9× |
-| Single line, 1,000 points, PNG | 2.28 ms | 75.27 ms | 33.1× |
-| Single line, 10,000 points, PNG | 2.75 ms | 79.42 ms | 28.9× |
-| Single line, 100,000 points, PNG | 6.83 ms | 104.79 ms | 15.3× |
-| Five series, 2,000 points each, PNG | 4.67 ms | 121.10 ms | 25.9× |
-| 2×2 subplot grid, PNG | 3.43 ms | 121.71 ms | 35.5× |
-| Scatter, 5,000 points, PNG | 6.00 ms | 139.29 ms | 23.2× |
-| Scatter, 50,000 points, PNG | 6.74 ms | 69.90 ms | 10.4× |
-| Bar chart, 20 categories, PNG | 5.13 ms | 117.63 ms | 22.9× |
-| Filled contours, 160×160, PNG | 7.21 ms | 60.39 ms | 8.4× |
-| Hexagonal bins, 5,000 points, PNG | 7.95 ms | 85.03 ms | 10.7× |
-| SVG export, 1,000 points | 0.31 ms | 66.52 ms | 211.8× |
-| PDF export, 1,000 points | 1.73 ms | 64.80 ms | 37.4× |
-| Cold CLI process, plot, and save | 113.20 ms | 460.70 ms | 4.1× |
+| Single line, 100 points, PNG | 6.80 ms | 6.41 ms | 83.43 ms |
+| Single line, 1,000 points, PNG | 3.90 ms | 6.51 ms | 85.19 ms |
+| Single line, 10,000 points, PNG | 5.03 ms | 7.14 ms | 85.21 ms |
+| Single line, 100,000 points, PNG | 7.00 ms | 8.18 ms | 120.45 ms |
+| Five series, 2,000 points each, PNG | 7.22 ms | 12.14 ms | 129.29 ms |
+| 2×2 subplot grid, PNG | 7.76 ms | 13.01 ms | 141.67 ms |
+| Scatter, 5,000 points, PNG | 6.35 ms | 11.57 ms | 176.56 ms |
+| Scatter, 50,000 points, PNG | 7.01 ms | 10.92 ms | 138.21 ms |
+| Bar chart, 20 categories, PNG | 7.07 ms | 7.32 ms | 118.64 ms |
+| Filled contours, 160×160, PNG | 11.86 ms | 16.81 ms | 71.14 ms |
+| Hexagonal bins, 5,000 points, PNG | 12.93 ms | 30.16 ms | 105.84 ms |
+| SVG export, 1,000 points | 0.59 ms | 0.67 ms | 70.13 ms |
+| PDF export, 1,000 points | 2.93 ms | 3.97 ms | 70.67 ms |
+| Cold CLI process, plot, and save | 247.90 ms | 253.70 ms | 832.30 ms |
 
-Measured on a Linux x86_64 host (Python 3.14, matplotlib 3.11.2). Timings vary
-with machine load, so reproduce them on your target system. The full suite
-has 25 workloads and also covers histograms, box and violin plots, contour
-lines, images and quad meshes, 2-D histograms, quiver fields, datetime axes and
-repeated saves. The [benchmark page](https://kassoulet.github.io/matplotvite/benchmarks.html)
-has the full matrix and the methodology.
+Measured on a Linux x86_64 host (Python 3.12.3, matplotlib 3.11.2, Matplotvite
+0.7.0). Timings vary with machine load, so reproduce them on your target
+system. The full suite has 34 workloads and also covers histograms, box and
+violin plots, contour lines, images and quad meshes, 2-D histograms, quiver
+fields, datetime axes and repeated saves. The
+[benchmark page](https://kassoulet.github.io/matplotvite/benchmarks.html) has
+the full matrix, ratios and methodology.
 
 ### Why it is fast
 
@@ -508,8 +525,16 @@ To run the benchmark suite and the visual comparison:
 
 ```bash
 python tools/benchmark.py
+python tools/benchmark.py --both \
+  --plotters-python .venv/bin/python --ruviz-python .venv-ruviz/bin/python
 python tools/visual_compare.py visual --json visual_diff.json
 ```
+
+The `--both` command measures both builds in separate processes and writes the
+combined data to `tools/benchmarks_data.json`, plus `dist/benchmarks.html` and
+`dist/benchmark_scaling.png`. The current Python is used for plotters unless
+`--plotters-python` is given. Add `--quick` for a faster check. If one backend
+cannot run a case, the case is skipped and shown as `n/a` on the page.
 
 The visual comparison renders every gallery example with both matplotlib and
 matplotvite and records, for each one, the RMS pixel difference and the
@@ -517,7 +542,9 @@ percentage of pixels that differ visibly. It skips examples whose optional
 dependency is missing, so it covers the same material as the gallery. CI
 uploads `visual_diff.json` together with a side-by-side HTML gallery. With
 `--format svg`, both sides are exported as SVG first; the Pages build uses this
-to write `dist/svg-comparison.html`, which the galleries page links to.
+to write `dist/svg-comparison.html`, which the galleries page links to. It also
+writes `dist/svg-comparison-ruviz.html` from `dist/visual-svg-ruviz` when the
+ruviz backend gallery was generated.
 
 ### Harvested comparison galleries
 
@@ -536,7 +563,17 @@ python tools/harvest_seaborn.py --out dist/seaborn-gallery
 
 Each command writes an `index.html` and a `manifest.json`. The baseline gallery
 copies its reference images next to the page, so the page still works when the
-folder is moved. Results on the matplotlib 3.11.2 checkout used here:
+folder is moved. To generate the comparison galleries with the ruviz backend,
+build the extension with `maturin develop --release --no-default-features --features
+python,abi3,ruviz`, set `MATPLOTVITE_GALLERY_BACKEND=ruviz`, and use the same
+commands with `-ruviz` output directories (for example
+`--out dist/mpl-corpus-ruviz`, `--out dist/mpl-examples-ruviz` and
+`dist/visual-svg-ruviz`). The gallery tools fail when
+`MATPLOTVITE_GALLERY_BACKEND` does not match `matplotvite.backend_name()`. The
+Pages build runs both backends and links the ruviz gallery beside each default
+gallery.
+
+Results on the matplotlib 3.11.2 checkout used here:
 
 - **Examples gallery: 389 of 507** scripts render, with no remaining API errors.
   114 are interactive, 3-D, GUI/toolkit or otherwise depend on their

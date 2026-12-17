@@ -345,14 +345,25 @@ def generate_comparison_html(samples_info: list[dict[str, object]], mpl_availabl
 
 
 SVG_COMPARISON_DIR = "visual-svg"
+SVG_COMPARISON_PAGES = (
+    (SVG_COMPARISON_DIR, "matplotvite", "svg-comparison.html", "plotters"),
+    ("visual-svg-ruviz", "matplotvite (ruviz)", "svg-comparison-ruviz.html", "ruviz"),
+)
 
-def generate_svg_comparison_html(out_dir: Path) -> str | None:
-    """Build svg-comparison.html from `visual_compare.py --format svg`.
+RUVIZ_GALLERY_DIRS = {
+    "mpl-corpus": "mpl-corpus-ruviz",
+    "mpl-examples": "mpl-examples-ruviz",
+}
+
+def generate_svg_comparison_html(out_dir: Path,
+                                 directory: str = SVG_COMPARISON_DIR,
+                                 backend: str = "matplotvite") -> str | None:
+    """Build an SVG comparison page from `visual_compare.py --format svg`.
 
     Returns None when the SVG comparison has not been generated, so a plain
     `--galleries-only` run without the extra step keeps working.
     """
-    metrics_path = out_dir / SVG_COMPARISON_DIR / "metrics.json"
+    metrics_path = out_dir / directory / "metrics.json"
     if not metrics_path.exists():
         return None
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
@@ -366,9 +377,9 @@ def generate_svg_comparison_html(out_dir: Path) -> str | None:
             detail += f" · {float(pct):.1f}% different"
 
         def cell(filename: str, error: object, case_name: str = name) -> str:
-            path = out_dir / SVG_COMPARISON_DIR / filename
+            path = out_dir / directory / filename
             if path.exists():
-                src = f"{SVG_COMPARISON_DIR}/{html.escape(filename)}"
+                src = f"{directory}/{html.escape(filename)}"
                 return f'<img src="{src}" alt="{html.escape(case_name)}" loading="lazy">'
             return f'<pre class="error">{html.escape(str(error or "not rendered"))}</pre>'
 
@@ -420,7 +431,7 @@ def generate_svg_comparison_html(out_dir: Path) -> str | None:
   </header>
   <main>
     <table>
-      <thead><tr><th>case</th><th>matplotlib SVG</th><th>matplotvite SVG</th></tr></thead>
+      <thead><tr><th>case</th><th>matplotlib SVG</th><th>{html.escape(backend)} SVG</th></tr></thead>
       <tbody>{''.join(rows)}</tbody>
     </table>
   </main>
@@ -432,39 +443,75 @@ def generate_svg_comparison_html(out_dir: Path) -> str | None:
 </html>
 """
 
+def _manifest_meta(manifest: Path) -> str:
+    """Return the case-count summary for one gallery manifest."""
+    cases = json.loads(manifest.read_text(encoding="utf-8"))
+    counts = Counter(str(case.get("status")) for case in cases)
+    details = " · ".join(f"{counts[name]} {name}" for name in
+                         ("rendered", "pass", "failed", "needs-api", "unsupported")
+                         if counts[name])
+    if not details:
+        details = f"{len(cases)} cases"
+    return f"{len(cases)} cases · {details}"
+
+
 def generate_galleries_html(out_dir: Path) -> str:
     """Build the landing page for the CI-generated comparison galleries."""
     cards = []
-    svg_metrics_path = out_dir / SVG_COMPARISON_DIR / "metrics.json"
-    if svg_metrics_path.exists():
-        svg_metrics = json.loads(svg_metrics_path.read_text(encoding="utf-8"))
+    svg_variants = []
+    for directory, _backend, page_name, label in SVG_COMPARISON_PAGES:
+        metrics_path = out_dir / directory / "metrics.json"
+        if not metrics_path.exists():
+            continue
+        svg_metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
         svg_failures = sum(1 for result in svg_metrics.values() if result.get("error"))
+        svg_variants.append((page_name, label, svg_metrics, svg_failures))
+    if svg_variants:
+        actions = []
+        if len(svg_variants) == 1:
+            page_name, _, svg_metrics, svg_failures = svg_variants[0]
+            meta = f"{len(svg_metrics)} cases · {svg_failures} failures"
+            actions.append(f'<a class="btn btn-primary" href="{html.escape(page_name)}">'
+                           'Open page</a>')
+        else:
+            meta = " · ".join(
+                f"{label}: {len(svg_metrics)} cases, {svg_failures} failures"
+                for _, label, svg_metrics, svg_failures in svg_variants)
+            for index, (page_name, label, _, _) in enumerate(svg_variants):
+                css = "btn-primary" if index == 0 else "btn-secondary"
+                actions.append(f'<a class="btn {css}" href="{html.escape(page_name)}">'
+                               f'Open {html.escape(label)}</a>')
         cards.append(
             f"""
       <article class="gallery-card">
         <span class="gallery-kicker">Exporter comparison</span>
         <h2>SVG output</h2>
         <p>The same snippets exported to SVG by Matplotlib and matplotvite, then measured side by side.</p>
-        <p class="gallery-meta">{len(svg_metrics)} cases · {svg_failures} failures</p>
-        <a class="btn btn-primary" href="svg-comparison.html">Open page</a>
+        <p class="gallery-meta">{html.escape(meta)}</p>
+        {' '.join(actions)}
       </article>"""
         )
     for title, directory, description in GALLERY_PAGES:
         manifest = out_dir / directory / "manifest.json"
+        ruviz_directory = RUVIZ_GALLERY_DIRS.get(directory)
+        ruviz_manifest = (out_dir / ruviz_directory / "manifest.json"
+                          if ruviz_directory else None)
+        actions = []
         if manifest.exists():
-            cases = json.loads(manifest.read_text(encoding="utf-8"))
-            counts = Counter(str(case.get("status")) for case in cases)
-            details = " · ".join(f"{counts[name]} {name}" for name in
-                                 ("rendered", "pass", "failed", "needs-api", "unsupported")
-                                 if counts[name])
-            if not details:
-                details = f"{len(cases)} cases"
-            action = (f'<a class="btn btn-primary" href="{html.escape(directory)}/index.html">'
-                      'Open gallery</a>')
-            meta = f"{len(cases)} cases · {details}"
+            meta = _manifest_meta(manifest)
+            actions.append(
+                f'<a class="btn btn-primary" href="{html.escape(directory)}/index.html">'
+                'Open gallery</a>')
         else:
-            action = '<span class="gallery-missing">Not generated in this build.</span>'
             meta = "No manifest found"
+        if ruviz_manifest is not None and ruviz_manifest.exists():
+            if not actions:
+                meta = _manifest_meta(ruviz_manifest)
+            actions.append(
+                f'<a class="btn btn-secondary" href="{html.escape(ruviz_manifest.parent.name)}/index.html">'
+                'Open ruviz gallery</a>')
+        action = (" ".join(actions) if actions
+                  else '<span class="gallery-missing">Not generated in this build.</span>')
         cards.append(
             f"""
       <article class="gallery-card">
@@ -482,7 +529,7 @@ def generate_galleries_html(out_dir: Path) -> str:
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Matplotvite — Comparison galleries</title>
-  <meta name="description" content="Generated Matplotlib baseline, Matplotlib example, and Seaborn comparison galleries.">
+  <meta name="description" content="Generated Matplotlib baseline, Matplotlib example, and Seaborn comparison galleries for the plotters and ruviz backends.">
   <style>
     {shared_css()}
     .galleries-hero {{ padding-bottom: 2rem; }}
@@ -504,6 +551,8 @@ def generate_galleries_html(out_dir: Path) -> str:
     <p class="hero-subtitle">
       These pages are rebuilt from the pinned Matplotlib and Seaborn sources on
       every Pages deployment. They are the API-gap work queue, not curated examples.
+      The rendered comparison galleries are available for both the default plotters
+      backend and the ruviz backend.
     </p>
   </header>
   <main>

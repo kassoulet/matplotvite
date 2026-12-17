@@ -99,7 +99,12 @@ def render_matplotlib_sample(sample: dict[str, object], out_path: Path) -> None:
 
 def render_scaling_chart(out_path: Path, results: list[dict[str, object]]) -> None:
     """Render the latency-scaling chart with matplotvite itself."""
-    scaling = [r for r in results if r.get("category") == "Data Scaling"]
+    scaling = [
+        r for r in results
+        if r.get("category") == "Data Scaling" and "Single Line" in str(r.get("name", ""))
+    ]
+    if not scaling:
+        return
     points = np.array([r["points"] for r in scaling], dtype=np.float64)
     latencies = np.array([r["rs_ms"] for r in scaling], dtype=np.float64)
 
@@ -107,19 +112,30 @@ def render_scaling_chart(out_path: Path, results: list[dict[str, object]]) -> No
     matplotvite.plot(
         np.log10(points),
         latencies,
-        label="Matplotvite latency",
+        label="plotters latency",
         color="#1f4e79",
         marker="o",
         markersize=4,
     )
-    matplotvite.plot(
-        np.log10(points),
-        [0.44, 0.44, 0.44, 0.44],
-        label="0.5 ms reference",
-        color="#8a97a8",
-        linestyle="--",
-        linewidth=1.0,
-    )
+    if scaling and all(r.get("ruviz_ms") is not None for r in scaling):
+        ruviz_latencies = np.array([r["ruviz_ms"] for r in scaling], dtype=np.float64)
+        matplotvite.plot(
+            np.log10(points),
+            ruviz_latencies,
+            label="ruviz latency",
+            color="#2f855a",
+            marker="s",
+            markersize=4,
+        )
+    if scaling:
+        matplotvite.plot(
+            np.log10(points),
+            np.full(len(points), 0.5),
+            label="0.5 ms reference",
+            color="#8a97a8",
+            linestyle="--",
+            linewidth=1.0,
+        )
     matplotvite.title("Latency scaling with input size")
     matplotvite.xlabel("log10(points)")
     matplotvite.ylabel("Time to disk (ms)")

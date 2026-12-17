@@ -6,6 +6,7 @@ measurements themselves live here so each group can be read on its own.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -33,6 +34,21 @@ def measure_callable(fn, iters: int = 25, warmup: int = 3) -> float:
     for _ in range(iters):
         fn()
     return (time.perf_counter() - t0) / iters * 1000.0
+
+
+def _skip(name: str, exc: Exception) -> None:
+    print(f"Skipping {name}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+
+def _measure_backend(name: str, fn, iters: int) -> float | None:
+    """Measure matplotvite, or return None if the active backend fails this case."""
+    try:
+        return measure_callable(fn, iters=iters)
+    except Exception as exc:
+        _skip(name, exc)
+        with contextlib.suppress(Exception):
+            rs_plt.close()
+        return None
 
 
 def scaling(results, paths, iters_fast, iters_heavy) -> None:
@@ -70,11 +86,14 @@ def scaling(results, paths, iters_fast, iters_heavy) -> None:
             mpl_plt.savefig(p_mpl_png)
             mpl_plt.close("all")
 
-        t_rs = measure_callable(fn_rs, iters=iters)
+        name = f"Single Line ({label}, PNG)"
+        t_rs = _measure_backend(name, fn_rs, iters)
+        if t_rs is None:
+            continue
         t_mpl = measure_callable(fn_mpl, iters=iters)
         results.append({
             "category": "Data Scaling",
-            "name": f"Single Line ({label}, PNG)",
+            "name": name,
             "points": n,
             "rs_ms": round(t_rs, 2),
             "mpl_ms": round(t_mpl, 2),
@@ -107,11 +126,14 @@ def multi_series(results, paths, iters_fast, iters_heavy) -> None:
         mpl_plt.savefig(p_mpl_png)
         mpl_plt.close("all")
 
-    t_rs = measure_callable(fn_rs_multi, iters=iters_fast)
+    name = "Multi-Series (5 lines x 2,000 pts, PNG)"
+    t_rs = _measure_backend(name, fn_rs_multi, iters_fast)
+    if t_rs is None:
+        return
     t_mpl = measure_callable(fn_mpl_multi, iters=iters_fast)
     results.append({
         "category": "Complex Layouts",
-        "name": "Multi-Series (5 lines x 2,000 pts, PNG)",
+        "name": name,
         "points": 10_000,
         "rs_ms": round(t_rs, 2),
         "mpl_ms": round(t_mpl, 2),
@@ -144,11 +166,14 @@ def subplot_grid(results, paths, iters_fast, iters_heavy) -> None:
         fig.savefig(p_mpl_png)
         mpl_plt.close("all")
 
-    t_rs = measure_callable(fn_rs_sub, iters=iters_fast)
+    name = "Subplots (2x2 grid, PNG)"
+    t_rs = _measure_backend(name, fn_rs_sub, iters_fast)
+    if t_rs is None:
+        return
     t_mpl = measure_callable(fn_mpl_sub, iters=iters_fast)
     results.append({
         "category": "Complex Layouts",
-        "name": "Subplots (2x2 grid, PNG)",
+        "name": name,
         "points": 4_000,
         "rs_ms": round(t_rs, 2),
         "mpl_ms": round(t_mpl, 2),
@@ -178,11 +203,14 @@ def svg_export(results, paths, iters_fast, iters_heavy) -> None:
         mpl_plt.savefig(p_mpl_svg)
         mpl_plt.close("all")
 
-    t_rs = measure_callable(fn_rs_svg, iters=iters_fast)
+    name = "Vector SVG Export (1,000 pts, SVG)"
+    t_rs = _measure_backend(name, fn_rs_svg, iters_fast)
+    if t_rs is None:
+        return
     t_mpl = measure_callable(fn_mpl_svg, iters=iters_fast)
     results.append({
         "category": "Vector Output",
-        "name": "Vector SVG Export (1,000 pts, SVG)",
+        "name": name,
         "points": 1_000,
         "rs_ms": round(t_rs, 2),
         "mpl_ms": round(t_mpl, 2),
@@ -208,13 +236,18 @@ def cold_startup(results, quick) -> None:
             subprocess.run([sys.executable, "-c", code], env=env, check=True, capture_output=True)
             return (time.perf_counter() - t0) * 1000.0
 
+        name = "Cold CLI Execution (Process start + plot + save)"
         cold_iters = 3 if quick else 6
-        t_cold_rs = min(run_cold(code_rs) for _ in range(cold_iters))
+        try:
+            t_cold_rs = min(run_cold(code_rs) for _ in range(cold_iters))
+        except Exception as exc:
+            _skip(name, exc)
+            return
         t_cold_mpl = min(run_cold(code_mpl) for _ in range(cold_iters))
 
     results.append({
         "category": "Startup & Process",
-        "name": "Cold CLI Execution (Process start + plot + save)",
+        "name": name,
         "points": 1_000,
         "rs_ms": round(t_cold_rs, 1),
         "mpl_ms": round(t_cold_mpl, 1),
@@ -227,7 +260,9 @@ def plot_types(results, iters_fast, iters_heavy, quick) -> None:
     y_sub = np.sin(x_sub)
     # 6. Additional plot types
     def compare(category: str, name: str, points: int, fn_rs, fn_mpl, iters: int = iters_fast):
-        t_rs = measure_callable(fn_rs, iters=iters)
+        t_rs = _measure_backend(name, fn_rs, iters)
+        if t_rs is None:
+            return
         t_mpl = measure_callable(fn_mpl, iters=iters)
         results.append({
             "category": category,
@@ -625,12 +660,16 @@ def plot_types(results, iters_fast, iters_heavy, quick) -> None:
         mpl_plt.legend()
         mpl_fig.savefig(cached_mpl)
 
-        t_rs = measure_callable(lambda: rs_fig.savefig(cached_rs), iters=iters_fast)
+        name = "Repeated savefig (unchanged figure, PNG)"
+        t_rs = _measure_backend(name, lambda: rs_fig.savefig(cached_rs), iters_fast)
+        if t_rs is None:
+            mpl_plt.close("all")
+            return
         t_mpl = measure_callable(lambda: mpl_fig.savefig(cached_mpl), iters=iters_fast)
         mpl_plt.close("all")
         results.append({
             "category": "Repeated Output",
-            "name": "Repeated savefig (unchanged figure, PNG)",
+            "name": name,
             "points": 1_000,
             "rs_ms": round(t_rs, 2),
             "mpl_ms": round(t_mpl, 2),

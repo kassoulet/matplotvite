@@ -62,6 +62,7 @@ from tools.gallery_render import (
 from tools.pages_benchmarks import generate_benchmarks_html
 from tools.pages_common import coverage_stats
 from tools.pages_gallery import (
+    SVG_COMPARISON_PAGES,
     generate_comparison_html,
     generate_galleries_html,
     generate_gallery_html,
@@ -71,11 +72,12 @@ from tools.pages_gallery import (
 
 def write_galleries_page(out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
-    svg_page = generate_svg_comparison_html(out_dir)
-    if svg_page is not None:
-        svg_path = out_dir / "svg-comparison.html"
-        svg_path.write_text(svg_page, encoding="utf-8")
-        print(f"Wrote SVG comparison page -> {svg_path}")
+    for directory, backend, page_name, _ in SVG_COMPARISON_PAGES:
+        svg_page = generate_svg_comparison_html(out_dir, directory, backend)
+        if svg_page is not None:
+            svg_path = out_dir / page_name
+            svg_path.write_text(svg_page, encoding="utf-8")
+            print(f"Wrote SVG comparison page -> {svg_path}")
     path = out_dir / "galleries.html"
     body = generate_galleries_html(out_dir)
     path.write_text(body, encoding="utf-8")

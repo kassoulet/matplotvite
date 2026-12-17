@@ -158,7 +158,7 @@ def benchmark_css() -> str:
 
     .benchmark-row {
       display: grid;
-      grid-template-columns: 300px minmax(0, 1fr) 110px;
+      grid-template-columns: 300px minmax(0, 1fr) 160px;
       gap: 1.25rem;
       align-items: center;
       padding: 0.9rem 0;
@@ -182,7 +182,8 @@ def benchmark_css() -> str:
       overflow: hidden;
     }
     .bar-fill { height: 100%; border-radius: 2px; }
-    .bar-fill.matplotvite { background: var(--accent); }
+    .bar-fill.matplotvite, .bar-fill.plotters { background: var(--accent); }
+    .bar-fill.ruviz { background: #2f855a; }
     .bar-fill.matplotlib { background: #a8b3c2; }
     .bar-label {
       color: var(--muted);
@@ -194,8 +195,11 @@ def benchmark_css() -> str:
       color: var(--text);
       font-family: var(--mono);
       font-size: 0.75rem;
+      line-height: 1.5;
       text-align: right;
+      white-space: nowrap;
     }
+    .speedup-backend { color: var(--muted); font-size: 0.65rem; }
     @media (max-width: 820px) {
       .benchmark-row { grid-template-columns: 1fr; gap: 0.5rem; }
       .bench-speedup { text-align: left; }

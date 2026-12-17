@@ -32,6 +32,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 try:
+    from tools.gallery_backend import backend_label, check_backend
     from tools.mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -80,6 +81,7 @@ try:
         render_matplotlib,
     )
 except ModuleNotFoundError:  # `python tools/harvest_matplotlib.py`
+    from gallery_backend import backend_label, check_backend
     from mpl_corpus import (
         build_metadata,
         describe_diff,
@@ -192,6 +194,7 @@ def harvest_gallery(tests_root: pathlib.Path, out: pathlib.Path,
     With `changed_from`, only cases whose snippet or expected-image hash differs
     from the checked-in metadata are rendered.
     """
+    check_backend()
     report_missing_metrics_converters()
     cases = harvest(tests_root)
     if changed_from is not None:
@@ -282,7 +285,7 @@ def harvest_gallery(tests_root: pathlib.Path, out: pathlib.Path,
 
     (out / "index.html").write_text(
         "<table border=1 cellpadding=6><tr><th>case</th><th>matplotlib baseline</th>"
-        "<th>matplotvite</th></tr>" + "".join(rows)
+        f"<th>{html.escape(backend_label())}</th></tr>" + "".join(rows)
         + "</table><style>img{max-width:420px}"
         "details.source pre,.source{max-height:24rem;overflow:auto;"
         "background:#f6f8fa;padding:.5rem;font-size:.8rem}</style>",
@@ -327,6 +330,7 @@ def main() -> int:
         parser.error("corpus metadata options are only valid for baseline images")
     if args.limit is not None and args.limit <= 0:
         parser.error("--limit must be positive")
+    check_backend()
     default_out = "dist/mpl-examples" if args.examples else "dist/mpl-corpus"
     args.out = args.out or pathlib.Path(default_out)
     args.json_out = args.json_out or args.out / "manifest.json"
@@ -365,6 +369,7 @@ def harvest_examples_gallery(source: pathlib.Path, out: pathlib.Path,
                              references: bool = True,
                              limit: int | None = None) -> int:
     """Render every gallery example and report the ones our API cannot express."""
+    check_backend()
     examples_root = find_examples_root(source)
     if examples_root is None:
         print(f"No gallery examples found under {source}.")
@@ -489,7 +494,8 @@ def harvest_examples_gallery(source: pathlib.Path, out: pathlib.Path,
         f"{reasons['out_of_scope']} out of scope, "
         f"{reasons['harvester']} harvester, {reasons['needs_api']} needs API, "
         f"{reasons['bug']} bugs</p><ul>{summary}</ul>"
-        "<table border=1 cellpadding=6><tr><th>example</th><th>matplotvite</th>"
+        "<table border=1 cellpadding=6><tr><th>example</th>"
+        f"<th>{html.escape(backend_label())}</th>"
         "<th>matplotlib</th><th>status</th></tr>" + "".join(rows)
         + "</table><style>img{max-width:420px}"
         "details.source pre,.source{max-height:24rem;overflow:auto;"

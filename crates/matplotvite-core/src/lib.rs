@@ -12,6 +12,7 @@ pub mod export;
 pub mod fonts;
 mod image;
 pub mod layout;
+mod marker;
 pub mod model;
 #[cfg(feature = "plotters")]
 mod raster;

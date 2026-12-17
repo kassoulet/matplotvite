@@ -49,6 +49,45 @@ six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
    ax.plot(np.arange(5), np.arange(5) ** 2)
    fig.savefig("plot.png")
 
+ruviz backend
+-------------
+
+The default build uses the plotters backend. The optional ruviz backend ships
+as a separate ``matplotvite-ruviz`` wheel distribution, which covers the same
+stable-ABI and free-threaded platforms as the default wheels and installs the
+same ``matplotvite`` import name without compiling. Install either
+``matplotvite`` or ``matplotvite-ruviz``, not both.
+
+.. code-block:: bash
+
+   # Released wheel for Python
+   uv pip install matplotvite-ruviz
+
+   # Native builder with only ruviz
+   cargo build -p matplotvite --no-default-features --features ruviz
+
+   # Python extension with only ruviz
+   maturin develop --release --no-default-features --features python,abi3,ruviz
+
+   # Add ruviz to the default features
+   maturin develop --release --features ruviz
+
+The ruviz backend needs Rust 1.92 or newer. The default plotters build keeps
+the project MSRV at Rust 1.89. Call ``matplotvite.backend_name()`` to check
+which backend a build uses. The gallery tools fail when
+``MATPLOTVITE_GALLERY_BACKEND`` does not match ``matplotvite.backend_name()``.
+
+Known limits:
+
+- Figure layout and rendering details, such as plot margins and marker sizes,
+  can differ from the default plotters backend. The two backends do not
+  produce identical files.
+- When both the ``plotters`` and ``ruviz`` features are enabled, ruviz takes
+  precedence.
+- A ruviz-only build has no direct bitmap path. Raster formats (PNG, WebP
+  and EPS) go through SVG rasterisation; the direct path for some opaque PNGs
+  needs the ``plotters`` feature.
+
 .. toctree::
    :maxdepth: 2
    :caption: Guide

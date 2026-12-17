@@ -23,8 +23,10 @@ import matplotvite
 
 try:
     from tools import snippet_runner as _snippet_runner
+    from tools.gallery_backend import backend_label, check_backend
 except ModuleNotFoundError:  # `python tools/visual_compare.py`
     import snippet_runner as _snippet_runner
+    from gallery_backend import backend_label, check_backend
 
 x = np.linspace(0, 10, 200)
 CASES = {
@@ -185,7 +187,8 @@ def _row(name: str, result: dict[str, object], a: pathlib.Path | None,
 
 
 def _page(title: str, subtitle: str, rows: list[str],
-          metrics: dict[str, dict[str, object]], fmt: str) -> str:
+          metrics: dict[str, dict[str, object]], fmt: str,
+          backend: str = "matplotvite") -> str:
     failures = sum(1 for result in metrics.values() if result.get("error"))
     rms_values = [float(result["rms"]) for result in metrics.values()
                   if result.get("rms") is not None]
@@ -219,7 +222,7 @@ def _page(title: str, subtitle: str, rows: list[str],
   <p class="subtitle">{html.escape(subtitle)}</p>
   <p class="summary">{html.escape(summary)}</p>
   <table>
-    <thead><tr><th>case</th><th>matplotlib {fmt.upper()}</th><th>matplotvite {fmt.upper()}</th></tr></thead>
+    <thead><tr><th>case</th><th>matplotlib {fmt.upper()}</th><th>{html.escape(backend)} {fmt.upper()}</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </body>
@@ -237,6 +240,7 @@ def main() -> int:
                         help="save both libraries with this format before comparing "
                              "(svg exercises the vector export path)")
     args = parser.parse_args()
+    check_backend()
     args.outdir.mkdir(parents=True, exist_ok=True)
 
     cases = {**CASES, **gallery_cases()}
@@ -255,12 +259,13 @@ def main() -> int:
         print(f"{name:24} {'OK ' if b else 'FAIL'} {result.get('rms')} {eb or ''}".rstrip())
 
     noun = "SVG export" if args.format == "svg" else "rendered output"
+    backend = backend_label()
     page = _page(
-        f"Matplotlib vs matplotvite — {noun}",
+        f"Matplotlib vs {backend} — {noun}",
         "The same script runs against both libraries; each image is the file the "
         f"library wrote in {args.format.upper()} format. RMS and differing-pixel "
         "share are measured after rasterising the pair to a common size.",
-        rows, metrics, args.format)
+        rows, metrics, args.format, backend)
     (args.outdir / "index.html").write_text(page, encoding="utf-8")
     json_out = args.json_out or (args.outdir / "metrics.json")
     json_out.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n",

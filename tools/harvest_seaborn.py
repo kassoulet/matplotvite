@@ -26,6 +26,11 @@ import pathlib
 
 import matplotvite
 
+try:
+    from tools.gallery_backend import check_backend
+except ModuleNotFoundError:  # `python tools/harvest_seaborn.py`
+    from gallery_backend import check_backend
+
 # `sns.<name>` -> Matplotlib capability it needs. `None` means theming or a
 # palette helper, which only touch rcParams/colours and already map onto our
 # style presets. Data helpers are not plotting calls and are ignored.
@@ -164,6 +169,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.limit is not None and args.limit <= 0:
         parser.error("--limit must be positive")
+    check_backend()
 
     root = find_examples_root(args.source)
     if root is None:
@@ -178,6 +184,7 @@ def main() -> int:
 def write_gallery(cases: list[dict[str, object]],
                   out: pathlib.Path) -> collections.Counter[str]:
     """Write the classified gallery and manifest; return the per-status counts."""
+    check_backend()
     out.mkdir(parents=True, exist_ok=True)
 
     features: collections.Counter[str] = collections.Counter()
