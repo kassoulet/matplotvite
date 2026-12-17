@@ -4,8 +4,15 @@ from typing import Any, Optional
 import numpy as np
 
 from ._families import _draw_regression
-from ._helpers import _as_f64, _norm_color, get_cmap
-from ._plot_helpers import _column, _group_name, _hue_groups, _kde
+from ._helpers import _as_f64
+from ._plot_helpers import (
+    _bivariate_kde,
+    _column,
+    _group_name,
+    _hue_groups,
+    _kde,
+    _palette_colours,
+)
 
 # Kinds the joint axes can draw.
 _KINDS = ("scatter", "hist", "kde", "reg", "hex")
@@ -25,71 +32,11 @@ def _span(name: Any, value: Any) -> Optional[Any]:
     return (lo, hi)
 
 
-def _palette_colours(palette: Any, count: int) -> Any:
-    """`count` colours spread evenly across a named colormap, as hex."""
-    cmap = get_cmap(palette)
-    rows = np.atleast_2d(np.asarray(cmap(np.linspace(0.0, 1.0, count))))
-    colours = []
-    for row in rows:
-        colour = _norm_color(tuple(float(channel) for channel in row))
-        # Drop the alpha channel: every group is fully opaque.
-        colours.append((colour or "#000000")[:7])
-    return colours
-
-
 def _check_kind(kind: Any, allowed: Any = _KINDS) -> Any:
     if kind not in allowed:
         raise ValueError(
             f"{kind!r} is not a valid value for kind. Supported values are "
             + ", ".join(repr(name) for name in allowed))
-
-
-def _bivariate_kde(x: Any, y: Any, points: Any = 100,
-                   bw_method: Any = None) -> tuple[Any, Any, Any]:
-    """Gaussian KDE of paired `(x, y)` values on a regular grid.
-
-    The bandwidth follows Scott's or Silverman's rule, like `scipy.stats.gaussian_kde`:
-    the covariance is scaled by the rule factor. A scalar `bw_method` scales the
-    covariance by that factor; a callable returns the covariance factor.
-    Returns `(gx, gy, density)` with `density` shaped `(len(gy), len(gx))`.
-    """
-    x, y = _as_f64(x), _as_f64(y)
-    n = x.size
-    if n < 2:
-        raise ValueError("a KDE needs at least two points")
-    if bw_method is None or bw_method == "scott":
-        factor = n ** (-1.0 / 6.0)
-    elif bw_method == "silverman":
-        factor = (n / 4.0) ** (-1.0 / 6.0)
-    elif callable(bw_method):
-        factor = float(bw_method(np.vstack([x, y])))
-    else:
-        factor = float(bw_method)
-    if not np.isfinite(factor) or factor <= 0.0:
-        raise ValueError(f"bw_method must be positive and finite, got {bw_method!r}")
-    cov = np.cov(np.vstack([x, y]), ddof=1) * factor * factor
-    # A degenerate sample (all points on one line) has a singular covariance.
-    # Give the empty direction a small variance so the density stays finite.
-    scale = max(float(np.trace(cov)) / 2.0, 1e-12)
-    cov = cov + np.eye(2) * (scale * 1e-10)
-    inv = np.linalg.inv(cov)
-    norm = 1.0 / (n * 2.0 * np.pi * np.sqrt(np.linalg.det(cov)))
-    count = max(int(points), 2)
-    xlo, xhi = float(x.min()), float(x.max())
-    ylo, yhi = float(y.min()), float(y.max())
-    if xhi <= xlo:
-        xlo, xhi = xlo - 0.5, xhi + 0.5
-    if yhi <= ylo:
-        ylo, yhi = ylo - 0.5, yhi + 0.5
-    gx = np.linspace(xlo, xhi, count)
-    gy = np.linspace(ylo, yhi, count)
-    mesh_x, mesh_y = np.meshgrid(gx, gy)
-    dx = mesh_x.ravel()[:, None] - x[None, :]
-    dy = mesh_y.ravel()[:, None] - y[None, :]
-    exponent = (inv[0, 0] * dx * dx + 2.0 * inv[0, 1] * dx * dy
-                + inv[1, 1] * dy * dy)
-    density = np.exp(-0.5 * exponent).sum(axis=1) * norm
-    return gx, gy, density.reshape(mesh_x.shape)
 
 
 def _marginal_kde(ax: Any, values: Any, vertical: Any, **kwargs: Any) -> None:

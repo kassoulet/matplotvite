@@ -3,8 +3,8 @@ from typing import Any, Optional
 
 import numpy as np
 
-from ._helpers import _as_f64, _norm_color
-from ._joint import _palette_colours
+from ._helpers import _as_f64
+from ._plot_helpers import _palette_colours
 
 
 def _data_length(data: Any) -> Optional[int]:
@@ -78,16 +78,7 @@ def _group_colours(axes: Any, palette: Any, count: int) -> list[str]:
     """One colour per group: from `palette`, else the axes colour cycle."""
     if palette is None:
         return [axes._next_color(patch=True) for _ in range(count)]
-    if isinstance(palette, str):
-        return list(_palette_colours(palette, count))
-    colours = []
-    for item in palette:
-        colour = _norm_color(item)
-        if colour:
-            colours.append(colour[:7])
-    if not colours:
-        colours = list(_palette_colours("tab10", count))
-    return [colours[index % len(colours)] for index in range(count)]
+    return list(_palette_colours(palette, count))
 
 
 def _collect_handles(axes_list: list[Any]) -> tuple[list[Any], list[str]]:

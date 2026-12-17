@@ -69,6 +69,80 @@ def test_regplot_options_hide_parts_and_style_artists():
     assert ax.scatter_pts[0]["sizes"][0] == 15
 
 
+def test_kdeplot_univariate_curve_and_options():
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=120)
+    fig, ax = plt.subplots()
+    result = plt.kdeplot(x, ax=ax, color="red", label="density", points=50)
+    assert result is ax and len(ax.lines) == 1
+    line = ax.lines[0]
+    assert line["color"] == "#ff0000" and line["label"] == "density"
+    grid = np.asarray(line["x"], dtype=float)
+    density = np.asarray(line["y"], dtype=float)
+    assert len(grid) == 50 and grid.min() == pytest.approx(x.min())
+    assert grid.max() == pytest.approx(x.max())
+    assert np.trapezoid(density, grid) == pytest.approx(1.0, abs=0.02)
+    assert density.min() >= 0.0
+    fig.savefig(format="png")
+    plt.close("all")
+
+    filled = plt.kdeplot(x, fill=True, cumulative=True, color="blue")
+    assert len(filled.bands) == 1 and len(filled.lines) == 1
+    assert filled.bands[0]["color"] == "#0000ff"
+    curve = np.asarray(filled.lines[0]["y"], dtype=float)
+    assert curve[0] == 0.0 and curve[-1] == pytest.approx(1.0)
+    assert np.all(np.diff(curve) >= -1e-9)
+    assert filled is plt.gca()
+    plt.close("all")
+
+
+def test_kdeplot_hue_groups_and_legend():
+    rng = np.random.default_rng(2)
+    data = {"v": rng.normal(size=80),
+            "g": ["a" if index % 2 == 0 else "b" for index in range(80)]}
+    ax = plt.kdeplot("v", data=data, hue="g", palette=["red", "blue"])
+    assert [(line["label"], line["color"]) for line in ax.lines] == [
+        ("a", "#ff0000"), ("b", "#0000ff")]
+    assert ax.get_legend() is not None
+    plt.close("all")
+
+
+def test_kdeplot_bivariate_contours_and_fill():
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=60)
+    y = 0.5 * x + rng.normal(size=60)
+    ax = plt.kdeplot(x, y, points=20, levels=4)
+    assert len(ax.contours) == 1
+    entry = ax.contours[0]
+    assert not entry["filled"]
+    assert np.asarray(entry["z"]).shape == (20, 20)
+    assert float(np.max(entry["z"])) > 0.0
+    assert len(entry["levels"]) == 4
+    plt.close("all")
+
+    filled = plt.kdeplot(x, y, fill=True, points=15)
+    assert filled.contours[0]["filled"]
+    plt.close("all")
+
+    hue = np.where(np.arange(60) % 2 == 0, "a", "b")
+    split = plt.kdeplot(x, y, hue=hue, points=12, legend=False)
+    assert len(split.contours) == 2
+    plt.close("all")
+
+
+def test_kdeplot_validates_inputs():
+    with pytest.raises(ValueError, match="needs x data"):
+        plt.kdeplot(None)
+    with pytest.raises(ValueError, match="same length"):
+        plt.kdeplot([1.0, 2.0, 3.0], [1.0, 2.0])
+    with pytest.raises(ValueError, match="one value per point"):
+        plt.kdeplot([1.0, 2.0, 3.0], hue=["a", "b"])
+    with pytest.raises(ValueError, match="univariate"):
+        plt.kdeplot([1.0, 2.0, 3.0], [1.0, 2.0, 4.0], cumulative=True)
+    with pytest.raises(ValueError, match="two points"):
+        plt.kdeplot([1.0], [2.0])
+
+
 def test_regplot_drops_non_finite_pairs_and_validates():
     x = np.array([0.0, 1.0, np.nan, 2.0, 3.0])
     y = np.array([1.0, 3.0, 5.0, np.nan, 7.0])

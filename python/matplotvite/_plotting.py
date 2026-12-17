@@ -560,6 +560,7 @@ from ._facets import (
 )
 
 from ._families import (
+    kdeplot,
     regplot,
 )
 

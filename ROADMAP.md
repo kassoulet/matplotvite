@@ -270,7 +270,7 @@
 ### Distribution and composition (~16 examples)
 - [ ] Histogram and ECDF statistics (`stat=count/density/probability`) with stacked and `multiple=dodge/fill` bars
 - [ ] Annotated matrices for `heatmap` — `pcolormesh` with per-cell text and diverging colour maps
-- [ ] KDE curves on arbitrary axes (`kdeplot`) including bivariate contours
+- [x] KDE curves on arbitrary axes (`kdeplot`) including bivariate contours — univariate density or cumulative curves with `fill=`, and bivariate density contours with `levels=`/`thresh=`; `hue=` draws one coloured, labelled group per level with a palette from a colormap name or colour list
 
 ### Regression (4 examples)
 - [x] Ordinary-least-squares fit with a confidence band and scatter (`regplot`), dependency-free; a statsmodels path stays optional for the model-based variants — `regplot(x, y, data=, ax=, ci=95, scatter=, fit_reg=, truncate=, scatter_kws=, line_kws=)` draws the points, OLS line and shaded mean band in one colour, sharing the fit helpers with the `jointplot` regression kind. Statsmodels-based variants (logistic, residual plots, `lmplot`) remain out of scope

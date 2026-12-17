@@ -58,6 +58,15 @@ Before 1.0, a minor release may contain a breaking change; see
   leaves out the points. Non-finite pairs are dropped first. The shared `ci`
   and fit helpers now live in `_plot_helpers` for both `regplot` and the
   `jointplot` regression kind.
+- `kdeplot(x, y=None, data=, ax=, hue=, fill=, cumulative=, levels=, ...)`
+  draws Gaussian kernel density curves on any axes: one density line per
+  `x` (or filled curve with `fill=True`, cumulative distribution with
+  `cumulative=True`), or bivariate density contours when `y` is given
+  (`fill=True` fills them, `levels=` and `thresh=` set the contours). `hue=`
+  splits the curves into coloured, labelled groups with one legend entry each,
+  and `palette=` takes a named colormap or a list of colours. The bivariate
+  KDE and palette helpers moved to `_plot_helpers` so `jointplot` and
+  `kdeplot` share them.
 - `Figure.subplots_adjust` and `plt.subplots_adjust` set the subplot grid
   margins and spacing and update `subplotpars`. Explicit `add_axes` boxes stay
   where they were placed, and twins move with their parent axes.

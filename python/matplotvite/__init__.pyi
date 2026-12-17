@@ -472,6 +472,8 @@ def jointplot(x: Any, y: Any, data: Any = None, kind: Any = 'scatter', *, margin
 
 def regplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, ci: Any = 95, color: Any = None, marker: Any = 'o', scatter: Any = True, fit_reg: Any = True, truncate: Any = False, scatter_kws: Any = None, line_kws: Any = None, label: Any = None, **kwargs: Any) -> Any: ...
 
+def kdeplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, hue: Any = None, fill: Any = False, color: Any = None, palette: Any = None, levels: Any = 10, thresh: Any = 0.05, bw_method: Any = None, points: Any = 200, cumulative: Any = False, label: Any = None, legend: Any = True, **kwargs: Any) -> Any: ...
+
 
 # Remaining public exports. These keep the full __all__ surface visible to type
 # checkers; the renderer-facing classes and functions above carry detailed types.
