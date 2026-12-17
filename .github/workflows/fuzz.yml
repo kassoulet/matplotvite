@@ -30,7 +30,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: nightly
-          targets: x86_64-unknown-linux-musl
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-fuzz
@@ -42,7 +41,10 @@ jobs:
           # 60 s on a pull request, 10 minutes on the weekly schedule.
           SECONDS_TO_RUN: ${{ github.event_name == 'schedule' && '600' || '60' }}
         run: |
-          cargo fuzz run "${{ matrix.target }}" --fuzz-dir fuzz -- \
+          # The prebuilt cargo-fuzz binary is linked with musl, so it defaults
+          # the target to musl. Ask for the gnu host target for ASan.
+          cargo fuzz run "${{ matrix.target }}" --fuzz-dir fuzz \
+            --target x86_64-unknown-linux-gnu -- \
             -max_total_time="$SECONDS_TO_RUN" -rss_limit_mb=2048
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
