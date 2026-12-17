@@ -536,6 +536,22 @@ pub(super) fn append_contour_polygon(pb: &mut tiny_skia::PathBuilder, points: &[
     }
 }
 
+/// Encode a raster overlay pixmap once and wrap it in a full-panel SVG
+/// `<image>` element. Dense contours and dense scatter both use this format.
+pub(super) fn raster_image_svg(
+    pixmap: &tiny_skia::Pixmap,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    let png = crate::export::encode_png(pixmap, PngCompression::Fast, false)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
+         preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+        base64(&png)
+    ))
+}
+
 pub(super) fn filled_contours_svg(
     p: &Panel,
     axes: &ManualAxes,
@@ -634,14 +650,7 @@ pub(super) fn filled_contours_svg(
                 None,
             );
         }
-        let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
-            .map_err(|e| e.to_string())?;
-        let _ = writeln!(
-            out,
-            "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
-             preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
-            base64(&png)
-        );
+        let _ = writeln!(out, "{}", raster_image_svg(&pixmap, width, height)?);
     }
     Ok(out)
 }
@@ -876,13 +885,7 @@ pub(super) fn dense_scatter_svg(
             }
         }
     }
-    let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
-        .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
-         preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
-        base64(&png)
-    ))
+    raster_image_svg(&pixmap, width, height)
 }
 
 #[allow(clippy::too_many_arguments)]
