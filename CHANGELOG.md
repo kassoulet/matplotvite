@@ -67,6 +67,7 @@ Before 1.0, a minor release may contain a breaking change; see
   and `palette=` takes a named colormap or a list of colours. The bivariate
   KDE and palette helpers moved to `_plot_helpers` so `jointplot` and
   `kdeplot` share them.
+- `heatmap(data, annot=, fmt=, mask=, center=, robust=, cmap=, cbar=, linewidths=, square=, ...)` draws a 2-D matrix as a cell grid. `annot=True` writes formatted values in each cell (or pass an array of texts), `mask` blanks cells, `linewidths`/`linecolor` draw cell borders, `center` expands the colour scale evenly around a diverging midpoint, `robust` clips the limits to the 2nd and 98th percentiles, `square` keeps cells square, and a colour bar is added unless `cbar=False`. DataFrames supply their column and index names as tick labels; `xticklabels`/`yticklabels` override or hide them.
 - `Figure.subplots_adjust` and `plt.subplots_adjust` set the subplot grid
   margins and spacing and update `subplotpars`. Explicit `add_axes` boxes stay
   where they were placed, and twins move with their parent axes.

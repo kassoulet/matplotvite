@@ -474,6 +474,8 @@ def regplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, c
 
 def kdeplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, hue: Any = None, fill: Any = False, color: Any = None, palette: Any = None, levels: Any = 10, thresh: Any = 0.05, bw_method: Any = None, points: Any = 200, cumulative: Any = False, label: Any = None, legend: Any = True, **kwargs: Any) -> Any: ...
 
+def heatmap(data: Any, *, vmin: Any = None, vmax: Any = None, cmap: Any = None, center: Any = None, robust: Any = False, annot: Any = None, fmt: Any = '.2g', annot_kws: Any = None, linewidths: Any = 0.0, linecolor: Any = 'white', cbar: Any = True, cbar_kws: Any = None, cbar_ax: Any = None, square: Any = False, xticklabels: Any = 'auto', yticklabels: Any = 'auto', mask: Any = None, ax: Any = None, **kwargs: Any) -> Any: ...
+
 
 # Remaining public exports. These keep the full __all__ surface visible to type
 # checkers; the renderer-facing classes and functions above carry detailed types.

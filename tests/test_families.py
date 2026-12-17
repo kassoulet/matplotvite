@@ -143,6 +143,77 @@ def test_kdeplot_validates_inputs():
         plt.kdeplot([1.0], [2.0])
 
 
+def test_heatmap_draws_image_labels_annotations_and_grid():
+    values = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    fig, ax = plt.subplots()
+    result = plt.heatmap(values, annot=True, fmt=".1f", cmap="viridis",
+                         linewidths=0.5, ax=ax, xticklabels=["a", "b", "c"],
+                         yticklabels=["r1", "r2"])
+    assert result is ax and len(ax.images) == 1
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["a", "b", "c"]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["r1", "r2"]
+    assert [t.get_text() for t in ax.texts] == [
+        "1.0", "2.0", "3.0", "4.0", "5.0", "6.0"]
+    # Two rows and three columns: 3 horizontal + 4 vertical cell borders.
+    assert len(ax.lines) == 7
+    fig.savefig(format="png")
+    plt.close("all")
+
+
+def test_heatmap_mask_center_robust_and_colorbar():
+    values = np.array([[1.0, 2.0], [3.0, 100.0]])
+    mask = np.array([[False, True], [False, False]])
+    fig, ax = plt.subplots()
+    plt.heatmap(values, mask=mask, annot=True, fmt=".0f", center=0.0,
+                cbar=False, square=True, ax=ax)
+    assert ax.images[0].get_clim() == (-100.0, 100.0)
+    assert len(ax.patches) == 1
+    assert [t.get_text() for t in ax.texts] == ["1", "3", "100"]
+    assert ax._colorbar is None
+    fig.savefig(format="png")
+    plt.close("all")
+
+    fig, ax = plt.subplots()
+    plt.heatmap(values, robust=True, cbar=True, ax=ax)
+    lo, hi = ax.images[0].get_clim()
+    assert hi < 100.0 and lo >= 1.0
+    assert ax._colorbar is not None
+    plt.close("all")
+
+
+def test_heatmap_annot_array_labels_and_validation():
+    values = np.array([[1.0, 2.0], [3.0, 4.0]])
+    fig, ax = plt.subplots()
+    plt.heatmap(values, annot=[["a", "b"], ["c", "d"]],
+                xticklabels=False, yticklabels=False, ax=ax)
+    assert [t.get_text() for t in ax.texts] == ["a", "b", "c", "d"]
+    assert len(ax.get_xticks()) == 0 and len(ax.get_yticks()) == 0
+    plt.close("all")
+
+    class Frame:
+        def __init__(self):
+            self.columns = ["A", "B"]
+            self.index = ["r1", "r2"]
+
+        def __array__(self, dtype=None, copy=None):
+            return np.asarray(values, dtype=dtype)
+
+    fig, ax = plt.subplots()
+    plt.heatmap(Frame(), cbar=False, ax=ax)
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["A", "B"]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["r1", "r2"]
+    plt.close("all")
+
+    with pytest.raises(ValueError, match="2-D array"):
+        plt.heatmap([1.0, 2.0])
+    with pytest.raises(ValueError, match="mask must have the same shape"):
+        plt.heatmap(values, mask=[[True]])
+    with pytest.raises(ValueError, match="annot must be a bool"):
+        plt.heatmap(values, annot=[["a"]])
+    with pytest.raises(ValueError, match="xticklabels must have 2 labels"):
+        plt.heatmap(values, xticklabels=["only"])
+
+
 def test_regplot_drops_non_finite_pairs_and_validates():
     x = np.array([0.0, 1.0, np.nan, 2.0, 3.0])
     y = np.array([1.0, 3.0, 5.0, np.nan, 7.0])

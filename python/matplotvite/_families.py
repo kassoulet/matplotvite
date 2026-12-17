@@ -3,6 +3,8 @@ from typing import Any
 
 import numpy as np
 
+from ._artists import Rectangle
+from ._helpers import get_cmap
 from ._plot_helpers import (
     _bivariate_kde,
     _column,
@@ -207,3 +209,159 @@ def _kde_colours(ax: Any, groups: Any, palette: Any, color: Any) -> list[Any]:
     if palette is not None:
         return _palette_colours(palette, len(groups))
     return [ax._next_color() for _ in groups]
+
+
+def _heatmap_labels(data: Any, labels: Any, count: int, attr: str,
+                     name: str) -> list[Any]:
+    """Tick labels for one heatmap axis: names from data, `True` or a list."""
+    if labels is False:
+        return []
+    if isinstance(labels, (list, tuple)) or hasattr(labels, "tolist"):
+        values = list(labels)
+        if len(values) != count:
+            raise ValueError(
+                f"{name} must have {count} labels, got {len(values)}")
+        return values
+    if labels is True or labels == "auto":
+        names = getattr(data, attr, None)
+        if names is not None and len(names) == count:
+            return list(names)
+        if labels is True or labels == "auto":
+            return list(range(count))
+    return list(range(count))
+
+
+def _format_annotation(value: float, fmt: Any) -> str:
+    """Format one heatmap cell value with a format string or callable."""
+    if callable(fmt):
+        return str(fmt(value))
+    text = str(fmt)
+    if "{" in text:
+        return text.format(value)
+    try:
+        return format(value, text)
+    except (TypeError, ValueError):
+        return format(int(value), text)
+
+
+def heatmap(data: Any, *, vmin: Any = None, vmax: Any = None,
+            cmap: Any = None, center: Any = None, robust: Any = False,
+            annot: Any = None, fmt: Any = ".2g", annot_kws: Any = None,
+            linewidths: Any = 0.0, linecolor: Any = "white",
+            cbar: Any = True, cbar_kws: Any = None, cbar_ax: Any = None,
+            square: Any = False, xticklabels: Any = "auto",
+            yticklabels: Any = "auto", mask: Any = None, ax: Any = None,
+            **kwargs: Any) -> Any:
+    """Draw a 2-D matrix as a coloured grid with optional cell annotations.
+
+    `annot=True` writes each cell value with `fmt` (a format string or
+    callable), or pass an array of texts; `annot_kws` styles the text.
+    `mask` hides True cells as blank, `linewidths`/`linecolor` draw cell
+    borders, and `square=True` keeps cells square. `center` uses a diverging
+    two-slope scale around that value, `robust=True` clips the colour scale to
+    the 2nd and 98th percentiles, and `cbar=True` adds a colour bar.
+
+    DataFrames supply their column and index names as the tick labels unless
+    `xticklabels`/`yticklabels` override them. The drawing axes defaults to the
+    current axes when `ax` is None.
+    """
+    values = np.asarray(data, dtype=float)
+    if values.ndim != 2:
+        raise ValueError("heatmap expects a 2-D array")
+    rows, cols = values.shape
+    hidden = np.zeros((rows, cols), dtype=bool)
+    if mask is not None:
+        hidden = np.asarray(mask, dtype=bool)
+        if hidden.shape != values.shape:
+            raise ValueError("mask must have the same shape as data")
+    shown = values.copy()
+    if hidden.any():
+        shown[hidden] = np.nan
+    valid = values[~hidden]
+    valid = valid[np.isfinite(valid)]
+    if valid.size == 0:
+        raise ValueError("heatmap needs at least one finite value")
+    if robust:
+        lo, hi = np.percentile(valid, [2.0, 98.0])
+        vmin = float(lo) if vmin is None else vmin
+        vmax = float(hi) if vmax is None else vmax
+    if vmin is None:
+        vmin = float(valid.min())
+    if vmax is None:
+        vmax = float(valid.max())
+    if center is not None:
+        # Expand the colour limits evenly around `center`, so a diverging
+        # colormap puts the neutral colour on that value.
+        middle = float(center)
+        spread = max(float(vmax) - middle, middle - float(vmin))
+        vmin, vmax = middle - spread, middle + spread
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    if cmap is None:
+        from ._config import rcParams
+        cmap = rcParams.get("image.cmap", "viridis")
+    image = ax.imshow(shown, cmap=cmap, vmin=vmin, vmax=vmax,
+                      aspect="equal" if square else "auto", **kwargs)
+    colormap = get_cmap(cmap)
+    x_labels = _heatmap_labels(data, xticklabels, cols, "columns",
+                               "xticklabels")
+    y_labels = _heatmap_labels(data, yticklabels, rows, "index",
+                               "yticklabels")
+    if xticklabels is False:
+        ax.set_xticks([])
+    else:
+        ax.set_xticks(list(range(cols)), [str(label) for label in x_labels])
+    if yticklabels is False:
+        ax.set_yticks([])
+    else:
+        ax.set_yticks(list(range(rows)), [str(label) for label in y_labels])
+    if hidden.any():
+        for row in range(rows):
+            for col in range(cols):
+                if hidden[row, col]:
+                    ax.add_patch(Rectangle(
+                        (col - 0.5, row - 0.5), 1.0, 1.0,
+                        facecolor="white", edgecolor="none"))
+    if linewidths:
+        width = float(linewidths)
+        ax.hlines(np.arange(rows + 1) - 0.5, -0.5, cols - 0.5,
+                  colors=linecolor, linewidths=width)
+        ax.vlines(np.arange(cols + 1) - 0.5, -0.5, rows - 0.5,
+                  colors=linecolor, linewidths=width)
+    if annot is not None and annot is not False:
+        text_options = dict(annot_kws or {})
+        explicit_color = text_options.pop("color", None)
+        if isinstance(annot, (bool, np.bool_)):
+            annotations = None
+        else:
+            annotations = np.asarray(annot, dtype=object)
+            if annotations.shape != values.shape:
+                raise ValueError(
+                    "annot must be a bool or have the same shape as data")
+        for row in range(rows):
+            for col in range(cols):
+                if hidden[row, col]:
+                    continue
+                value = values[row, col]
+                if not np.isfinite(value):
+                    continue
+                text = (_format_annotation(float(value), fmt)
+                        if annotations is None
+                        else str(annotations[row, col]))
+                if explicit_color is not None:
+                    colour = explicit_color
+                else:
+                    span = float(vmax) - float(vmin)
+                    t = ((value - float(vmin)) / span
+                         if span > 0.0 else 0.5)
+                    red, green, blue = np.asarray(
+                        colormap(float(np.clip(t, 0.0, 1.0)))).ravel()[:3]
+                    luminance = 0.299 * red + 0.587 * green + 0.114 * blue
+                    colour = "white" if luminance < 0.5 else "black"
+                ax.text(col, row, text, ha="center", va="center",
+                        color=colour, **text_options)
+    if cbar:
+        options = dict(cbar_kws or {})
+        ax.figure.colorbar(image, ax=ax, cax=cbar_ax, **options)
+    return ax

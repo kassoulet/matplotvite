@@ -269,7 +269,7 @@
 
 ### Distribution and composition (~16 examples)
 - [ ] Histogram and ECDF statistics (`stat=count/density/probability`) with stacked and `multiple=dodge/fill` bars
-- [ ] Annotated matrices for `heatmap` — `pcolormesh` with per-cell text and diverging colour maps
+- [x] Annotated matrices for `heatmap` — `pcolormesh` with per-cell text and diverging colour maps. `heatmap` draws the grid over `imshow`, writes per-cell `annot` text with adaptive contrast, masks cells, draws cell borders and a colour bar, centres a diverging scale with `center=`, and reads tick labels from DataFrames
 - [x] KDE curves on arbitrary axes (`kdeplot`) including bivariate contours — univariate density or cumulative curves with `fill=`, and bivariate density contours with `levels=`/`thresh=`; `hue=` draws one coloured, labelled group per level with a palette from a colormap name or colour list
 
 ### Regression (4 examples)
