@@ -764,16 +764,22 @@ pub fn rasterize(
     h: u32,
     transparent: bool,
 ) -> Result<tiny_skia::Pixmap, String> {
-    let tree = parse_svg(svg)?;
+    let tree = {
+        let _stage = crate::profile::scope("svg_parse");
+        parse_svg(svg)?
+    };
     let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("failed to allocate pixmap")?;
     if !transparent {
         pixmap.fill(tiny_skia::Color::WHITE);
     }
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::identity(),
-        &mut pixmap.as_mut(),
-    );
+    {
+        let _stage = crate::profile::scope("svg_render");
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::identity(),
+            &mut pixmap.as_mut(),
+        );
+    }
     Ok(pixmap)
 }
 
