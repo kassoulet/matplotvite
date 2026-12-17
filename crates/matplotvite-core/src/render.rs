@@ -8,6 +8,7 @@ use crate::export::{
 #[cfg(all(feature = "plotters", not(feature = "ruviz")))]
 use crate::fonts::register_plotters_fonts;
 use crate::model::{Panel, PngCompression, RenderOptions, Suptitle};
+use crate::profile;
 #[cfg(feature = "plotters")]
 use crate::raster::{direct_eligible, render_png};
 
@@ -171,55 +172,77 @@ pub fn render_figure(
             .ok_or_else(|| {
                 RenderError::Render("direct PNG requires an opaque background".into())
             })?;
-        let pixmap = render_png(size, grid, panels, background)?;
-        let pixmap = match if tight {
-            content_bbox(
-                &pixmap,
-                Some([background[0], background[1], background[2], 255]),
-            )
-        } else {
-            None
-        } {
-            Some(bbox) => crop_pixmap(&pixmap, bbox)?,
-            None => pixmap,
+        let pixmap = {
+            let _stage = profile::scope("draw");
+            render_png(size, grid, panels, background)?
         };
+        let pixmap = {
+            let _stage = profile::scope("tight");
+            match if tight {
+                content_bbox(
+                    &pixmap,
+                    Some([background[0], background[1], background[2], 255]),
+                )
+            } else {
+                None
+            } {
+                Some(bbox) => crop_pixmap(&pixmap, bbox)?,
+                None => pixmap,
+            }
+        };
+        let _stage = profile::scope("encode");
         return encode_png(&pixmap, compression.unwrap_or(PngCompression::Fast), true)
             .map_err(|e| RenderError::Render(e.to_string()));
     }
     // PDF receives an unbacked SVG so its single parse can measure the
     // drawn content; it paints the background onto the cropped page.
     let svg_background = if fmt == "pdf" { None } else { background };
-    let (svg, bounds) = render_svg(
-        size,
-        grid,
-        panels,
-        &figure_images,
-        svg_background,
-        decorations,
-        output,
-    )?;
+    let (svg, bounds) = {
+        let _stage = profile::scope("draw");
+        render_svg(
+            size,
+            grid,
+            panels,
+            &figure_images,
+            svg_background,
+            decorations,
+            output,
+        )?
+    };
     if fmt == "pdf" {
+        let _stage = profile::scope("encode");
         render_pdf(&svg, dpi, size, tight, background).map_err(RenderError::Render)
     } else if fmt == "svg" {
-        let svg = match if tight {
-            bounds.and_then(|bbox| svg_tight(&svg, bbox))
-        } else {
-            None
-        } {
-            Some(svg) => svg,
-            None => svg,
+        let _stage = profile::scope("encode");
+        let svg = {
+            let _stage = profile::scope("tight");
+            match if tight {
+                bounds.and_then(|bbox| svg_tight(&svg, bbox))
+            } else {
+                None
+            } {
+                Some(svg) => svg,
+                None => svg,
+            }
         };
         Ok(svg.into_bytes())
     } else {
-        let pixmap = rasterize(&svg, w, h, transparent)?;
-        let pixmap = match if tight {
-            content_bbox(&pixmap, background_pixel(background))
-        } else {
-            None
-        } {
-            Some(bbox) => crop_pixmap(&pixmap, bbox)?,
-            None => pixmap,
+        let pixmap = {
+            let _stage = profile::scope("rasterize");
+            rasterize(&svg, w, h, transparent)?
         };
+        let pixmap = {
+            let _stage = profile::scope("tight");
+            match if tight {
+                content_bbox(&pixmap, background_pixel(background))
+            } else {
+                None
+            } {
+                Some(bbox) => crop_pixmap(&pixmap, bbox)?,
+                None => pixmap,
+            }
+        };
+        let _stage = profile::scope("encode");
         if fmt == "eps" {
             Ok(encode_eps(&pixmap, dpi))
         } else if fmt == "webp" {

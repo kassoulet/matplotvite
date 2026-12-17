@@ -168,6 +168,57 @@ def test_benchmark_both_cli_writes_data_and_page(tmp_path, monkeypatch):
     assert (page_path.parent / "benchmark_scaling.png").exists()
 
 
+def test_savefig_profile_reports_python_and_rust_stages(tmp_path):
+    """Profiling records savefig stages only while it is enabled."""
+    import matplotvite as plt
+    from matplotvite._figure import _set_profiling, _take_save_stages
+
+    out = tmp_path / "profile.png"
+
+    def save():
+        plt.figure(figsize=(3.2, 2.4))
+        plt.plot([0.0, 1.0, 2.0], [0.0, 1.0, 0.0])
+        plt.savefig(out)
+        plt.close()
+
+    save()
+    assert _take_save_stages() is None
+
+    _set_profiling(True)
+    try:
+        save()
+    finally:
+        _set_profiling(False)
+    stages = _take_save_stages()
+    assert stages is not None
+    assert {"panels", "render", "write", "draw", "encode"} <= set(stages)
+    assert all(value >= 0.0 for value in stages.values())
+    assert _take_save_stages() is None
+
+
+def test_profile_tool_formats_stage_rows():
+    from tools import benchmark_profile
+
+    data = {
+        "system": {"backend": "ruviz", "matplotvite_version": "0.7.0"},
+        "results": [
+            {
+                "name": "Case",
+                "points": 1,
+                "total_ms": 4.0,
+                "stages_ms": {"panels": 0.5, "draw": 2.0, "encode": 0.25},
+            },
+        ],
+    }
+    table = benchmark_profile._format_table(data)
+    assert "Backend: ruviz" in table
+    assert "Case" in table and "draw" in table
+    assert "4.00" in table
+    assert benchmark_profile._stage_rank("extra") == (
+        len(benchmark_profile.STAGE_ORDER), "extra"
+    )
+
+
 def test_measure_backend_skips_failure(capsys):
     def broken():
         raise RuntimeError("node limit reached")

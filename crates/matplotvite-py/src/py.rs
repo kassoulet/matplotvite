@@ -8,6 +8,7 @@ use matplotvite_core::cmap_data;
 use matplotvite_core::export::render_pdf_pages;
 use matplotvite_core::layout;
 use matplotvite_core::model::{Panel, RenderOptions};
+use matplotvite_core::profile;
 use matplotvite_core::render::{backend_name, render_figure};
 use matplotvite_core::scale as scales;
 use matplotvite_core::stats;
@@ -41,6 +42,28 @@ fn render_figure_py(
                 PyRuntimeError::new_err(err.into_message())
             }
         })
+}
+
+/// Enable or disable per-stage render timing on the calling thread.
+///
+/// Used by `tools/benchmark_profile.py`; a normal build leaves it off.
+#[pyfunction]
+#[pyo3(name = "set_render_profile")]
+fn set_render_profile_py(enabled: bool) {
+    profile::set_enabled(enabled);
+}
+
+/// Stage timings (milliseconds) since profiling was enabled, by stage name.
+///
+/// Each stage name sums all its guards. Reading the timings clears them.
+#[pyfunction]
+#[pyo3(name = "take_render_profile")]
+fn take_render_profile_py() -> std::collections::HashMap<String, f64> {
+    let mut stages = std::collections::HashMap::new();
+    for (name, ms) in profile::take() {
+        *stages.entry(name.to_string()).or_insert(0.0) += ms;
+    }
+    stages
 }
 
 /// Colormap tables as `{name: bytes}` (packed RGB triples).
@@ -241,6 +264,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cmap_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(register_colormap_py, m)?)?;
     m.add_function(wrap_pyfunction!(render_figure_py, m)?)?;
+    m.add_function(wrap_pyfunction!(set_render_profile_py, m)?)?;
+    m.add_function(wrap_pyfunction!(take_render_profile_py, m)?)?;
     m.add_function(wrap_pyfunction!(render_pdf_pages_py, m)?)?;
     m.add_function(wrap_pyfunction!(auto_ticks_py, m)?)?;
     m.add_function(wrap_pyfunction!(tick_target_py, m)?)?;

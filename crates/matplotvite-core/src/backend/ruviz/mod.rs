@@ -31,6 +31,7 @@ use crate::model::{
     legend_rows, Arrow, AxisSpec, FigureImage, Legend, LegendEntry, LegendSwatch, Marker,
     OwnedArray1, OwnedArray2, Panel, PngCompression, QuiverUnits, Scatter,
 };
+use crate::profile;
 use crate::scale::{asinh_inverse, asinh_scale, logit, logit_inverse, symlog, symlog_inverse};
 
 // Focused submodules: shared primitives, ruviz plot builders, SVG overlays,
@@ -145,17 +146,20 @@ pub(crate) fn render_svg(
 
     let mut panel_svg = String::new();
     let mut panel_text_svg = String::new();
-    for (panel_index, p) in panels.iter().enumerate() {
-        let Some((x, y, w, h)) = panel_rect(size, grid, p, top_pad) else {
-            return Err("subplot index out of range".into());
-        };
-        let panel = cached_panel_svg(p, w, h, size, panel_index, (x as f64, y as f64), dpi)?;
-        let (transformed, texts) = panel.as_ref();
-        let _ = writeln!(
-            panel_svg,
-            "<g transform=\"translate({x} {y})\">{transformed}</g>"
-        );
-        panel_text_svg.push_str(texts);
+    {
+        let _stage = profile::scope("svg_panels");
+        for (panel_index, p) in panels.iter().enumerate() {
+            let Some((x, y, w, h)) = panel_rect(size, grid, p, top_pad) else {
+                return Err("subplot index out of range".into());
+            };
+            let panel = cached_panel_svg(p, w, h, size, panel_index, (x as f64, y as f64), dpi)?;
+            let (transformed, texts) = panel.as_ref();
+            let _ = writeln!(
+                panel_svg,
+                "<g transform=\"translate({x} {y})\">{transformed}</g>"
+            );
+            panel_text_svg.push_str(texts);
+        }
     }
 
     let images = figure_images_fragment(size, figure_images)?;
@@ -197,6 +201,9 @@ pub(crate) fn render_svg(
             .ok_or("rendered SVG has no root tag")?;
         svg.insert_str(root_end, &bg);
     }
-    let svg = hex_svg_colors(&svg);
+    let svg = {
+        let _stage = profile::scope("svg_post");
+        hex_svg_colors(&svg)
+    };
     Ok((svg, bounds))
 }

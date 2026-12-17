@@ -2,6 +2,7 @@
 import hashlib as _hashlib
 import math as _math
 import os
+import time as _time
 from typing import TYPE_CHECKING, Any, Optional
 from warnings import warn
 
@@ -18,6 +19,12 @@ from ._containers import (
 )
 from ._core import (
     render as _render,
+)
+from ._core import (
+    set_render_profile as _set_render_profile,
+)
+from ._core import (
+    take_render_profile as _take_render_profile,
 )
 from ._helpers import (
     _COMPRESSIONS,
@@ -65,6 +72,25 @@ from ._plot_helpers import (
     _hash_value,
     _panel_cache_key,
 )
+
+# Opt-in stage timing for `tools/benchmark_profile.py`. Profiling stays off by
+# default, so a normal savefig pays one boolean check.
+_PROFILE = False
+_last_save_stages: Optional[dict[str, float]] = None
+
+
+def _set_profiling(enabled: bool) -> None:  # noqa: V103 (used by tools/benchmark_profile.py)
+    """Turn savefig stage timing on or off, in Python and in the Rust renderer."""
+    global _PROFILE
+    _PROFILE = bool(enabled)
+    _set_render_profile(_PROFILE)
+
+
+def _take_save_stages() -> Optional[dict[str, float]]:  # noqa: V103 (used by tools/benchmark_profile.py)
+    """Stage timings (ms) from the last savefig while profiling is on."""
+    global _last_save_stages
+    stages, _last_save_stages = _last_save_stages, None
+    return stages
 
 
 def _with_ratios(gridspec_kw: Any, width_ratios: Any, height_ratios: Any) -> dict[str, Any]:
@@ -708,11 +734,27 @@ class Figure:
             fname, format, dpi, bbox_inches, transparent, compression,
             metadata, pil_kwargs, self.dpi or DPI)
         w, h = _canvas_pixels(self.figsize, dpi)
+        started = _time.perf_counter() if _PROFILE else 0.0
         panels = self._render_panels(dpi, transparent)
         options = self._savefig_options(fmt, dpi, bbox_inches, transparent,
                                         compression, facecolor, edgecolor)
+        if _PROFILE:
+            before_render = _time.perf_counter()
         data = self._encode((w, h), panels, options)
-        return _write_output(fname, data)
+        if _PROFILE:
+            before_write = _time.perf_counter()
+        written = _write_output(fname, data)
+        if _PROFILE:
+            finished = _time.perf_counter()
+            stages: dict[str, float] = {
+                "panels": (before_render - started) * 1000.0,
+                "render": (before_write - before_render) * 1000.0,
+                "write": (finished - before_write) * 1000.0,
+            }
+            stages.update(_take_render_profile())
+            global _last_save_stages
+            _last_save_stages = stages
+        return written
 
     def _render_panels(self, dpi: Any, transparent: Any) -> Any:
         """Panel payloads for one save, already stamped with the render dpi."""

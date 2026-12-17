@@ -14,6 +14,8 @@ mod image;
 pub mod layout;
 mod marker;
 pub mod model;
+#[doc(hidden)]
+pub mod profile;
 #[cfg(feature = "plotters")]
 mod raster;
 pub mod render;

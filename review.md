@@ -113,6 +113,21 @@ Suggested order: F10 and F4 (low risk, shrink the surface), F1 with F2 and F3
 (the structural change), then F6 and F7 (Rust and Python together), F5, F8,
 F9 and F11.
 
+## Performance and API pass (17 Dec)
+
+The plan covers three groups: **A** more Matplotlib API and figures, **B**
+faster rendering, **C** code review and refactoring. Done so far:
+
+| # | Task |
+|---|------|
+| B1 | **Done — per-stage timings.** `matplotvite-core::profile` holds a thread-local, opt-in stage timer: when off, a scope costs one flag check. `render_figure` records `draw`, `rasterize`, `tight` and `encode`; the ruviz backend adds `svg_panels` and `svg_post`; `Figure.savefig` records `panels`, `render` and `write` while profiling is on. `_core.set_render_profile`/`_core.take_render_profile` expose the Rust stage totals. `tools/benchmark_profile.py` runs 12 slow cases and prints milliseconds per stage. First ruviz run: `rasterize` is the floor for small figures (8–15 ms); hexbin spends 30.7 ms of 42.1 ms there; filled contours 19.9 ms of 32.3 ms; a 1M-point scatter spends 292 ms of 422 ms in `svg_panels` and 60 ms in setup. |
+| C1 | **Done — split `backend/ruviz.rs`.** The 4,495-line file is now `backend/ruviz/` with `mod.rs` (cache and figure composition, 210 lines), `common.rs` (shared primitives, transforms, ticks, 644), `series.rs` (ruviz `Plot` builders, 886), `overlays.rs` (colour bars, contour fills, dense scatter, quiver, markers, texts, 1,227), `svg.rs` (SVG string helpers, 296), `panel.rs` (one panel plus tick/label restyling, 690) and `legend.rs` (decorations and legends, 589). No behavior changed; Rust tests and the ruviz backend suite pass. |
+
+Open from the plan: C2 (unify the plotters `draw/*` path with the ruviz path), then
+A1/A3 (make ignored calls real, rank corpus pixel mismatches) with B3–B6
+(hexbin, filled contours, hist2d, scatter and 1M-point lines) and C3–C7 between
+batches.
+
 ## OpenSSF Scorecard (26 Nov, 6.6 / 10)
 
 Scanned at `cbb6971`. Already 10: Dependency-Update-Tool, Binary-Artifacts,
