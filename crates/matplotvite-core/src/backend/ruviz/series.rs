@@ -502,13 +502,29 @@ pub(super) fn simplify_dense_line(
     if raw_xs.len() <= columns.saturating_mul(4) || raw_xs.len() < 3 {
         return None;
     }
+    let linear_x = !(p.x.log || p.x.symlog || p.x.logit || p.x.asinh);
+    let linear_y = !(p.y.log || p.y.symlog || p.y.logit || p.y.asinh);
+    let chart_x = |v: f64| {
+        if linear_x {
+            v
+        } else {
+            ruviz_transform(&p.x, v)
+        }
+    };
+    let chart_y = |v: f64| {
+        if linear_y {
+            v
+        } else {
+            ruviz_transform(&p.y, v)
+        }
+    };
     let mut min_x = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     for &x in raw_xs {
-        let chart_x = ruviz_transform(&p.x, x);
-        if chart_x.is_finite() {
-            min_x = min_x.min(chart_x);
-            max_x = max_x.max(chart_x);
+        let value = chart_x(x);
+        if value.is_finite() {
+            min_x = min_x.min(value);
+            max_x = max_x.max(value);
         }
     }
     let span = max_x - min_x;
@@ -531,17 +547,17 @@ pub(super) fn simplify_dense_line(
     let mut out_y = Vec::with_capacity(columns.saturating_mul(4));
     let mut bucket: Option<(i64, [usize; 4], f64, f64)> = None;
     for i in 0..raw_xs.len() {
-        let chart_x = ruviz_transform(&p.x, raw_xs[i]);
-        let chart_y = ruviz_transform(&p.y, raw_ys[i]);
-        let column = (((chart_x - min_x) / span) * columns as f64).floor() as i64;
+        let x_value = chart_x(raw_xs[i]);
+        let y_value = chart_y(raw_ys[i]);
+        let column = (((x_value - min_x) / span) * columns as f64).floor() as i64;
         if let Some((current, idx, lo, hi)) = bucket.as_mut() {
             if *current == column {
-                if chart_y < *lo {
-                    *lo = chart_y;
+                if y_value < *lo {
+                    *lo = y_value;
                     idx[1] = i;
                 }
-                if chart_y > *hi {
-                    *hi = chart_y;
+                if y_value > *hi {
+                    *hi = y_value;
                     idx[2] = i;
                 }
                 idx[3] = i;
@@ -551,7 +567,7 @@ pub(super) fn simplify_dense_line(
         if let Some((_, idx, _, _)) = bucket.take() {
             flush(idx, &mut out_x, &mut out_y);
         }
-        bucket = Some((column, [i; 4], chart_y, chart_y));
+        bucket = Some((column, [i; 4], y_value, y_value));
     }
     if let Some((_, idx, _, _)) = bucket {
         flush(idx, &mut out_x, &mut out_y);
@@ -560,25 +576,16 @@ pub(super) fn simplify_dense_line(
 }
 
 pub(super) fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
+    let manual = manual_axis_scale(&p.x) || manual_axis_scale(&p.y);
     for s in &p.series {
-        let xs: Vec<f64> = s.x.as_array().iter().copied().collect();
-        let ys: Vec<f64> = s.y.as_array().iter().copied().collect();
-        let n = xs.len().min(ys.len());
+        let view_x = s.x.as_array();
+        let view_y = s.y.as_array();
+        let n = view_x.len().min(view_y.len());
         if n == 0 {
             continue;
         }
-        let (raw_xs, raw_ys): (Vec<f64>, Vec<f64>) = (0..n)
-            .filter(|&i| valid_point(xs[i], ys[i], p))
-            .map(|i| (xs[i], ys[i]))
-            .unzip();
-        if raw_xs.is_empty() {
-            continue;
-        }
-        let (xs, ys): (Vec<f64>, Vec<f64>) = raw_xs
-            .iter()
-            .zip(raw_ys.iter())
-            .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
-            .unzip();
+        let source_xs = &view_x.as_slice().unwrap_or(&[])[..n];
+        let source_ys = &view_y.as_slice().unwrap_or(&[])[..n];
         let show_markers = !s.marker.is_none() && s.markersize > 0.0;
         let native_marker = native_marker_style(s.marker);
         let native_markers = show_markers && native_marker.is_some();
@@ -586,6 +593,46 @@ pub(super) fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
         if !line_visible && !show_markers {
             continue;
         }
+        // Only filter or copy the arrays when a point is invalid or the axis
+        // needs a manual transform. Most lines use the arrays in place.
+        let filtered = if source_xs
+            .iter()
+            .zip(source_ys)
+            .all(|(&x, &y)| valid_point(x, y, p))
+        {
+            None
+        } else {
+            Some(
+                source_xs
+                    .iter()
+                    .zip(source_ys)
+                    .filter(|&(&x, &y)| valid_point(x, y, p))
+                    .map(|(&x, &y)| (x, y))
+                    .unzip::<f64, f64, Vec<f64>, Vec<f64>>(),
+            )
+        };
+        let (raw_xs, raw_ys): (&[f64], &[f64]) = match &filtered {
+            Some((fx, fy)) => (fx, fy),
+            None => (source_xs, source_ys),
+        };
+        if raw_xs.is_empty() {
+            continue;
+        }
+        let mapped = if manual {
+            Some(
+                raw_xs
+                    .iter()
+                    .zip(raw_ys)
+                    .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
+                    .unzip::<f64, f64, Vec<f64>, Vec<f64>>(),
+            )
+        } else {
+            None
+        };
+        let (xs, ys): (&[f64], &[f64]) = match &mapped {
+            Some((mx, my)) => (mx, my),
+            None => (raw_xs, raw_ys),
+        };
         let col = s.color.rgba();
         let alpha = alpha_f32(s.alpha.unwrap_or(1.0));
         let edge = s.mec.unwrap_or(s.color).rgba();
@@ -598,16 +645,25 @@ pub(super) fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
         let separate_markers =
             native_markers && (s.drawstyle.is_step() || !line_visible || s.mfc.is_some());
         if line_visible {
-            let (line_xs, line_ys) = if s.drawstyle.is_step() {
-                step_points(&raw_xs, &raw_ys, s.drawstyle, p)
-            } else if show_markers {
-                (xs.clone(), ys.clone())
+            let stepped = if s.drawstyle.is_step() {
+                Some(step_points(raw_xs, raw_ys, s.drawstyle, p))
             } else {
-                simplify_dense_line(p, &raw_xs, &raw_ys, columns)
-                    .unwrap_or_else(|| (xs.clone(), ys.clone()))
+                None
+            };
+            let simplified = if stepped.is_none() && !show_markers {
+                simplify_dense_line(p, raw_xs, raw_ys, columns)
+            } else {
+                None
+            };
+            let (line_xs, line_ys): (&[f64], &[f64]) = if let Some((sx, sy)) = &stepped {
+                (sx, sy)
+            } else if let Some((sx, sy)) = &simplified {
+                (sx, sy)
+            } else {
+                (xs, ys)
             };
             let mut builder = plot
-                .line(&line_xs, &line_ys)
+                .line(line_xs, line_ys)
                 .line_width(s.linewidth.max(0.1) as f32)
                 .line_style(line_style(s.linestyle))
                 .color(rgba(col))
