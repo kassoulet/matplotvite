@@ -153,6 +153,7 @@ class Figure:
         self.patch = Rectangle((0, 0), 1, 1, transform=self.transFigure,
                                facecolor=self.get_facecolor())
         self._gridspec: Any = None
+        self._subplot_params: dict[str, float] = {}
         self._label = ""
         self.callbacks = _Callbacks()
 
@@ -237,7 +238,8 @@ class Figure:
                 if existing._pos_override is None:
                     row, col = divmod(existing.pos, old_cols)
                     existing._pos_override = GridSpec(
-                        old_rows, old_cols, figure=self)._bounds((row, row), (col, col))
+                        old_rows, old_cols, figure=self,
+                        **self._subplot_params)._bounds((row, row), (col, col))
                     existing._bounds_are_axes = False
             self.grid = (nrows, ncols)
         mixed = bool(self.axes) and (
@@ -252,7 +254,8 @@ class Figure:
         if mixed:
             row, col = divmod(index - 1, ncols)
             ax._pos_override = GridSpec(
-                nrows, ncols, figure=self)._bounds((row, row), (col, col))
+                nrows, ncols, figure=self,
+                **self._subplot_params)._bounds((row, row), (col, col))
             ax._bounds_are_axes = False
         _apply_axes_options(ax, options, grid_helper)
         self._cur = ax
@@ -373,10 +376,56 @@ class Figure:
     draw_without_rendering = _noop_method("draw_without_rendering", 'self')
     draw = _noop_method("draw", 'self, *args, **kwargs')
 
-    # Layout requests are accepted but ignored: panels always fill their gridspec
+    # `tight_layout` is accepted but ignored: panels always fill their gridspec
     # cells, so there are no margins to negotiate.
     tight_layout = _noop_method("tight_layout", 'self, **kwargs')
-    subplots_adjust = _noop_method("subplots_adjust", 'self, *args, **kwargs')
+    def subplots_adjust(self, left: Any = None, bottom: Any = None, right: Any = None,
+                        top: Any = None, wspace: Any = None, hspace: Any = None) -> None:
+        """Adjust the subplot grid's margins and spacing, in figure fractions."""
+        params = dict(self._subplot_params)
+        for key, value in (("left", left), ("bottom", bottom), ("right", right),
+                           ("top", top), ("wspace", wspace), ("hspace", hspace)):
+            if value is not None:
+                number = float(value)
+                if not _math.isfinite(number):
+                    raise ValueError(f"subplots_adjust {key} must be finite")
+                params[key] = number
+        if params.get("left", 0.0) >= params.get("right", 1.0):
+            raise ValueError("subplots_adjust: left must be less than right")
+        if params.get("bottom", 0.0) >= params.get("top", 1.0):
+            raise ValueError("subplots_adjust: bottom must be less than top")
+        self._subplot_params = params
+        self.subplotpars.update(**params)
+        rows, cols = self.grid
+        if self._gridspec is not None and (self._gridspec.nrows, self._gridspec.ncols) == (rows, cols):
+            self._gridspec.update(**params)
+            gs = self._gridspec
+        else:
+            gs = GridSpec(rows, cols, figure=self, **params)
+        for ax in self.axes:
+            if getattr(ax, "_twin_of", None) is not None:
+                continue
+            spec = getattr(ax, "_subplotspec", None)
+            if spec is not None and spec.gridspec is not self._gridspec:
+                continue
+            if spec is None and ax._pos_override is not None and not getattr(
+                    ax, "_subplot_adjusted", False):
+                continue
+            cell = (spec.rows, spec.cols) if spec is not None else self._grid_cell(ax, cols)
+            ax._pos_override = gs._bounds(*cell)
+            ax._bounds_are_axes = True
+            ax._subplot_adjusted = True
+        for ax in self.axes:
+            parent = getattr(ax, "_twin_of", None)
+            if parent is not None and getattr(parent, "_subplot_adjusted", False):
+                ax._pos_override = parent._pos_override
+                ax._bounds_are_axes = True
+                ax._subplot_adjusted = True
+
+    @staticmethod
+    def _grid_cell(ax: Any, cols: int) -> Any:
+        row, col = divmod(int(ax.pos), cols)
+        return (row, row), (col, col)
     def set_layout_engine(self, layout: Any = None, **kwargs: Any) -> Any:
         self.layout_engine = (layout if isinstance(layout, _LayoutEngine)
                               else _LayoutEngine(layout))

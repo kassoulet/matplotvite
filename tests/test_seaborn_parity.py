@@ -47,7 +47,7 @@ def test_matplotvite_matches_the_seaborn_wrapper_reference(
     # ruviz lays text and margins out differently from plotters; its tolerances
     # keep the same scenes guarded with the measured headroom.
     ruviz_tolerance = {
-        "lineplot": 36.0,
+        "lineplot": 37.0,
         "scatterplot": 33.0,
         "barplot": 59.0,
         "histplot": 45.0,

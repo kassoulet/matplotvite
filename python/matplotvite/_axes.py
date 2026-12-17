@@ -1545,7 +1545,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             return self._subplotspec
         rows, cols = self._fig.grid if self._fig is not None else (1, 1)
         row, col = divmod(int(self.pos), cols)
-        return SubplotSpec(GridSpec(rows, cols, figure=self._fig),
+        params = getattr(self._fig, "_subplot_params", None) or {}
+        return SubplotSpec(GridSpec(rows, cols, figure=self._fig, **params),
                            (row, row), (col, col))
 
     def get_xscale(self) -> Any: return self.xscale

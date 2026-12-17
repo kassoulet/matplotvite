@@ -438,3 +438,42 @@ def test_decode_png_rejects_decompression_bomb():
             + chunk(b"IDAT", zlib.compress(b"\x00" * 10**7)) + chunk(b"IEND", b""))
     with pytest.raises(ValueError):
         p._decode_png(data)
+
+
+def test_subplots_adjust_moves_the_grid_and_spacing():
+    fig, axs = plt.subplots(1, 2)
+    assert axs[0].get_position().bounds == (0.0, 0.0, 0.5, 1.0)
+    assert fig.subplots_adjust(left=0.2, right=0.9, bottom=0.2, top=0.8,
+                               wspace=0.3) is None
+    left = axs[0].get_position().bounds
+    right = axs[1].get_position().bounds
+    assert left[0] == pytest.approx(0.2)
+    assert left[1] == pytest.approx(0.2)
+    assert left[3] == pytest.approx(0.6)
+    assert right[0] + right[2] == pytest.approx(0.9)
+    assert right[0] > left[0] + left[2]
+    # Positional arguments follow Matplotlib's order.
+    fig.subplots_adjust(0.1, 0.1, 0.95, 0.9)
+    assert axs[0].get_position().bounds[0] == pytest.approx(0.1)
+    assert fig.subplotpars.left == pytest.approx(0.1)
+    assert fig.subplotpars.right == pytest.approx(0.95)
+
+
+def test_pyplot_subplots_adjust_changes_the_render():
+    plt.figure(figsize=(3.2, 2.4))
+    plt.plot([0.0, 1.0], [0.0, 1.0])
+    before = plt.savefig(format="png")
+    plt.subplots_adjust(left=0.4, bottom=0.4)
+    after = plt.savefig(format="png")
+    plt.close("all")
+    assert before != after
+
+
+def test_subplots_adjust_rejects_inverted_margins():
+    fig, _ = plt.subplots()
+    with pytest.raises(ValueError, match="left must be less than right"):
+        fig.subplots_adjust(left=0.9, right=0.1)
+    with pytest.raises(ValueError, match="bottom must be less than top"):
+        fig.subplots_adjust(bottom=0.6, top=0.5)
+    with pytest.raises(ValueError, match="finite"):
+        fig.subplots_adjust(left=float("nan"))
