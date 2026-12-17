@@ -757,6 +757,8 @@ pub(super) fn dense_scatter_svg(
             map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
         )
     };
+    let x_log = p.x.log;
+    let y_log = p.y.log;
     for sc in &p.scatter {
         let xs = sc.x.as_array();
         let ys = sc.y.as_array();
@@ -773,37 +775,62 @@ pub(super) fn dense_scatter_svg(
         });
         let alpha = sc.alpha.clamp(0.0, 1.0);
         let stroke = u32::from(needs_custom_marker(sc.marker));
+        let circle = matches!(sc.marker, Marker::None | Marker::Circle);
+        let radius_of = |size: f64| (size.max(0.0).sqrt() * 0.5 * dpi / 72.0).max(0.5);
+        // Most scatters use one marker size and one colour: compute them once
+        // instead of once per point (a million points is not unusual).
+        let fixed_radius = match sizes.len() {
+            0 => Some(radius_of(36.0)),
+            1 => Some(radius_of(sizes[0])),
+            _ => None,
+        };
+        let fixed_color = if sc.colors.is_empty() && values.is_none() {
+            Some(RGBAColor(31, 119, 180, 1.0).mix(alpha))
+        } else {
+            None
+        };
         for i in 0..n {
-            if !valid_point(xs[i], ys[i], p) {
+            let (xv, yv) = (xs[i], ys[i]);
+            if !xv.is_finite() || !yv.is_finite() || (x_log && xv <= 0.0) || (y_log && yv <= 0.0) {
                 continue;
             }
-            let base = if !sc.colors.is_empty() {
-                sc.colors[i % sc.colors.len()].rgba()
-            } else if let Some(vals) = values {
-                let value = vals.get(i).copied().unwrap_or(lo);
-                let t = if hi > lo {
-                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
-                } else {
-                    0.5
-                };
-                let rgb = sc.cmap.sample(t);
-                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
-            } else {
-                RGBAColor(31, 119, 180, 1.0)
+            let col = match fixed_color {
+                Some(col) => col,
+                None => {
+                    let base = if !sc.colors.is_empty() {
+                        sc.colors[i % sc.colors.len()].rgba()
+                    } else if let Some(vals) = values {
+                        let value = vals.get(i).copied().unwrap_or(lo);
+                        let t = if hi > lo {
+                            ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                        } else {
+                            0.5
+                        };
+                        let rgb = sc.cmap.sample(t);
+                        RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+                    } else {
+                        RGBAColor(31, 119, 180, 1.0)
+                    };
+                    base.mix(alpha)
+                }
             };
-            let col = base.mix(alpha);
-            let size = sizes
-                .get(i)
-                .or_else(|| sizes.first())
-                .copied()
-                .unwrap_or(36.0)
-                .max(0.0);
-            let radius = (size.sqrt() * 0.5 * dpi / 72.0).max(0.5);
-            let (px, py) = map(xs[i], ys[i]);
+            let radius = match fixed_radius {
+                Some(radius) => radius,
+                None => {
+                    let size = sizes
+                        .get(i)
+                        .or_else(|| sizes.first())
+                        .copied()
+                        .unwrap_or(36.0)
+                        .max(0.0);
+                    radius_of(size)
+                }
+            };
+            let (px, py) = map(xv, yv);
             if !px.is_finite() || !py.is_finite() {
                 continue;
             }
-            if matches!(sc.marker, Marker::None | Marker::Circle) && radius <= 64.0 {
+            if circle && radius <= 64.0 {
                 draw_circle_raster_fast(&mut pixmap, px, py, radius, col);
             } else {
                 draw_marker_raster(

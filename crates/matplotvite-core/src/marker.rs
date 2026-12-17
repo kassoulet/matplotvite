@@ -152,15 +152,30 @@ pub(crate) fn draw_circle_raster_fast(
     let color_alpha = col.3.clamp(0.0, 1.0) as f32;
     let stride = width as usize * 4;
     let data = pixmap.data_mut();
+    let outer = r + 0.5;
+    let outer2 = outer * outer;
+    let inner = r - 0.5;
+    let inner2 = inner * inner;
     for yy in y0..=y1 {
         let dy = yy as f64 + 0.5 - y;
         let row = yy as usize * stride;
         for xx in x0..=x1 {
             let dx = xx as f64 + 0.5 - x;
-            let cov = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0) as f32;
-            if cov <= 0.0 {
+            let d2 = dx * dx + dy * dy;
+            // cov = clamp(outer - sqrt(d2), 0, 1). Skip the sqrt when the
+            // pixel is clearly outside or fully inside the disc; the margin
+            // keeps the rounding identical to the direct formula.
+            let cov = if d2 > outer2 + 1.0e-9 {
                 continue;
-            }
+            } else if d2 < inner2 - 1.0e-9 {
+                1.0f32
+            } else {
+                let cov = (outer - d2.sqrt()).clamp(0.0, 1.0) as f32;
+                if cov <= 0.0 {
+                    continue;
+                }
+                cov
+            };
             let sa = color_alpha * cov;
             let inv = 1.0 - sa;
             let offset = row + xx as usize * 4;
@@ -292,6 +307,82 @@ pub(crate) fn draw_marker_raster(
                     None,
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Direct reference of the coverage formula used by the raster circle.
+    fn reference_circle(pixmap: &mut tiny_skia::Pixmap, x: f64, y: f64, r: f64, col: RGBAColor) {
+        let r = r.clamp(1.0, 64.0);
+        let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
+        let (x0, x1) = (
+            ((x - r - 1.0).ceil() as i32).max(0),
+            ((x + r).floor() as i32).min(width - 1),
+        );
+        let (y0, y1) = (
+            ((y - r - 1.0).ceil() as i32).max(0),
+            ((y + r).floor() as i32).min(height - 1),
+        );
+        if x1 < x0 || y1 < y0 {
+            return;
+        }
+        let alpha = col.3.clamp(0.0, 1.0) as f32;
+        let data = pixmap.data_mut();
+        let stride = width as usize * 4;
+        for yy in y0..=y1 {
+            let dy = yy as f64 + 0.5 - y;
+            for xx in x0..=x1 {
+                let dx = xx as f64 + 0.5 - x;
+                let cov = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0) as f32;
+                if cov <= 0.0 {
+                    continue;
+                }
+                let sa = alpha * cov;
+                let inv = 1.0 - sa;
+                let offset = yy as usize * stride + xx as usize * 4;
+                let dst = &mut data[offset..offset + 4];
+                dst[0] = (col.0 as f32 * sa + dst[0] as f32 * inv).clamp(0.0, 255.0) as u8;
+                dst[1] = (col.1 as f32 * sa + dst[1] as f32 * inv).clamp(0.0, 255.0) as u8;
+                dst[2] = (col.2 as f32 * sa + dst[2] as f32 * inv).clamp(0.0, 255.0) as u8;
+                dst[3] = (255.0 * sa + dst[3] as f32 * inv).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    #[test]
+    fn fast_raster_circle_matches_direct_formula() {
+        let col = RGBAColor(31, 119, 180, 0.6);
+        let mut seed = 0x1234_5678u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for _ in 0..200 {
+            let (w, h) = (32u32, 24u32);
+            let mut fast = tiny_skia::Pixmap::new(w, h).unwrap();
+            let mut reference = tiny_skia::Pixmap::new(w, h).unwrap();
+            for py in 0..h {
+                for px in 0..w {
+                    let base = ((py * w + px) as u8).wrapping_mul(7);
+                    for pixmap in [&mut fast, &mut reference] {
+                        pixmap.pixels_mut()[(py * w + px) as usize] =
+                            tiny_skia::PremultipliedColorU8::from_rgba(base, base / 2, 200, 255)
+                                .unwrap();
+                    }
+                }
+            }
+            let x = next() * w as f64;
+            let y = next() * h as f64;
+            let r = 1.0 + next() * 5.0;
+            draw_circle_raster_fast(&mut fast, x, y, r, col);
+            reference_circle(&mut reference, x, y, r, col);
+            assert_eq!(fast.data(), reference.data());
         }
     }
 }
