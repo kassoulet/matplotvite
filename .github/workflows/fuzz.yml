@@ -35,6 +35,9 @@ jobs:
           tool: cargo-fuzz
       - name: Run the target
         env:
+          # Override the stable pin in rust-toolchain.toml so cargo-fuzz
+          # gets the nightly compiler with its sanitizer flags.
+          RUSTUP_TOOLCHAIN: nightly
           # 60 s on a pull request, 10 minutes on the weekly schedule.
           SECONDS_TO_RUN: ${{ github.event_name == 'schedule' && '600' || '60' }}
         run: |
