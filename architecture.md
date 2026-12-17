@@ -167,8 +167,14 @@ and standalone `Colorbar(ax, ...)` construction into that record; Rust maps the
 gradient and ticks through the requested axis scale and limits, then draws any
 extension triangles or rectangles at the requested length.
 
-The default ruviz backend in `backend/ruviz.rs` renders panels with ruviz and
-adds its own SVG overlays for the features ruviz does not cover. The optional
+The default ruviz backend in `backend/ruviz/` renders panels with ruviz and
+adds its own SVG overlays for the features ruviz does not cover. `mod.rs` owns
+the panel cache and the figure composition; `common.rs` holds shared primitives
+(colours, markers, axis transforms, ticks); `series.rs` builds ruviz `Plot`
+values; `overlays.rs` draws colour bars, contour fills, dense scatter, quiver
+arrows and custom markers; `svg.rs` holds SVG string helpers; `panel.rs` draws
+one panel and restyles its ticks and labels; `legend.rs` places decorations and
+legends. The optional
 plotters backend uses `draw.rs`, which orchestrates one panel into an SVG
 fragment using plotters' SVG backend and delegates each artist layer to
 `draw/*`.

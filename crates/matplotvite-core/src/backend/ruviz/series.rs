@@ -1,0 +1,886 @@
+//! ruviz `Plot` builders: one `add_*` helper per panel artist.
+
+use super::*;
+
+pub(super) fn base_plot(
+    p: &Panel,
+    width: u32,
+    height: u32,
+    figure_size: (u32, u32),
+    manual: Option<&ManualAxes>,
+    render_size: (u32, u32),
+) -> Plot {
+    let fg = p.foreground.map(|c| rgba(c.rgba())).unwrap_or(Color::BLACK);
+    let grid_color = p
+        .grid
+        .color
+        .map(|c| rgba(c.rgba()))
+        .unwrap_or_else(|| Color::from_rgb(176, 176, 176));
+    let base_size =
+        p.x.label_size
+            .unwrap_or(10.0)
+            .max(p.y.label_size.unwrap_or(10.0))
+            .max(p.ticks.xstyle.labelsize.max(p.ticks.ystyle.labelsize))
+            .max(6.0) as f32;
+    let panel_family = panel_font_family(p);
+    let mut theme = Theme::builder()
+        .background(Color::WHITE)
+        .foreground(fg)
+        .grid_color(grid_color)
+        .font(panel_family.to_string())
+        .font_size(base_size)
+        .title_font_size(p.title_size.unwrap_or(12.0).max(6.0) as f32)
+        .legend_font_size(p.legend.fontsize.max(6.0) as f32);
+    if let Some(fc) = p.facecolor {
+        theme = theme.panel_background(rgba(fc.rgba()));
+    }
+    if p.axis_off {
+        theme = theme.frame(false).tick_marks(false);
+    } else if manual.is_some() {
+        // The manual overlay draws its own ticks; keep ruviz's layout space
+        // for the native labels, but do not draw its tick marks underneath.
+        theme = theme.tick_marks(false);
+    }
+    let dpi = panel_dpi(p);
+    let (render_w, render_h) = render_size;
+    let mut plot = Plot::new();
+    if let Some(margins) = panel_margins(p, width, height, figure_size) {
+        plot = plot.plot_config(PlotConfig::builder().margins(margins).build());
+    }
+    plot = plot
+        .size(render_w as f32 / dpi as f32, render_h as f32 / dpi as f32)
+        .dpi(dpi as u32);
+    plot = plot
+        .theme(theme.build())
+        .grid(p.grid.show && !p.axis_off)
+        .ticks(!p.axis_off)
+        .font_family(panel_family)
+        .font_size(base_size);
+    if !p.title.is_empty() {
+        plot = plot.title(p.title.clone());
+    }
+    if !p.axis_off && p.twin.is_empty() {
+        if !p.x.label.is_empty() {
+            plot = plot.xlabel(p.x.label.clone());
+        }
+        if !p.y.label.is_empty() {
+            plot = plot.ylabel(p.y.label.clone());
+        }
+    }
+    plot = plot.xscale(axis_scale(&p.x)).yscale(axis_scale(&p.y));
+    if let Some(axes) = manual {
+        let (xlo, xhi) = axes.x.limits;
+        let (ylo, yhi) = axes.y.limits;
+        if xlo.is_finite() && xhi.is_finite() && xlo != xhi {
+            plot = plot.xlim(xlo, xhi);
+        }
+        if ylo.is_finite() && yhi.is_finite() && ylo != yhi {
+            plot = plot.ylim(ylo, yhi);
+        }
+    } else {
+        if let Some((lo, hi)) = p.x.lim {
+            let (lo, hi) = if manual_axis_scale(&p.x) {
+                (ruviz_transform(&p.x, lo), ruviz_transform(&p.x, hi))
+            } else {
+                (lo, hi)
+            };
+            if lo.is_finite() && hi.is_finite() && lo != hi {
+                plot = plot.xlim(lo, hi);
+            }
+        }
+        if let Some((lo, hi)) = p.y.lim {
+            let (lo, hi) = if manual_axis_scale(&p.y) {
+                (ruviz_transform(&p.y, lo), ruviz_transform(&p.y, hi))
+            } else {
+                (lo, hi)
+            };
+            if lo.is_finite() && hi.is_finite() && lo != hi {
+                plot = plot.ylim(lo, hi);
+            }
+        }
+    }
+    if let Some(aspect) = p.aspect {
+        if aspect.is_finite() && aspect > 0.0 {
+            plot = plot.data_aspect(aspect);
+        }
+    }
+    plot
+}
+
+/// Above this many cells, a 2-D image is embedded as a raster instead of one
+/// SVG rect per cell.
+pub(super) const MAX_SVG_HEATMAP_CELLS: usize = 16_384;
+
+pub(super) fn image_interpolation(name: &str) -> ImageInterpolation {
+    if matches!(name, "nearest" | "none") {
+        ImageInterpolation::Nearest
+    } else {
+        ImageInterpolation::Bilinear
+    }
+}
+
+pub(super) fn image_config(
+    extent: (f64, f64, f64, f64),
+    inverted_y: bool,
+    interpolation: ImageInterpolation,
+) -> ImageConfig {
+    ImageConfig::new()
+        .extent(extent.0, extent.1, extent.2, extent.3)
+        .origin(if inverted_y {
+            ImageOrigin::Lower
+        } else {
+            ImageOrigin::Upper
+        })
+        .interpolation(interpolation)
+}
+
+pub(super) fn heatmap_config(extent: (f64, f64, f64, f64), inverted_y: bool) -> HeatmapConfig {
+    HeatmapConfig::new()
+        .extent(extent.0, extent.1, extent.2, extent.3)
+        .origin(if inverted_y {
+            HeatmapOrigin::Lower
+        } else {
+            HeatmapOrigin::Upper
+        })
+}
+
+pub(super) fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
+    for item in &p.images {
+        let (data, cmap, vmin, vmax, extent, _origin_upper, opacity, interpolation) = item;
+        let arr = data.as_array();
+        let shape = arr.shape();
+        let xmin = extent.0.min(extent.1);
+        let xmax = extent.0.max(extent.1);
+        let ymin = extent.2.min(extent.3);
+        let ymax = extent.2.max(extent.3);
+        // The model stores image rows in visual top-to-bottom order. An
+        // inverted y axis puts y-min at the top; a normal axis puts y-max there.
+        let inverted_y = p.y.lim.is_some_and(|(lo, hi)| lo > hi);
+        let (xmin, xmax, ymin, ymax) = if xmin < xmax && ymin < ymax {
+            (xmin, xmax, ymin, ymax)
+        } else {
+            (0.0, 1.0, 0.0, 1.0)
+        };
+        let (xmin, xmax, ymin, ymax) = if manual_axis_scale(&p.x) || manual_axis_scale(&p.y) {
+            let (x1, x2) = (data_x(p, xmin), data_x(p, xmax));
+            let (y1, y2) = (data_y(p, ymin), data_y(p, ymax));
+            (x1.min(x2), x1.max(x2), y1.min(y2), y1.max(y2))
+        } else {
+            (xmin, xmax, ymin, ymax)
+        };
+        let interp = image_interpolation(interpolation);
+        let opacity = opacity.clamp(0.0, 1.0);
+        match shape {
+            [h, w] => {
+                if (*h).saturating_mul(*w) > MAX_SVG_HEATMAP_CELLS {
+                    let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
+                    let span = if hi > lo { hi - lo } else { 1.0 };
+                    let (width, height) = (*w as u32, *h as u32);
+                    let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                    for y in 0..*h {
+                        for x in 0..*w {
+                            let c = cmap.sample((arr[[y, x]] - lo) / span);
+                            let a = crate::image::scaled_alpha(f64::from(c[3]), opacity);
+                            pixels.extend_from_slice(&[c[0], c[1], c[2], a]);
+                        }
+                    }
+                    let image = RuvizImage::new(width, height, pixels);
+                    let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
+                    plot = plot.image_with(&image, cfg).into_plot();
+                } else {
+                    let rows: Vec<Vec<f64>> = (0..*h)
+                        .map(|y| (0..*w).map(|x| arr[[y, x]]).collect())
+                        .collect();
+                    let mut cfg =
+                        heatmap_config((xmin, xmax, ymin, ymax), inverted_y).cmap(cmap.name());
+                    if let Some(lo) = vmin {
+                        cfg = cfg.vmin(*lo);
+                    }
+                    if let Some(hi) = vmax {
+                        cfg = cfg.vmax(*hi);
+                    }
+                    cfg = cfg.alpha(opacity as f32).colorbar(false);
+                    plot = plot.heatmap_with(&rows, cfg).into_plot();
+                }
+            }
+            [h, w, channels] if (*channels == 3 || *channels == 4) => {
+                let (width, height) = (*w as u32, *h as u32);
+                let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                for y in 0..*h {
+                    for x in 0..*w {
+                        let ch = |i: usize| -> u8 {
+                            (arr[[y, x, i]].clamp(0.0, 1.0) * 255.0).round() as u8
+                        };
+                        let a = if *channels == 4 {
+                            crate::image::scaled_alpha(f64::from(ch(3)), opacity)
+                        } else {
+                            crate::image::scaled_alpha(255.0, opacity)
+                        };
+                        pixels.extend_from_slice(&[ch(0), ch(1), ch(2), a]);
+                    }
+                }
+                let image = RuvizImage::new(width, height, pixels);
+                let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
+                plot = plot.image_with(&image, cfg).into_plot();
+            }
+            _ => return Err("imshow expects a 2-D array or an (H, W, 3|4) RGB(A) array".into()),
+        }
+    }
+    Ok(plot)
+}
+
+pub(super) fn is_pie(p: &Panel) -> bool {
+    p.axis_off && p.aspect == Some(1.0)
+}
+
+pub(super) fn add_bars(mut plot: Plot, p: &Panel) -> Plot {
+    for bar in &p.bars {
+        let (l, b) = (bar.left.as_array(), bar.bottom.as_array());
+        let (w, h) = (bar.width.as_array(), bar.height.as_array());
+        let n = l.len().min(b.len()).min(w.len()).min(h.len());
+        let a = bar.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        for i in 0..n {
+            if (p.x.log && l[i] <= 0.0) || (p.y.log && b[i] <= 0.0) {
+                continue;
+            }
+            let col = bar
+                .colors
+                .get(i % bar.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            let mut style = ShapeStyle::new()
+                .fill(rgba(col))
+                .fill_alpha(alpha_f32(col.3 * a))
+                .no_edge();
+            if let Some(edges) = &bar.edgecolor {
+                if let Some(ec) = edges.get(i % edges.len().max(1)) {
+                    style = style.edge(rgba(ec.rgba())).edge_width(1.0);
+                }
+            }
+            let (x1, x2) = (data_x(p, l[i]), data_x(p, l[i] + w[i]));
+            let (y1, y2) = (data_y(p, b[i]), data_y(p, b[i] + h[i]));
+            plot = plot.rect_styled(
+                x1.min(x2),
+                y1.min(y2),
+                (x2 - x1).abs(),
+                (y2 - y1).abs(),
+                style,
+            );
+        }
+    }
+    plot
+}
+
+pub(super) fn add_patches_and_collections(mut plot: Plot, p: &Panel, strip_count: usize) -> Plot {
+    let background = panel_background(p);
+    for patch in &p.patches {
+        let alpha = patch.alpha.clamp(0.0, 1.0);
+        let fill = patch.facecolor.map(|c| c.rgba());
+        let edge = patch.edgecolor.map(|c| c.rgba());
+        let mut style = ShapeStyle::new().fill_alpha(alpha_f32(alpha));
+        if let Some(fc) = fill {
+            style = style.fill(rgba(fc)).fill_alpha(alpha_f32(fc.3 * alpha));
+        } else {
+            style = style.no_fill();
+        }
+        if let Some(ec) = edge {
+            style = style
+                .edge(rgba(RGBAColor(ec.0, ec.1, ec.2, ec.3 * alpha)))
+                .edge_width(patch.linewidth.max(0.1) as f32);
+        } else {
+            style = style.no_edge();
+        }
+        match patch.kind.as_str() {
+            "rect" => {
+                if !(p.x.log && (patch.x <= 0.0 || patch.x + patch.width <= 0.0))
+                    && !(p.y.log && (patch.y <= 0.0 || patch.y + patch.height <= 0.0))
+                {
+                    let (x1, x2) = (data_x(p, patch.x), data_x(p, patch.x + patch.width));
+                    let (y1, y2) = (data_y(p, patch.y), data_y(p, patch.y + patch.height));
+                    plot = plot.rect_styled(
+                        x1.min(x2),
+                        y1.min(y2),
+                        (x2 - x1).abs(),
+                        (y2 - y1).abs(),
+                        style,
+                    );
+                }
+            }
+            "circle" => {
+                if !valid_point(patch.x, patch.y, p) {
+                    continue;
+                }
+                let radius = patch.width.abs();
+                let steps = 48;
+                let pts: Vec<(f64, f64)> = (0..steps)
+                    .map(|i| {
+                        let angle = std::f64::consts::TAU * i as f64 / steps as f64;
+                        (
+                            patch.x + radius * angle.cos(),
+                            patch.y + radius * angle.sin(),
+                        )
+                    })
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+                    .collect();
+                if let Some(fc) = fill {
+                    let col = RGBAColor(fc.0, fc.1, fc.2, fc.3 * alpha);
+                    if col.3 >= 1.0 {
+                        plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+                    }
+                }
+                if let Some(ec) = edge {
+                    if pts.len() >= 2 {
+                        let mut xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                        let mut ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+                        xs.push(pts[0].0);
+                        ys.push(pts[0].1);
+                        plot = plot
+                            .line(&xs, &ys)
+                            .line_width(patch.linewidth.max(0.1) as f32)
+                            .color(rgba(ec))
+                            .alpha(alpha_f32(alpha))
+                            .into_plot();
+                    }
+                }
+            }
+            _ => {
+                let pts: Vec<(f64, f64)> = patch
+                    .points
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| (c[0], c[1]))
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| (data_x(p, x), data_y(p, y)))
+                    .collect();
+                if pts.len() < 3 {
+                    continue;
+                }
+                if let Some(fc) = fill {
+                    let col = RGBAColor(fc.0, fc.1, fc.2, fc.3 * alpha);
+                    if col.3 >= 1.0 {
+                        plot = add_filled_polygon(plot, &pts, col, background, strip_count);
+                    }
+                }
+                if let Some(ec) = edge {
+                    let mut xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+                    let mut ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+                    xs.push(pts[0].0);
+                    ys.push(pts[0].1);
+                    plot = plot
+                        .line(&xs, &ys)
+                        .line_width(patch.linewidth.max(0.1) as f32)
+                        .color(rgba(ec))
+                        .alpha(alpha_f32(ec.3 * alpha))
+                        .into_plot();
+                }
+            }
+        }
+    }
+    for coll in &p.collections {
+        let alpha = coll.alpha.clamp(0.0, 1.0);
+        let marker = native_marker_style(coll.marker).unwrap_or(MarkerStyle::Circle);
+        let n = if needs_custom_marker(coll.marker) {
+            0
+        } else {
+            coll.points.len() / 2
+        };
+        for i in 0..n {
+            let x = coll.points[i * 2];
+            let y = coll.points[i * 2 + 1];
+            if !valid_point(x, y, p) {
+                continue;
+            }
+            let col = coll
+                .colors
+                .get(i % coll.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            let size = coll
+                .sizes
+                .get(i)
+                .or_else(|| coll.sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            plot = plot
+                .scatter(&[data_x(p, x)], &[data_y(p, y)])
+                .marker(marker)
+                .marker_size(marker_size_from_area(size))
+                .color(rgba(col))
+                .alpha(alpha_f32(alpha))
+                .into_plot();
+        }
+        for (i, seg) in coll.segments.iter().enumerate() {
+            if seg.len() < 4 {
+                continue;
+            }
+            let xs: Vec<f64> = seg
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|c| valid_point(c[0], c[1], p))
+                .map(|c| data_x(p, c[0]))
+                .collect();
+            let ys: Vec<f64> = seg
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|c| valid_point(c[0], c[1], p))
+                .map(|c| data_y(p, c[1]))
+                .collect();
+            if xs.len() < 2 {
+                continue;
+            }
+            let col = coll
+                .colors
+                .get(i % coll.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            plot = plot
+                .line(&xs, &ys)
+                .line_width(coll.linewidth.max(0.5) as f32)
+                .color(rgba(col))
+                .alpha(alpha_f32(alpha))
+                .into_plot();
+        }
+    }
+    plot
+}
+
+pub(super) fn step_points(
+    raw_xs: &[f64],
+    raw_ys: &[f64],
+    style: crate::model::DrawStyle,
+    p: &Panel,
+) -> (Vec<f64>, Vec<f64>) {
+    if !style.is_step() {
+        return raw_xs
+            .iter()
+            .zip(raw_ys)
+            .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
+            .unzip();
+    }
+    let mut out_x = Vec::with_capacity(raw_xs.len() * 2);
+    let mut out_y = Vec::with_capacity(raw_ys.len() * 2);
+    for i in 0..raw_xs.len() {
+        out_x.push(data_x(p, raw_xs[i]));
+        out_y.push(data_y(p, raw_ys[i]));
+        if i + 1 >= raw_xs.len() {
+            continue;
+        }
+        match style {
+            crate::model::DrawStyle::StepsPost => {
+                out_x.push(data_x(p, raw_xs[i + 1]));
+                out_y.push(data_y(p, raw_ys[i]));
+            }
+            crate::model::DrawStyle::StepsPre => {
+                out_x.push(data_x(p, raw_xs[i]));
+                out_y.push(data_y(p, raw_ys[i + 1]));
+            }
+            crate::model::DrawStyle::StepsMid => {
+                let mid = data_x(p, (raw_xs[i] + raw_xs[i + 1]) / 2.0);
+                out_x.push(mid);
+                out_y.push(data_y(p, raw_ys[i]));
+                out_x.push(mid);
+                out_y.push(data_y(p, raw_ys[i + 1]));
+            }
+            crate::model::DrawStyle::Normal => {}
+        }
+    }
+    (out_x, out_y)
+}
+
+pub(super) fn simplify_dense_line(
+    p: &Panel,
+    raw_xs: &[f64],
+    raw_ys: &[f64],
+    columns: usize,
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let columns = columns.max(1);
+    if raw_xs.len() <= columns.saturating_mul(4) || raw_xs.len() < 3 {
+        return None;
+    }
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    for &x in raw_xs {
+        let chart_x = ruviz_transform(&p.x, x);
+        if chart_x.is_finite() {
+            min_x = min_x.min(chart_x);
+            max_x = max_x.max(chart_x);
+        }
+    }
+    let span = max_x - min_x;
+    if !min_x.is_finite() || !span.is_finite() || span <= 0.0 {
+        return None;
+    }
+    let flush = |idx: [usize; 4], out_x: &mut Vec<f64>, out_y: &mut Vec<f64>| {
+        let mut idx = idx;
+        idx.sort_unstable();
+        let mut prev = usize::MAX;
+        for i in idx {
+            if i != prev {
+                out_x.push(data_x(p, raw_xs[i]));
+                out_y.push(data_y(p, raw_ys[i]));
+                prev = i;
+            }
+        }
+    };
+    let mut out_x = Vec::with_capacity(columns.saturating_mul(4));
+    let mut out_y = Vec::with_capacity(columns.saturating_mul(4));
+    let mut bucket: Option<(i64, [usize; 4], f64, f64)> = None;
+    for i in 0..raw_xs.len() {
+        let chart_x = ruviz_transform(&p.x, raw_xs[i]);
+        let chart_y = ruviz_transform(&p.y, raw_ys[i]);
+        let column = (((chart_x - min_x) / span) * columns as f64).floor() as i64;
+        if let Some((current, idx, lo, hi)) = bucket.as_mut() {
+            if *current == column {
+                if chart_y < *lo {
+                    *lo = chart_y;
+                    idx[1] = i;
+                }
+                if chart_y > *hi {
+                    *hi = chart_y;
+                    idx[2] = i;
+                }
+                idx[3] = i;
+                continue;
+            }
+        }
+        if let Some((_, idx, _, _)) = bucket.take() {
+            flush(idx, &mut out_x, &mut out_y);
+        }
+        bucket = Some((column, [i; 4], chart_y, chart_y));
+    }
+    if let Some((_, idx, _, _)) = bucket {
+        flush(idx, &mut out_x, &mut out_y);
+    }
+    (out_x.len() < raw_xs.len()).then_some((out_x, out_y))
+}
+
+pub(super) fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
+    for s in &p.series {
+        let xs: Vec<f64> = s.x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = s.y.as_array().iter().copied().collect();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let (raw_xs, raw_ys): (Vec<f64>, Vec<f64>) = (0..n)
+            .filter(|&i| valid_point(xs[i], ys[i], p))
+            .map(|i| (xs[i], ys[i]))
+            .unzip();
+        if raw_xs.is_empty() {
+            continue;
+        }
+        let (xs, ys): (Vec<f64>, Vec<f64>) = raw_xs
+            .iter()
+            .zip(raw_ys.iter())
+            .map(|(&x, &y)| (data_x(p, x), data_y(p, y)))
+            .unzip();
+        let show_markers = !s.marker.is_none() && s.markersize > 0.0;
+        let native_marker = native_marker_style(s.marker);
+        let native_markers = show_markers && native_marker.is_some();
+        let line_visible = !s.linestyle.is_hidden();
+        if !line_visible && !show_markers {
+            continue;
+        }
+        let col = s.color.rgba();
+        let alpha = alpha_f32(s.alpha.unwrap_or(1.0));
+        let edge = s.mec.unwrap_or(s.color).rgba();
+        let stroked = s.marker.is_stroked();
+        let fill = if stroked {
+            edge
+        } else {
+            s.mfc.unwrap_or(s.color).rgba()
+        };
+        let separate_markers =
+            native_markers && (s.drawstyle.is_step() || !line_visible || s.mfc.is_some());
+        if line_visible {
+            let (line_xs, line_ys) = if s.drawstyle.is_step() {
+                step_points(&raw_xs, &raw_ys, s.drawstyle, p)
+            } else if show_markers {
+                (xs.clone(), ys.clone())
+            } else {
+                simplify_dense_line(p, &raw_xs, &raw_ys, columns)
+                    .unwrap_or_else(|| (xs.clone(), ys.clone()))
+            };
+            let mut builder = plot
+                .line(&line_xs, &line_ys)
+                .line_width(s.linewidth.max(0.1) as f32)
+                .line_style(line_style(s.linestyle))
+                .color(rgba(col))
+                .alpha(alpha);
+            if native_markers && !separate_markers {
+                builder = builder
+                    .marker(native_marker.unwrap_or(MarkerStyle::Circle))
+                    .marker_size(s.markersize.max(0.5) as f32)
+                    .show_markers(true)
+                    .marker_edge_color(rgba(edge))
+                    .marker_edge_width(s.mew.max(0.0) as f32);
+            }
+            plot = builder.into_plot();
+        }
+        if separate_markers {
+            let mut builder = plot
+                .scatter(&xs, &ys)
+                .marker(native_marker.unwrap_or(MarkerStyle::Circle))
+                .marker_size(s.markersize.max(0.5) as f32)
+                .color(rgba(fill))
+                .alpha(alpha);
+            if s.mew > 0.0 {
+                builder = builder.edge_color(rgba(edge)).edge_width(s.mew as f32);
+            } else {
+                builder = builder.show_edge(false);
+            }
+            plot = builder.into_plot();
+        }
+    }
+    plot
+}
+
+pub(super) fn add_errors(mut plot: Plot, p: &Panel) -> Plot {
+    for item in &p.errors {
+        let (x, y, ylo, yhi, xlo, xhi, color, cap) = item;
+        let xs: Vec<f64> = x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = y.as_array().iter().copied().collect();
+        let n = xs
+            .len()
+            .min(ys.len())
+            .min(ylo.as_array().len())
+            .min(yhi.as_array().len())
+            .min(xlo.as_array().len())
+            .min(xhi.as_array().len());
+        let raw_xs = xs;
+        let raw_ys = ys;
+        let keep: Vec<usize> = (0..n)
+            .filter(|&i| valid_point(raw_xs[i], raw_ys[i], p))
+            .collect();
+        if keep.is_empty() {
+            continue;
+        }
+        let mut xs = Vec::with_capacity(keep.len());
+        let mut ys = Vec::with_capacity(keep.len());
+        let mut lower = Vec::with_capacity(keep.len());
+        let mut upper = Vec::with_capacity(keep.len());
+        let mut xlower = Vec::with_capacity(keep.len());
+        let mut xupper = Vec::with_capacity(keep.len());
+        for &i in &keep {
+            let xl = xlo.as_array()[i].max(0.0);
+            let xu = xhi.as_array()[i].max(0.0);
+            let yl = ylo.as_array()[i].max(0.0);
+            let yu = yhi.as_array()[i].max(0.0);
+            if manual_axis_scale(&p.x) {
+                let center = data_x(p, raw_xs[i]);
+                let low = data_x(p, raw_xs[i] - xl);
+                let high = data_x(p, raw_xs[i] + xu);
+                xs.push(center);
+                xlower.push((center - low).max(0.0));
+                xupper.push((high - center).max(0.0));
+            } else {
+                xs.push(raw_xs[i]);
+                xlower.push(xl);
+                xupper.push(xu);
+            }
+            if manual_axis_scale(&p.y) {
+                let center = data_y(p, raw_ys[i]);
+                let low = data_y(p, raw_ys[i] - yl);
+                let high = data_y(p, raw_ys[i] + yu);
+                ys.push(center);
+                lower.push((center - low).max(0.0));
+                upper.push((high - center).max(0.0));
+            } else {
+                ys.push(raw_ys[i]);
+                lower.push(yl);
+                upper.push(yu);
+            }
+        }
+        let c = rgba(color.rgba());
+        let builder = plot
+            .error_bars(&xs, &ys, &lower)
+            .with_yerr_asymmetric(&lower, &upper)
+            .with_xerr_asymmetric(&xlower, &xupper)
+            .color(c)
+            .cap_size(cap.max(0.0) as f32);
+        plot = builder.into_plot();
+    }
+    plot
+}
+
+pub(super) fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
+    if dense_scatter(p) {
+        return plot;
+    }
+    for Scatter {
+        x,
+        y,
+        sizes,
+        values,
+        cmap,
+        clim,
+        colors,
+        marker,
+        alpha,
+        ..
+    } in &p.scatter
+    {
+        if needs_custom_marker(*marker) {
+            continue;
+        }
+        let marker = native_marker_style(*marker).unwrap_or(MarkerStyle::Circle);
+        let xs: Vec<f64> = x.as_array().iter().copied().collect();
+        let ys: Vec<f64> = y.as_array().iter().copied().collect();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let size_values: Vec<f64> = sizes.as_array().iter().copied().collect();
+        let value_values: Option<Vec<f64>> = values
+            .as_ref()
+            .map(|vals| vals.as_array().iter().copied().collect());
+        let (lo, hi) = clim.unwrap_or_else(|| {
+            value_values
+                .as_ref()
+                .map(|vals| crate::layout::range(vals.iter().copied()))
+                .unwrap_or((0.0, 1.0))
+        });
+        let a = alpha.clamp(0.0, 1.0);
+        let color_at = |index: usize| -> RGBAColor {
+            if !colors.is_empty() {
+                colors[index % colors.len()].rgba()
+            } else if let Some(vals) = &value_values {
+                let value = vals.get(index).copied().unwrap_or(lo);
+                let t = if hi > lo {
+                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let rgb = cmap.sample(t);
+                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+            } else {
+                RGBAColor(31, 119, 180, 1.0)
+            }
+        };
+        let size_at = |index: usize| -> f32 {
+            marker_size_from_area(
+                size_values
+                    .get(index)
+                    .or_else(|| size_values.first())
+                    .copied()
+                    .unwrap_or(36.0),
+            )
+        };
+        let mut groups: Vec<(Vec<f64>, Vec<f64>, RGBAColor, f32)> = Vec::new();
+        let mut group_index: HashMap<(u8, u8, u8, u8, u32), usize> = HashMap::new();
+        for i in 0..n {
+            if !valid_point(xs[i], ys[i], p) {
+                continue;
+            }
+            let col = color_at(i);
+            let size = size_at(i);
+            let key = (
+                col.0,
+                col.1,
+                col.2,
+                (col.3.clamp(0.0, 1.0) * 255.0).round() as u8,
+                size.to_bits(),
+            );
+            let index = if let Some(&index) = group_index.get(&key) {
+                index
+            } else {
+                let index = groups.len();
+                group_index.insert(key, index);
+                groups.push((Vec::new(), Vec::new(), col, size));
+                index
+            };
+            groups[index].0.push(data_x(p, xs[i]));
+            groups[index].1.push(data_y(p, ys[i]));
+        }
+        if groups.is_empty() {
+            continue;
+        }
+        for (gx, gy, col, size) in groups {
+            plot = plot
+                .scatter(&gx, &gy)
+                .marker(marker)
+                .marker_size(size)
+                .color(rgba(col))
+                .alpha(alpha_f32(a))
+                .into_plot();
+        }
+    }
+    plot
+}
+
+pub(super) fn add_contours(mut plot: Plot, p: &Panel) -> Plot {
+    for item in &p.contours {
+        let (x, y, z, levels, linewidths, colors, cmap, _filled, opacity) = item;
+        let Some((xs, ys, grid)) = contour_grid(p, x, y, z) else {
+            continue;
+        };
+        if levels.is_empty() {
+            continue;
+        }
+        let opacity = opacity.clamp(0.0, 1.0);
+        let n = levels.len() as f64;
+        for (li, level) in levels.iter().enumerate() {
+            let base = if colors.is_empty() {
+                let t = if n > 1.0 { li as f64 / (n - 1.0) } else { 0.5 };
+                let c = cmap.sample(t);
+                RGBAColor(c[0], c[1], c[2], 1.0)
+            } else {
+                colors[li % colors.len()].rgba()
+            };
+            let col = base.mix(opacity);
+            let width = linewidths
+                .get(li)
+                .or_else(|| linewidths.first())
+                .copied()
+                .unwrap_or(2.0)
+                .clamp(0.25, 64.0) as f32;
+            for line in contour_polylines(contour_segments(&xs, &ys, &grid, *level)) {
+                if line.len() < 2 {
+                    continue;
+                }
+                let px: Vec<f64> = line.iter().map(|&(x, _)| data_x(p, x)).collect();
+                let py: Vec<f64> = line.iter().map(|&(_, y)| data_y(p, y)).collect();
+                plot = plot
+                    .line(&px, &py)
+                    .line_width(width)
+                    .color(rgba(RGBAColor(col.0, col.1, col.2, 1.0)))
+                    .alpha(alpha_f32(col.3))
+                    .into_plot();
+            }
+        }
+    }
+    plot
+}
+
+pub(super) fn add_annotations(mut plot: Plot, p: &Panel) -> Plot {
+    for (text, xy, xytext, color, size, _family) in &p.annotations {
+        let (x, y) = xytext.unwrap_or(*xy);
+        if !valid_point(x, y, p) {
+            continue;
+        }
+        if let Some((tx, ty)) = xytext {
+            if valid_point(*tx, *ty, p) && valid_point(xy.0, xy.1, p) {
+                let style = ArrowStyle::new().color(rgba(color.rgba())).line_width(1.5);
+                plot = plot.arrow_styled(
+                    data_x(p, *tx),
+                    data_y(p, *ty),
+                    data_x(p, xy.0),
+                    data_y(p, xy.1),
+                    style,
+                );
+            }
+        }
+        let style = TextStyle::new()
+            .font_size(size.max(1.0) as f32)
+            .color(rgba(color.rgba()))
+            .align(TextAlign::Left)
+            .valign(TextVAlign::Bottom);
+        plot = plot.text_styled(data_x(p, x), data_y(p, y), text.clone(), style);
+    }
+    plot
+}

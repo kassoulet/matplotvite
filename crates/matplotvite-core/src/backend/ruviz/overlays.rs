@@ -1,0 +1,1238 @@
+//! SVG overlay drawing for artists ruviz cannot draw itself (colour bars,
+//! contour fills, dense scatter, quiver arrows, custom markers and reference
+//! texts).
+
+use super::*;
+
+pub(super) fn svg_paint(c: RGBAColor, attr: &str) -> String {
+    format!(
+        "{attr}=\"{}\" {attr}-opacity=\"{:.3}\"",
+        svg_rgb(c),
+        c.3.clamp(0.0, 1.0)
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn marker_svg(
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    fill: RGBAColor,
+    edge: RGBAColor,
+    stroke: f64,
+    marker: Marker,
+    hollow: bool,
+) -> String {
+    if marker.is_none() || radius <= 0.0 {
+        return String::new();
+    }
+    let map = |(vx, vy): (f64, f64)| (cx + vx * 2.0 * radius, cy - vy * 2.0 * radius);
+    let stroke_width = stroke.max(1.0);
+    match marker_shape(marker) {
+        MarkerShape::Polygon(verts) => {
+            let points: Vec<String> = verts
+                .iter()
+                .map(|&v| {
+                    let (x, y) = map(v);
+                    format!("{x:.2},{y:.2}")
+                })
+                .collect();
+            if hollow {
+                format!(
+                    "<polygon points=\"{}\" fill=\"none\" {} stroke-width=\"{stroke_width:.2}\"/>\n",
+                    points.join(" "),
+                    svg_paint(edge, "stroke")
+                )
+            } else {
+                format!(
+                    "<polygon points=\"{}\" {} {} stroke-width=\"{stroke_width:.2}\"/>\n",
+                    points.join(" "),
+                    svg_paint(fill, "fill"),
+                    svg_paint(edge, "stroke")
+                )
+            }
+        }
+        MarkerShape::Strokes(segs) => {
+            let mut out = String::new();
+            for (a, b) in segs {
+                let (ax, ay) = map(a);
+                let (bx, by) = map(b);
+                let _ = writeln!(
+                    out,
+                    "<polyline points=\"{ax:.2},{ay:.2} {bx:.2},{by:.2}\" fill=\"none\" {} stroke-width=\"{stroke_width:.2}\"/>",
+                    svg_paint(edge, "stroke")
+                );
+            }
+            out
+        }
+        MarkerShape::Circle(frac) => {
+            let r = (radius * frac).max(0.5);
+            if hollow {
+                format!(
+                    "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{r:.2}\" fill=\"none\" {} stroke-width=\"{stroke_width:.2}\"/>\n",
+                    svg_paint(edge, "stroke")
+                )
+            } else {
+                format!(
+                    "<circle cx=\"{cx:.2}\" cy=\"{cy:.2}\" r=\"{r:.2}\" {} {} stroke-width=\"{stroke_width:.2}\"/>\n",
+                    svg_paint(fill, "fill"),
+                    svg_paint(edge, "stroke")
+                )
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn colorbar_text_svg(
+    x: f64,
+    y: f64,
+    text: &str,
+    size: f64,
+    ha: &str,
+    va: &str,
+    rotation: f64,
+    family: &str,
+) -> String {
+    let anchor = svg_text_anchor(ha);
+    let baseline = svg_text_baseline(va);
+    let transform = svg_text_rotation(rotation, x, y);
+    format!(
+        "<text x=\"{x:.2}\" y=\"{y:.2}\" font-family=\"{}\" font-size=\"{:.2}\" text-anchor=\"{anchor}\" dominant-baseline=\"{baseline}\"{transform} fill=\"rgb(0,0,0)\">{}</text>\n",
+        escape_xml(family),
+        size.max(1.0),
+        escape_xml(text)
+    )
+}
+
+/// Draw the one panel-level colorbar, outside the plot area.
+///
+/// ruviz's own colorbar is vertical, linear and limited to cmap/range/label.
+/// Drawing it here keeps every option in `ColorbarItem` authoritative and
+/// stops images, contours and scatter from each adding their own strip.
+pub(super) fn colorbar_svg(
+    p: &Panel,
+    area: &SvgPlotArea,
+    width: u32,
+    height: u32,
+    dpi: f64,
+) -> String {
+    let Some((
+        cmap,
+        vmin,
+        vmax,
+        label,
+        log_scale,
+        limits,
+        base,
+        orientation,
+        extend,
+        extendrect,
+        extendfrac,
+    )) = &p.colorbar
+    else {
+        return String::new();
+    };
+    if !vmin.is_finite() || !vmax.is_finite() {
+        return String::new();
+    }
+    let horizontal = orientation.as_str() == "horizontal";
+    let (x0, x1, y0, y1) = if horizontal {
+        (
+            area.left,
+            area.right(),
+            area.bottom() + 18.0,
+            area.bottom() + 48.0,
+        )
+    } else {
+        (
+            area.right() + 18.0,
+            area.right() + 48.0,
+            area.top,
+            area.bottom(),
+        )
+    };
+    if x0 < 0.0
+        || y0 < 0.0
+        || x1 > width as f64
+        || y1 > height as f64
+        || x1 - x0 < 4.0
+        || y1 - y0 < 4.0
+    {
+        return String::new();
+    }
+    let (lo, hi) = (*limits)
+        .map(|(a, b)| (a.min(b), a.max(b)))
+        .unwrap_or((vmin.min(*vmax), vmin.max(*vmax)));
+    let base = if *base > 1.0 { *base } else { 10.0 };
+    let log = *log_scale && lo > 0.0 && hi > 0.0;
+    let (scale_lo, scale_hi) = if log {
+        (lo.log(base), hi.log(base))
+    } else {
+        (lo, hi)
+    };
+    let scale_span = scale_hi - scale_lo;
+    let safe_span = if scale_span.abs() > f64::EPSILON {
+        scale_span
+    } else {
+        1.0
+    };
+    let (norm_lo, norm_hi) = (vmin.min(*vmax), vmin.max(*vmax));
+    let steps = if horizontal {
+        (x1 - x0).round().max(1.0) as usize
+    } else {
+        (y1 - y0).round().max(1.0) as usize
+    };
+    let step = if horizontal {
+        (x1 - x0) / steps as f64
+    } else {
+        (y1 - y0) / steps as f64
+    };
+    let mut out = String::new();
+    for index in 0..steps {
+        let fraction = if horizontal {
+            (index as f64 + 0.5) / steps as f64
+        } else {
+            1.0 - (index as f64 + 0.5) / steps as f64
+        };
+        let value = if log {
+            base.powf(scale_lo + fraction * scale_span)
+        } else {
+            lo + fraction * scale_span
+        };
+        let t = if norm_hi > norm_lo {
+            ((value - norm_lo) / (norm_hi - norm_lo)).clamp(0.0, 1.0)
+        } else {
+            fraction
+        };
+        let c = cmap.sample(t);
+        let (rx, ry, rw, rh) = if horizontal {
+            (x0 + index as f64 * step, y0, step + 0.5, y1 - y0)
+        } else {
+            (x0, y0 + index as f64 * step, x1 - x0, step + 0.5)
+        };
+        let _ = writeln!(
+            out,
+            "<rect x=\"{rx:.2}\" y=\"{ry:.2}\" width=\"{rw:.2}\" height=\"{rh:.2}\" fill=\"{}\"/>",
+            svg_rgb(RGBAColor(c[0], c[1], c[2], 1.0))
+        );
+    }
+    let frame = RGBAColor(90, 90, 90, 1.0);
+    let frame_attr = format!(
+        "fill=\"none\" stroke=\"{}\" stroke-width=\"1\"",
+        svg_rgb(frame)
+    );
+    let span = if horizontal { x1 - x0 } else { y1 - y0 };
+    let tri = (span * (*extendfrac).clamp(0.0, 1.0)).round();
+    let low_color = cmap.sample(0.0);
+    let high_color = cmap.sample(1.0);
+    let low_fill = svg_rgb(RGBAColor(low_color[0], low_color[1], low_color[2], 1.0));
+    let high_fill = svg_rgb(RGBAColor(high_color[0], high_color[1], high_color[2], 1.0));
+    if matches!(extend.as_str(), "min" | "both") {
+        if *extendrect {
+            let (rx, ry, rw, rh) = if horizontal {
+                (x0 - tri, y0, tri, y1 - y0)
+            } else {
+                (x0, y1, x1 - x0, tri)
+            };
+            let _ = writeln!(
+                out,
+                "<rect x=\"{rx:.2}\" y=\"{ry:.2}\" width=\"{rw:.2}\" height=\"{rh:.2}\" fill=\"{low_fill}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                svg_rgb(frame)
+            );
+        } else {
+            let points = if horizontal {
+                format!(
+                    "{x0:.2},{y0:.2} {x0:.2},{y1:.2} {:.2},{:.2}",
+                    x0 - tri,
+                    (y0 + y1) / 2.0
+                )
+            } else {
+                format!(
+                    "{x0:.2},{y1:.2} {x1:.2},{y1:.2} {:.2},{:.2}",
+                    (x0 + x1) / 2.0,
+                    y1 + tri
+                )
+            };
+            let _ = writeln!(
+                out,
+                "<polygon points=\"{points}\" fill=\"{low_fill}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                svg_rgb(frame)
+            );
+        }
+    }
+    if matches!(extend.as_str(), "max" | "both") {
+        if *extendrect {
+            let (rx, ry, rw, rh) = if horizontal {
+                (x1, y0, tri, y1 - y0)
+            } else {
+                (x0, y0 - tri, x1 - x0, tri)
+            };
+            let _ = writeln!(
+                out,
+                "<rect x=\"{rx:.2}\" y=\"{ry:.2}\" width=\"{rw:.2}\" height=\"{rh:.2}\" fill=\"{high_fill}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                svg_rgb(frame)
+            );
+        } else {
+            let points = if horizontal {
+                format!(
+                    "{x1:.2},{y0:.2} {x1:.2},{y1:.2} {:.2},{:.2}",
+                    x1 + tri,
+                    (y0 + y1) / 2.0
+                )
+            } else {
+                format!(
+                    "{x0:.2},{y0:.2} {x1:.2},{y0:.2} {:.2},{:.2}",
+                    (x0 + x1) / 2.0,
+                    y0 - tri
+                )
+            };
+            let _ = writeln!(
+                out,
+                "<polygon points=\"{points}\" fill=\"{high_fill}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                svg_rgb(frame)
+            );
+        }
+    }
+    let _ = writeln!(
+        out,
+        "<rect x=\"{x0:.2}\" y=\"{y0:.2}\" width=\"{:.2}\" height=\"{:.2}\" {frame_attr}/>",
+        x1 - x0,
+        y1 - y0
+    );
+    let positions = if scale_span > 0.0 {
+        auto_ticks(scale_lo, scale_hi, log)
+    } else {
+        Vec::new()
+    };
+    let format = tick_format(&positions);
+    let tick_px = 10.0 * dpi / 72.0;
+    let label_px = 11.0 * dpi / 72.0;
+    let mut widest_tick = 0.0_f64;
+    for &value in &positions {
+        let text = if log {
+            log_label_base(value, base)
+        } else {
+            tick_label(value, format)
+        };
+        widest_tick = widest_tick.max(crate::fonts::text_width(&text, tick_px));
+        let t = (value - scale_lo) / safe_span;
+        if horizontal {
+            let x = x0 + t * (x1 - x0);
+            let _ = writeln!(
+                out,
+                "<line x1=\"{x:.2}\" y1=\"{y1:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                y1 + 4.0,
+                svg_rgb(frame)
+            );
+            out.push_str(&colorbar_text_svg(
+                x,
+                y1 + 8.0,
+                &text,
+                tick_px,
+                "center",
+                "top",
+                0.0,
+                panel_font_family(p),
+            ));
+        } else {
+            let y = y0 + (1.0 - t) * (y1 - y0);
+            let _ = writeln!(
+                out,
+                "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{x0:.2}\" y2=\"{y:.2}\" stroke=\"{}\" stroke-width=\"1\"/>",
+                x0 - 4.0,
+                svg_rgb(frame)
+            );
+            out.push_str(&colorbar_text_svg(
+                x1 + 6.0,
+                y,
+                &text,
+                tick_px,
+                "left",
+                "center",
+                0.0,
+                panel_font_family(p),
+            ));
+        }
+    }
+    if !label.is_empty() {
+        if horizontal {
+            out.push_str(&colorbar_text_svg(
+                (x0 + x1) / 2.0,
+                y1 + 30.0,
+                label,
+                label_px,
+                "center",
+                "top",
+                0.0,
+                panel_font_family(p),
+            ));
+        } else {
+            let label_x = (x1 + 6.0 + widest_tick.ceil() + 16.0).min(width as f64 - 4.0);
+            out.push_str(&colorbar_text_svg(
+                label_x,
+                (y0 + y1) / 2.0,
+                label,
+                label_px,
+                "center",
+                "center",
+                90.0,
+                panel_font_family(p),
+            ));
+        }
+    }
+    out
+}
+
+pub(super) fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+    polygon_svg(points, col, false)
+}
+
+pub(super) fn seam_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+    polygon_svg(points, col, true)
+}
+
+pub(super) fn polygon_svg(points: &[(f64, f64)], col: RGBAColor, seam_stroke: bool) -> String {
+    if points.len() < 3 || col.3 <= 0.0 {
+        return String::new();
+    }
+    let points: Vec<String> = points
+        .iter()
+        .map(|&(x, y)| format!("{x:.2},{y:.2}"))
+        .collect();
+    let stroke = if seam_stroke {
+        format!(
+            " stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"0.5\" \
+             stroke-linejoin=\"round\"",
+            svg_rgb(col),
+            col.3.clamp(0.0, 1.0)
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\"{}/>\n",
+        points.join(" "),
+        svg_rgb(col),
+        col.3.clamp(0.0, 1.0),
+        stroke
+    )
+}
+
+pub(super) fn contour_grid(
+    p: &Panel,
+    x: &OwnedArray1,
+    y: &OwnedArray1,
+    z: &OwnedArray2,
+) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+    let x_values = x.as_array();
+    let y_values = y.as_array();
+    let rows = y_values.len();
+    let cols = x_values.len();
+    if rows < 2 || cols < 2 || z.as_array().shape() != [rows, cols] {
+        return None;
+    }
+    let xidx: Vec<usize> = (0..cols)
+        .filter(|&c| x_values[c].is_finite() && !(p.x.log && x_values[c] <= 0.0))
+        .collect();
+    let yidx: Vec<usize> = (0..rows)
+        .filter(|&r| y_values[r].is_finite() && !(p.y.log && y_values[r] <= 0.0))
+        .collect();
+    if xidx.len() < 2 || yidx.len() < 2 {
+        return None;
+    }
+    let xs: Vec<f64> = xidx.iter().map(|&c| x_values[c]).collect();
+    let ys: Vec<f64> = yidx.iter().map(|&r| y_values[r]).collect();
+    let grid: Vec<f64> = yidx
+        .iter()
+        .flat_map(|&r| xidx.iter().map(move |&c| z.as_array()[[r, c]]))
+        .collect();
+    Some((xs, ys, grid))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn contour_fill_polygons<F>(
+    xs: &[f64],
+    ys: &[f64],
+    zs: &[f64],
+    levels: &[f64],
+    colors: &[crate::color::Color],
+    cmap: &crate::color::Cmap,
+    opacity: f64,
+    map: &impl Fn(f64, f64) -> (f64, f64),
+    mut emit: F,
+) where
+    F: FnMut(&[(f64, f64)], RGBAColor),
+{
+    let (rows, cols) = (ys.len(), xs.len());
+    let bands = levels.len() - 1;
+    for band in 0..bands {
+        let (lo, hi) = (levels[band], levels[band + 1]);
+        let base = if colors.is_empty() {
+            let c = cmap.sample((band as f64 + 0.5) / bands as f64);
+            RGBAColor(c[0], c[1], c[2], 1.0)
+        } else {
+            colors[band % colors.len()].rgba()
+        };
+        let col = base.mix(opacity);
+        if col.3 <= 0.0 {
+            continue;
+        }
+        for i in 0..rows - 1 {
+            let y0 = ys[i];
+            let y1 = ys[i + 1];
+            for j in 0..cols - 1 {
+                let z00 = zs[i * cols + j];
+                let z01 = zs[i * cols + j + 1];
+                let z10 = zs[(i + 1) * cols + j];
+                let z11 = zs[(i + 1) * cols + j + 1];
+                let zmin = z00.min(z01).min(z10).min(z11);
+                let zmax = z00.max(z01).max(z10).max(z11);
+                if zmin > hi || zmax < lo {
+                    continue;
+                }
+                if zmin >= lo && zmax <= hi {
+                    let mapped: Vec<(f64, f64)> =
+                        [(xs[j], y0), (xs[j + 1], y0), (xs[j + 1], y1), (xs[j], y1)]
+                            .iter()
+                            .map(|&(x, y)| map(x, y))
+                            .collect();
+                    emit(&mapped, col);
+                    continue;
+                }
+                let p00 = (xs[j], y0, z00);
+                let p01 = (xs[j + 1], y0, z01);
+                let p11 = (xs[j + 1], y1, z11);
+                let p10 = (xs[j], y1, z10);
+                for tri in [[p00, p01, p11], [p00, p11, p10]] {
+                    let poly = clip_band(&tri, lo, hi);
+                    if poly.len() < 3 {
+                        continue;
+                    }
+                    let mapped: Vec<(f64, f64)> = poly.iter().map(|&(x, y, _)| map(x, y)).collect();
+                    emit(&mapped, col);
+                }
+            }
+        }
+    }
+}
+
+/// Above this many grid-band samples, filled contours become one raster
+/// overlay instead of tens of thousands of SVG polygons.
+pub(super) const MAX_VECTOR_CONTOUR_SAMPLES: usize = 40_000;
+
+pub(super) fn contour_fill_is_dense(xs: &[f64], ys: &[f64], levels: &[f64]) -> bool {
+    let bands = levels.len().saturating_sub(1);
+    xs.len().saturating_mul(ys.len()).saturating_mul(bands) > MAX_VECTOR_CONTOUR_SAMPLES
+}
+
+pub(super) fn append_contour_polygon(pb: &mut tiny_skia::PathBuilder, points: &[(f64, f64)]) {
+    if let Some(&(x, y)) = points.first() {
+        pb.move_to(x as f32, y as f32);
+        for &(x, y) in &points[1..] {
+            pb.line_to(x as f32, y as f32);
+        }
+        pb.close();
+    }
+}
+
+pub(super) fn filled_contours_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    if !p.contours.iter().any(|item| item.7 && item.3.len() >= 2) {
+        return Ok(String::new());
+    }
+    let map = |x: f64, y: f64| {
+        (
+            map_x(ruviz_transform(&p.x, x), axes.x.chart, area),
+            map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
+        )
+    };
+    let mut out = String::new();
+    let mut paths: Vec<(RGBAColor, tiny_skia::PathBuilder)> = Vec::new();
+    for (x, y, z, levels, _linewidths, colors, cmap, filled, opacity) in &p.contours {
+        if !*filled || levels.len() < 2 {
+            continue;
+        }
+        let Some((xs, ys, zs)) = contour_grid(p, x, y, z) else {
+            continue;
+        };
+        let opacity = opacity.clamp(0.0, 1.0);
+        if contour_fill_is_dense(&xs, &ys, levels) {
+            contour_fill_polygons(
+                &xs,
+                &ys,
+                &zs,
+                levels,
+                colors,
+                cmap,
+                opacity,
+                &map,
+                |points, col| {
+                    let key = (col.0, col.1, col.2, col.3.to_bits());
+                    let index = paths
+                        .iter()
+                        .position(|(c, _)| (c.0, c.1, c.2, c.3.to_bits()) == key);
+                    if let Some(index) = index {
+                        append_contour_polygon(&mut paths[index].1, points);
+                    } else {
+                        let mut pb = tiny_skia::PathBuilder::new();
+                        append_contour_polygon(&mut pb, points);
+                        paths.push((col, pb));
+                    }
+                },
+            );
+        } else {
+            contour_fill_polygons(
+                &xs,
+                &ys,
+                &zs,
+                levels,
+                colors,
+                cmap,
+                opacity,
+                &map,
+                |points, col| out.push_str(&seam_polygon_svg(points, col)),
+            );
+        }
+    }
+    if !paths.is_empty() {
+        let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
+            .ok_or("failed to allocate contour raster layer")?;
+        for (col, pb) in paths {
+            let Some(path) = pb.finish() else {
+                continue;
+            };
+            let alpha = (col.3.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let paint = tiny_skia::Paint {
+                shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
+                    col.0, col.1, col.2, alpha,
+                )),
+                anti_alias: true,
+                ..Default::default()
+            };
+            pixmap.fill_path(
+                &path,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            let outline = tiny_skia::Stroke {
+                width: 0.5,
+                ..Default::default()
+            };
+            pixmap.stroke_path(
+                &path,
+                &paint,
+                &outline,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
+            .map_err(|e| e.to_string())?;
+        let _ = writeln!(
+            out,
+            "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
+             preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+            base64(&png)
+        );
+    }
+    Ok(out)
+}
+
+pub(super) fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
+    if is_pie(p) {
+        return String::new();
+    }
+    let map = |x: f64, y: f64| {
+        (
+            map_x(ruviz_transform(&p.x, x), axes.x.chart, area),
+            map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
+        )
+    };
+    let mut out = String::new();
+    for band in &p.bands {
+        let alpha = band.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        let xs = band.x.as_array();
+        let ys = band.y.as_array();
+        let n = xs.len().min(ys.len());
+        if n < 3 {
+            continue;
+        }
+        if band.cells > 0
+            && band.cell_colors.len() == band.cells * 6
+            && n.is_multiple_of(band.cells)
+        {
+            let per_cell = n / band.cells;
+            for k in 0..band.cells {
+                let start = k * per_cell;
+                let hex = &band.cell_colors[k * 6..k * 6 + 6];
+                let col = band_cell_color(hex, alpha);
+                let pts: Vec<(f64, f64)> = (start..start + per_cell)
+                    .map(|i| (xs[i], ys[i]))
+                    .filter(|&(x, y)| valid_point(x, y, p))
+                    .map(|(x, y)| map(x, y))
+                    .collect();
+                out.push_str(&seam_polygon_svg(&pts, col));
+            }
+            continue;
+        }
+        let col = band.color.rgba().mix(alpha);
+        let pts: Vec<(f64, f64)> = xs
+            .iter()
+            .zip(ys.iter())
+            .map(|(&x, &y)| (x, y))
+            .filter(|&(x, y)| valid_point(x, y, p))
+            .map(|(x, y)| map(x, y))
+            .collect();
+        out.push_str(&contour_polygon_svg(&pts, col));
+    }
+    for patch in &p.patches {
+        if patch.kind == "rect" {
+            continue;
+        }
+        let alpha = patch.alpha.clamp(0.0, 1.0);
+        let Some(fc) = patch.facecolor else {
+            continue;
+        };
+        let col = fc.rgba().mix(alpha);
+        if col.3 >= 1.0 {
+            continue;
+        }
+        let pts: Vec<(f64, f64)> = if patch.kind == "circle" {
+            if !valid_point(patch.x, patch.y, p) {
+                continue;
+            }
+            let radius = patch.width.abs();
+            let steps = 48;
+            (0..steps)
+                .map(|i| {
+                    let angle = std::f64::consts::TAU * i as f64 / steps as f64;
+                    (
+                        patch.x + radius * angle.cos(),
+                        patch.y + radius * angle.sin(),
+                    )
+                })
+                .filter(|&(x, y)| valid_point(x, y, p))
+                .map(|(x, y)| map(x, y))
+                .collect()
+        } else {
+            patch
+                .points
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| (c[0], c[1]))
+                .filter(|&(x, y)| valid_point(x, y, p))
+                .map(|(x, y)| map(x, y))
+                .collect()
+        };
+        out.push_str(&contour_polygon_svg(&pts, col));
+    }
+    out
+}
+
+pub(super) fn dense_scatter_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    width: u32,
+    height: u32,
+    dpi: f64,
+) -> Result<String, String> {
+    if !dense_scatter(p) {
+        return Ok(String::new());
+    }
+    let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
+        .ok_or("failed to allocate scatter raster layer")?;
+    let map = |x: f64, y: f64| {
+        (
+            map_x(ruviz_transform(&p.x, x), axes.x.chart, area),
+            map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
+        )
+    };
+    for sc in &p.scatter {
+        let xs = sc.x.as_array();
+        let ys = sc.y.as_array();
+        let n = xs.len().min(ys.len());
+        if n == 0 {
+            continue;
+        }
+        let sizes = sc.sizes.as_array();
+        let values = sc.values.as_ref().map(|v| v.as_array());
+        let (lo, hi) = sc.clim.unwrap_or_else(|| {
+            values
+                .map(|vals| crate::layout::range(vals.iter().copied()))
+                .unwrap_or((0.0, 1.0))
+        });
+        let alpha = sc.alpha.clamp(0.0, 1.0);
+        let stroke = u32::from(needs_custom_marker(sc.marker));
+        for i in 0..n {
+            if !valid_point(xs[i], ys[i], p) {
+                continue;
+            }
+            let base = if !sc.colors.is_empty() {
+                sc.colors[i % sc.colors.len()].rgba()
+            } else if let Some(vals) = values {
+                let value = vals.get(i).copied().unwrap_or(lo);
+                let t = if hi > lo {
+                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let rgb = sc.cmap.sample(t);
+                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+            } else {
+                RGBAColor(31, 119, 180, 1.0)
+            };
+            let col = base.mix(alpha);
+            let size = sizes
+                .get(i)
+                .or_else(|| sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            let radius = (size.sqrt() * 0.5 * dpi / 72.0).max(0.5);
+            let (px, py) = map(xs[i], ys[i]);
+            if !px.is_finite() || !py.is_finite() {
+                continue;
+            }
+            if matches!(sc.marker, Marker::None | Marker::Circle) && radius <= 64.0 {
+                draw_circle_raster_fast(&mut pixmap, px, py, radius, col);
+            } else {
+                draw_marker_raster(
+                    &mut pixmap,
+                    (0, 0),
+                    (px.round() as i32, py.round() as i32),
+                    radius,
+                    col,
+                    col,
+                    stroke,
+                    sc.marker,
+                );
+            }
+        }
+    }
+    let png = crate::export::encode_png(&pixmap, PngCompression::Fast, false)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "<image x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" \
+         preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+        base64(&png)
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn quiver_arrow_svg(
+    sx: f64,
+    sy: f64,
+    ex: f64,
+    ey: f64,
+    col: RGBAColor,
+    width_px: f64,
+    headwidth: f64,
+    headlength: f64,
+    headaxislength: f64,
+) -> String {
+    let (dx, dy) = (ex - sx, ey - sy);
+    let len = dx.hypot(dy);
+    let w = width_px.max(1.0);
+    if len < 1.0 {
+        return format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"/>\n",
+            sx,
+            sy,
+            (w * 0.5).max(1.0),
+            css_color(col)
+        );
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (px, py) = (-uy, ux);
+    let half = (w * 0.5).max(0.5);
+    let hl = (headlength * w).clamp(1.0, len);
+    let hal = (headaxislength * w).clamp(0.0, len);
+    let hw = (0.5 * headwidth * w).max(half);
+    let at = |t: f64, off: f64| (sx + ux * t + px * off, sy + uy * t + py * off);
+    let points = [
+        at(0.0, half),
+        at(len - hal, half),
+        at(len - hl, hw),
+        at(len, 0.0),
+        at(len - hl, -hw),
+        at(len - hal, -half),
+        at(0.0, -half),
+    ];
+    let points: Vec<String> = points
+        .iter()
+        .map(|(x, y)| format!("{x:.2},{y:.2}"))
+        .collect();
+    format!(
+        "<polygon points=\"{}\" fill=\"{}\"/>\n",
+        points.join(" "),
+        css_color(col)
+    )
+}
+
+pub(super) fn quiver_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    clip_id: Option<&str>,
+) -> String {
+    let mut arrows = String::new();
+    let (pw, ph) = (area.width, area.height);
+    let x_span = (axes.x.chart.1 - axes.x.chart.0)
+        .abs()
+        .max(f64::MIN_POSITIVE);
+    let y_span = (axes.y.chart.1 - axes.y.chart.0)
+        .abs()
+        .max(f64::MIN_POSITIVE);
+    let dpi = panel_dpi(p);
+    for Arrow {
+        x,
+        y,
+        u,
+        v,
+        colors,
+        scale,
+        units,
+        scale_units,
+        angles,
+        width,
+        headwidth,
+        headlength,
+        headaxislength,
+        pivot,
+    } in &p.arrows
+    {
+        let (axs, ays) = (x.as_array(), y.as_array());
+        let (aus, avs) = (u.as_array(), v.as_array());
+        let n = axs.len().min(ays.len()).min(aus.len()).min(avs.len());
+        if n == 0 {
+            continue;
+        }
+        let amean = (0..n).map(|i| aus[i].hypot(avs[i])).sum::<f64>() / n as f64;
+        let sn = (n as f64).sqrt().clamp(8.0, 25.0);
+        let dots_per_unit = |unit: QuiverUnits| -> f64 {
+            match unit {
+                QuiverUnits::Height => ph,
+                QuiverUnits::Dots => 1.0,
+                QuiverUnits::Inches => dpi,
+                QuiverUnits::X => pw / x_span,
+                QuiverUnits::Y => ph / y_span,
+                QuiverUnits::Xy => pw.hypot(ph) / x_span.hypot(y_span),
+                QuiverUnits::Width => pw,
+            }
+        };
+        let dx_trans = dots_per_unit(*units).max(f64::MIN_POSITIVE);
+        let span = pw / dx_trans;
+        let width_units = width.unwrap_or(0.06 * span / sn);
+        let widthu_per_lenu = match scale_units {
+            Some(unit) => dots_per_unit(*unit) / dx_trans,
+            None => 1.0,
+        };
+        let scale = match scale {
+            Some(s) => *s,
+            None => 1.8 * amean * sn / span * widthu_per_lenu,
+        };
+        let scale = if scale > 0.0 { scale } else { 1.0 };
+        let width_px = (width_units * dx_trans).max(1.0);
+        for i in 0..n {
+            if !valid_point(axs[i], ays[i], p) {
+                continue;
+            }
+            if !aus[i].is_finite() || !avs[i].is_finite() {
+                continue;
+            }
+            let sx = map_x(ruviz_transform(&p.x, axs[i]), axes.x.chart, area);
+            let sy = map_y(ruviz_transform(&p.y, ays[i]), axes.y.chart, area);
+            let mag = aus[i].hypot(avs[i]);
+            let px_len = mag * widthu_per_lenu * dx_trans / scale;
+            let (dir_x, dir_y) = if angles == "uv" {
+                (aus[i], -avs[i])
+            } else {
+                (aus[i] * pw / x_span, -avs[i] * ph / y_span)
+            };
+            let dir_len = dir_x.hypot(dir_y);
+            let (ux, uy) = if dir_len > 1e-12 {
+                (dir_x / dir_len, dir_y / dir_len)
+            } else {
+                (1.0, 0.0)
+            };
+            let shift = match pivot.as_str() {
+                "middle" | "mid" => 0.5 * px_len,
+                "tip" => px_len,
+                _ => 0.0,
+            };
+            let start = (sx - ux * shift, sy - uy * shift);
+            let end = (start.0 + ux * px_len, start.1 + uy * px_len);
+            let col = colors
+                .get(i % colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0));
+            arrows.push_str(&quiver_arrow_svg(
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+                col,
+                width_px,
+                headwidth.max(1.0),
+                headlength.max(1.0),
+                headaxislength.max(0.0),
+            ));
+        }
+    }
+    if arrows.is_empty() {
+        return String::new();
+    }
+    let clip = clip_id
+        .map(|id| format!(" clip-path=\"url(#{id})\""))
+        .unwrap_or_default();
+    format!("<g class=\"mv-quiver\"{clip}>\n{arrows}</g>\n")
+}
+
+pub(super) fn texts_svg(
+    p: &Panel,
+    axes: &ManualAxes,
+    area: &SvgPlotArea,
+    dpi: f64,
+    panel_offset: (f64, f64),
+    scale: (f64, f64),
+) -> String {
+    let mut out = String::new();
+    for (x, y, text, color, size, ha, va, bbox, rotation, family, offset) in &p.texts {
+        if !valid_point(*x, *y, p) {
+            continue;
+        }
+        let px = (map_x(data_x(p, *x), axes.x.chart, area) + offset.0 * dpi / 72.0) * scale.0
+            + panel_offset.0;
+        let py = (map_y(data_y(p, *y), axes.y.chart, area) - offset.1 * dpi / 72.0) * scale.1
+            + panel_offset.1;
+        let size_px = size.max(1.0) * dpi / 72.0 * scale.0.min(scale.1);
+        let keep_spacing = text
+            .lines()
+            .any(|line| line.starts_with(' ') || line.starts_with('\t'))
+            || text.contains('\t');
+        let expanded;
+        let text = if keep_spacing {
+            expanded = text.replace('\t', "    ").replace(' ', "\u{00A0}");
+            expanded.as_str()
+        } else {
+            text.as_str()
+        };
+        let lines: Vec<&str> = text
+            .split('\n')
+            .map(|line| line.trim_end_matches('\r'))
+            .collect();
+        let line_h = size_px * 1.2;
+        let total_h = line_h * lines.len().saturating_sub(1) as f64;
+        let anchor = svg_text_anchor(ha);
+        let baseline = svg_text_baseline(va);
+        let dy = svg_text_dy(va, total_h);
+        let family = if family.is_empty() {
+            panel_font_family(p)
+        } else {
+            family.as_str()
+        };
+        if let Some(bb) = bbox {
+            let pad = bb.pad.max(0.0) * size_px;
+            let width = lines
+                .iter()
+                .map(|line| crate::fonts::text_width(line, size_px))
+                .fold(0.0, f64::max);
+            let height = line_h * lines.len() as f64;
+            let left = match ha.as_str() {
+                "center" => px - width / 2.0,
+                "right" => px - width,
+                _ => px,
+            };
+            let top = match va.as_str() {
+                "top" => py,
+                "center" => py - total_h / 2.0 - size_px / 2.0,
+                "bottom" => py - total_h - size_px,
+                _ => py - size_px,
+            };
+            let fill = bb
+                .facecolor
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(255, 255, 255, 0.0));
+            let stroke = bb
+                .edgecolor
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(0, 0, 0, 0.0));
+            let rx = if bb.rounded { 3.0 } else { 0.0 };
+            out.push_str(&format!(
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"{rx:.1}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\"/>\n",
+                left - pad,
+                top - pad,
+                width + 2.0 * pad,
+                height + 2.0 * pad,
+                svg_rgb(fill),
+                (fill.3 * bb.alpha).clamp(0.0, 1.0),
+                svg_rgb(stroke),
+                (stroke.3 * bb.alpha).clamp(0.0, 1.0)
+            ));
+        }
+        let col = color.rgba();
+        for (index, line) in lines.iter().enumerate() {
+            let ly = py + dy + index as f64 * line_h;
+            let transform = svg_text_rotation(*rotation, px, ly);
+            out.push_str(&format!(
+                "<text x=\"{px:.0}\" y=\"{ly:.0}\"{transform} font-family=\"{}\" font-size=\"{size_px:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"{anchor}\" dominant-baseline=\"{baseline}\">{}</text>\n",
+                escape_xml(family),
+                svg_rgb(col),
+                col.3.clamp(0.0, 1.0),
+                escape_xml(line)
+            ));
+        }
+    }
+    out
+}
+
+pub(super) fn pie_wedges_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
+    let mut out = String::new();
+    for band in &p.bands {
+        let pts: Vec<(f64, f64)> = band
+            .x
+            .as_array()
+            .iter()
+            .zip(band.y.as_array().iter())
+            .filter(|&(&x, &y)| valid_point(x, y, p))
+            .map(|(&x, &y)| {
+                (
+                    map_x(data_x(p, x), axes.x.chart, area),
+                    map_y(data_y(p, y), axes.y.chart, area),
+                )
+            })
+            .collect();
+        let col = band.color.rgba().mix(band.alpha.unwrap_or(1.0));
+        out.push_str(&contour_polygon_svg(&pts, col));
+    }
+    out
+}
+
+pub(super) fn custom_markers_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
+    let dpi = panel_dpi(p);
+    let map = |x: f64, y: f64| {
+        (
+            map_x(ruviz_transform(&p.x, x), axes.x.chart, area),
+            map_y(ruviz_transform(&p.y, y), axes.y.chart, area),
+        )
+    };
+    let mut out = String::new();
+    for s in &p.series {
+        if !needs_custom_marker(s.marker) || s.markersize <= 0.0 {
+            continue;
+        }
+        let alpha = s.alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+        let edge = s.mec.unwrap_or(s.color).rgba().mix(alpha);
+        let fill = if s.marker.is_stroked() {
+            edge
+        } else {
+            s.mfc.unwrap_or(s.color).rgba().mix(alpha)
+        };
+        let hollow = fill.3 <= 0.0;
+        let radius = (s.markersize * dpi / 144.0).max(1.0);
+        let xs = s.x.as_array();
+        let ys = s.y.as_array();
+        for (&x, &y) in xs.iter().zip(ys.iter()) {
+            if !valid_point(x, y, p) {
+                continue;
+            }
+            let (cx, cy) = map(x, y);
+            out.push_str(&marker_svg(
+                cx, cy, radius, fill, edge, s.mew, s.marker, hollow,
+            ));
+        }
+    }
+    for sc in &p.scatter {
+        if dense_scatter(p) || !needs_custom_marker(sc.marker) {
+            continue;
+        }
+        let xs = sc.x.as_array();
+        let ys = sc.y.as_array();
+        let sizes = sc.sizes.as_array();
+        let values = sc.values.as_ref().map(|v| v.as_array());
+        let (lo, hi) = sc.clim.unwrap_or_else(|| {
+            values
+                .map(|v| crate::layout::range(v.iter().copied()))
+                .unwrap_or((0.0, 1.0))
+        });
+        let alpha = sc.alpha.clamp(0.0, 1.0);
+        for i in 0..xs.len().min(ys.len()) {
+            let (x, y) = (xs[i], ys[i]);
+            if !valid_point(x, y, p) {
+                continue;
+            }
+            let col = if !sc.colors.is_empty() {
+                sc.colors[i % sc.colors.len()].rgba()
+            } else if let Some(vals) = values {
+                let value = vals.get(i).copied().unwrap_or(lo);
+                let t = if hi > lo {
+                    ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let rgb = sc.cmap.sample(t);
+                RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+            } else {
+                RGBAColor(31, 119, 180, 1.0)
+            }
+            .mix(alpha);
+            let size = sizes
+                .get(i)
+                .or_else(|| sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            let radius = (size.sqrt() * dpi / 144.0).max(0.5);
+            let (cx, cy) = map(x, y);
+            out.push_str(&marker_svg(cx, cy, radius, col, col, 1.0, sc.marker, false));
+        }
+    }
+    for coll in &p.collections {
+        if !needs_custom_marker(coll.marker) {
+            continue;
+        }
+        let alpha = coll.alpha.clamp(0.0, 1.0);
+        for i in 0..coll.points.len() / 2 {
+            let (x, y) = (coll.points[i * 2], coll.points[i * 2 + 1]);
+            if !valid_point(x, y, p) {
+                continue;
+            }
+            let col = coll
+                .colors
+                .get(i % coll.colors.len().max(1))
+                .map(|c| c.rgba())
+                .unwrap_or(RGBAColor(31, 119, 180, 1.0))
+                .mix(alpha);
+            let size = coll
+                .sizes
+                .get(i)
+                .or_else(|| coll.sizes.first())
+                .copied()
+                .unwrap_or(36.0)
+                .max(0.0);
+            let radius = (size.sqrt() * dpi / 144.0).max(0.5);
+            let (cx, cy) = map(x, y);
+            out.push_str(&marker_svg(
+                cx,
+                cy,
+                radius,
+                col,
+                col,
+                1.0,
+                coll.marker,
+                false,
+            ));
+        }
+    }
+    out
+}
