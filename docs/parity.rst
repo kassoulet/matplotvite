@@ -44,6 +44,18 @@ density bars, box statistics and annotated matrices. They are not a claim that
 the full Seaborn API is implemented; the harvested gallery keeps the remaining
 capabilities ranked by demand.
 
+Figure-level wrappers
+---------------------
+
+``tests/test_figure_level.py`` covers the four figure-level wrappers:
+``relplot`` (scatter and line panels), ``displot`` (histogram, KDE and ECDF
+panels), ``catplot`` (strip, swarm, bar, point and violin panels) and
+``pairplot`` (scatter and regression cells, histogram and KDE diagonals, hue
+groups and a ``corner`` layout). The tests check facet splits with
+``row``/``col``/``col_wrap``, hue grouping and dodging, palettes, figure-level
+legends, ``legend=`` control, and the ``ValueError`` raised for unsupported
+kinds or legend values.
+
 Pandas backend
 --------------
 

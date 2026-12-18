@@ -96,5 +96,51 @@ pattern on lines, the marker shape on points and the alpha level on bars.
 Give both keywords to get one entry per pair of values, named ``"hue value,
 style value"``, in a single legend.
 
+Facets and figure-level wrappers
+--------------------------------
+
+``relplot``, ``displot`` and ``catplot`` build a ``FacetGrid`` and draw one
+family plot per facet. Pass ``row``, ``col`` or ``col_wrap`` to split the
+data, and ``hue`` to colour groups inside each facet:
+
+.. code-block:: python
+
+   import numpy as np
+   import matplotvite as plt
+
+   data = {
+       "x": np.arange(8),
+       "y": [1, 4, 2, 5, 3, 6, 4, 7],
+       "group": ["a", "a", "b", "b"] * 2,
+   }
+   grid = plt.relplot(data, x="x", y="y", hue="group", col="group")
+   grid.fig.savefig("relplot.png")
+
+- ``relplot`` draws scatter panels (``kind="scatter"``, default) or line
+  panels with a confidence band (``kind="line"``).
+- ``displot`` draws histogram (``kind="hist"``, default), KDE
+  (``kind="kde"``) or ECDF (``kind="ecdf"``) panels.
+- ``catplot`` draws categorical panels: ``strip`` (default), ``swarm``,
+  ``bar``, ``point`` or ``violin``.
+
+All three return the ``FacetGrid`` and accept ``palette``, ``hue_order``,
+``sharex``/``sharey``, ``legend`` and ``facet_kws``. Other keyword arguments
+go to the panel plot.
+
+``pairplot`` builds a ``PairGrid`` over the columns of a dataframe. The
+off-diagonal cells show scatter (``kind="scatter"``, default) or regression
+(``kind="reg"``) panels, and the diagonal shows histograms or KDE curves
+(``diag_kind="hist"`` / ``"kde"``; ``"auto"`` picks KDE when ``hue`` is set
+and a histogram otherwise):
+
+.. code-block:: python
+
+   grid = plt.pairplot(data, vars=["x", "y"], hue="group", corner=True)
+   grid.fig.savefig("pairplot.png")
+
+``vars``, ``x_vars`` and ``y_vars`` pick the columns, ``corner=True`` hides
+the upper triangle, and ``plot_kws``, ``diag_kws`` and ``grid_kws`` style
+the panels, diagonal and grid.
+
 See :doc:`pandas` for the pandas plotting backend and :doc:`api` for the full
 API reference.

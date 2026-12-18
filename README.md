@@ -307,6 +307,15 @@ process and never links a system graphics library.
   `padding` is in points, as in matplotlib
 - `grouped_bar(data, tick_labels=, labels=, bottom=)` — side-by-side bars for a
   mapping or 2-D array, returning one `BarContainer` per series
+- Figure-level wrappers: `relplot(x=, y=, data=, kind="scatter"|"line", row=, col=,
+  col_wrap=, hue=, palette=, legend=)` draws scatter or line panels on a
+  `FacetGrid`; `displot(..., kind="hist"|"kde"|"ecdf")` draws histogram, KDE or
+  ECDF panels; `catplot(..., kind="strip"|"swarm"|"bar"|"point"|"violin")` draws
+  categorical panels. All three split data with `row`/`col`/`col_wrap`, group
+  with `hue` (dodging where the panel plot supports it), and add a figure-level
+  legend. `pairplot(data=, vars=, hue=, kind="scatter"|"reg",
+  diag_kind="auto"|"hist"|"kde", corner=)` builds a `PairGrid` with scatter or
+  regression off-diagonal cells and histogram or KDE diagonals
 - `hist(x, bins=, density=, cumulative=, orientation=, color=)` — drawn with `bar`
   (or as a `step`/`stepfilled` outline), returning `(counts, edges, handles)`. As a
   safety limit, a 1-D histogram has at most 4096 bins (matplotlib has no such limit)

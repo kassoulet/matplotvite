@@ -36,8 +36,9 @@ Python; ``matplotvite`` exposes the native ``Figure``/``Axes`` builder; and
 for the module map and data flow.
 
 The compatibility surface includes a pandas plotting backend, a checked-in
-526-case Matplotlib corpus with SHA-256 image hashes, and pixel-diff coverage for
-six thin Seaborn wrappers. See :doc:`pandas` for dataframe plotting and
+526-case Matplotlib corpus with SHA-256 image hashes, pixel-diff coverage for
+six thin Seaborn wrappers, and figure-level wrappers (`relplot`, `displot`,
+`catplot` and `pairplot`). See :doc:`pandas` for dataframe plotting and
 :doc:`parity` for the evidence and regeneration commands.
 
 .. code-block:: python

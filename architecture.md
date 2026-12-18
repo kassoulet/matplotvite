@@ -282,6 +282,9 @@ documented in the README.
   metadata drifts.
 - `tests/test_seaborn_parity.py` diffs six thin Seaborn wrapper scenes against
   committed Matplotlib references with RGBA RMS tolerances.
+- `tests/test_figure_level.py` covers the figure-level wrappers (`relplot`,
+  `displot`, `catplot`, `pairplot`): facets, hue grouping, palettes, legends,
+  panel kinds and validation errors.
 - `tests/test_pandas_backend.py` exercises pandas' backend dispatch, every
   supported `kind=`, index handling and the documented failure modes.
 - `cargo test --workspace --all-targets` covers layout, raster, encoding and both native front ends.
