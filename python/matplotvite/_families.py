@@ -1010,6 +1010,269 @@ def swarmplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
                                edgecolor, linewidth, legend, True, None, **kwargs)
 
 
+def _estimate_with_error(values: Any, estimator: Any, spec: Any,
+                         n_boot: Any, rng: Any) -> tuple[float, float, float]:
+    """Point estimate plus asymmetric lower/upper errors for one group."""
+    estimate = _line_estimate(values, estimator)
+    if spec is None:
+        return estimate, 0.0, 0.0
+    method, level = spec
+    n = values.size
+    if method in ("ci", "pi"):
+        if n < 2 or int(n_boot) <= 0:
+            return estimate, 0.0, 0.0
+        boots = np.empty(int(n_boot), dtype=float)
+        for index in range(int(n_boot)):
+            sample = values[rng.integers(0, n, size=n)]
+            boots[index] = _line_estimate(sample, estimator)
+        alpha = (100.0 - level) / 2.0
+        lo, hi = np.percentile(boots, [alpha, 100.0 - alpha])
+        return estimate, estimate - float(lo), float(hi) - estimate
+    spread = float(np.std(values, ddof=1)) if n > 1 else 0.0
+    if method == "se":
+        spread /= np.sqrt(n)
+    half = level * spread
+    return estimate, half, half
+
+
+def _estimate_groups(ax: Any, x: Any, y: Any, data: Any, hue: Any,
+                     order: Any, hue_order: Any, orient: Any, palette: Any,
+                     color: Any, saturation: Any) -> Any:
+    """Shared point/bar grouping plan from long/wide-form categorical data."""
+    vals, cat_keys, hue_keys, horizontal = _categorical_series(
+        x, y, data, hue, orient)
+    cat_groups = _ordered_groups(cat_keys, order)
+    if not cat_groups:
+        raise ValueError("categorical plot needs at least one category")
+    if hue_keys is not None:
+        hue_groups = _ordered_groups(hue_keys, hue_order)
+        if not hue_groups:
+            raise ValueError("hue has no value to group by")
+    else:
+        hue_groups = None
+    cat_masks = _masks(cat_keys, cat_groups)
+    hue_masks = ([(None, np.ones(vals.size, dtype=bool))] if hue_groups is None
+                 else list(zip(hue_groups, _masks(hue_keys, hue_groups))))
+    colours, per_category = _categorical_colours(
+        ax, hue_keys, hue_groups, cat_groups, palette, color, saturation)
+    return (vals, cat_groups, hue_groups, horizontal, cat_masks, hue_masks,
+            colours, per_category)
+
+
+def barplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+            *, hue: Any = None, order: Any = None, hue_order: Any = None,
+            orient: Any = None, color: Any = None, palette: Any = None,
+            saturation: Any = 0.75, estimator: Any = "mean",
+            errorbar: Any = ("ci", 95), ci: Any = None, n_boot: Any = 1000,
+            seed: Any = None, width: Any = 0.8, dodge: Any = "auto",
+            gap: Any = 0.0, capsize: Any = None, errcolor: Any = "auto",
+            err_kws: Any = None, alpha: Any = None, edgecolor: Any = "auto",
+            linewidth: Any = None, label: Any = None, legend: Any = "auto",
+            **kwargs: Any) -> Any:
+    """Draw bars of a point estimate with error bars, one per category/group.
+
+    `x` (or `y`, for horizontal bars) names the category variable and `y` the
+    numeric variable; `data=` may supply both as column names. Each group is
+    reduced with `estimator` (mean by default, or a name/callable), and the
+    error bar spans the `errorbar` interval: `("ci", 95)` by default,
+    `("sd", 1)`, `("se", 1)` or `None` to hide it. `ci=` is a shorthand for a
+    CI level; `n_boot` and `seed` control the bootstrap. `hue` splits the
+    data into coloured bars placed side by side when `dodge="auto"` or
+    `dodge=True`. `palette` names a colormap for group colours, while `color`
+    forces one colour. The drawing axes defaults to the current axes when `ax`
+    is None.
+    """
+    if float(width) <= 0.0:
+        raise ValueError("width must be positive")
+    if float(gap) < 0.0:
+        raise ValueError("gap must be non-negative")
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    (vals, cat_groups, hue_groups, horizontal, cat_masks, hue_masks,
+     colours, per_category) = _estimate_groups(
+        ax, x, y, data, hue, order, hue_order, orient, palette, color,
+        saturation)
+    dodge_enabled = hue_groups is not None and (dodge is True or dodge == "auto")
+    group_count = max(len(hue_masks), 1)
+    sub_width = float(width)
+    offset_step = 0.0
+    if dodge_enabled:
+        sub_width = max((float(width) - float(gap) * (group_count - 1))
+                        / group_count, 0.01)
+        offset_step = sub_width + float(gap)
+    spec = _line_errorbar(errorbar, ci)
+    rng = np.random.default_rng(seed)
+    seen_legend: set[Any] = set()
+    for cat_index, (cat_key, cat_mask) in enumerate(zip(cat_groups, cat_masks)):
+        position = float(cat_index)
+        for hue_index, (hue_key, hue_mask) in enumerate(hue_masks):
+            mask = cat_mask & hue_mask
+            if not mask.any():
+                continue
+            group_values = vals[mask]
+            estimate, lower, upper = _estimate_with_error(
+                group_values, estimator, spec, n_boot, rng)
+            colour = (colours.get(hue_key) if per_category is False
+                      else colours.get(cat_key, colours.get(None)))
+            if hue_groups is None and per_category:
+                colour = colours.get(cat_key, next(iter(colours.values())))
+            centre = position
+            if dodge_enabled:
+                centre += (hue_index - (group_count - 1) / 2.0) * offset_step
+            group_label = None
+            if hue_key is not None and hue_key not in seen_legend:
+                group_label = _group_name(hue_key)
+                seen_legend.add(hue_key)
+            elif hue_key is None and label is not None:
+                group_label = label
+            bar_options = dict(kwargs)
+            if alpha is not None:
+                bar_options["alpha"] = alpha
+            if edgecolor != "auto":
+                bar_options["edgecolor"] = edgecolor
+            if linewidth is not None:
+                bar_options["linewidth"] = linewidth
+            if group_label is not None:
+                bar_options["label"] = group_label
+            if horizontal:
+                ax.barh(centre, estimate, height=sub_width, color=colour,
+                        **bar_options)
+            else:
+                ax.bar(centre, estimate, width=sub_width, color=colour,
+                       **bar_options)
+            if lower > 0.0 or upper > 0.0:
+                error_options = dict(err_kws or {})
+                error_options.setdefault(
+                    "ecolor", colour if errcolor == "auto" else errcolor)
+                if capsize is not None:
+                    error_options.setdefault("capsize", capsize)
+                err = np.array([[lower], [upper]])
+                if horizontal:
+                    ax.errorbar([centre], [estimate], xerr=err,
+                                fmt="none", **error_options)
+                else:
+                    ax.errorbar([centre], [estimate], yerr=err,
+                                fmt="none", **error_options)
+    positions = np.arange(len(cat_groups), dtype=float)
+    labels = [_group_name(key) for key in cat_groups]
+    if horizontal:
+        ax.set_yticks(positions, labels)
+    else:
+        ax.set_xticks(positions, labels)
+    if hue_groups is not None and legend is not False and seen_legend:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    return ax
+
+
+def pointplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+              *, hue: Any = None, order: Any = None, hue_order: Any = None,
+              orient: Any = None, color: Any = None, palette: Any = None,
+              saturation: Any = 0.75, estimator: Any = "mean",
+              errorbar: Any = ("ci", 95), ci: Any = None, n_boot: Any = 1000,
+              seed: Any = None, markers: Any = "o", linestyles: Any = "-",
+              marker: Any = None, linestyle: Any = None, markersize: Any = None,
+              linewidth: Any = None, dodge: Any = False, capsize: Any = 0.1,
+              err_kws: Any = None, label: Any = None, legend: Any = "auto",
+              **kwargs: Any) -> Any:
+    """Draw category point estimates joined by lines, with error bars.
+
+    Each category (and hue group) is reduced with `estimator` (mean by
+    default, or a name/callable) and drawn as a marker connected to the other
+    categories, with an error bar for the `errorbar` interval: `("ci", 95)`
+    by default, `("sd", 1)`, `("se", 1)` or `None` to hide it. `ci=` is a
+    shorthand for a CI level and `n_boot`/`seed` control the bootstrap.
+    `hue` splits the data into coloured lines with one legend entry each,
+    `dodge=True` offsets the lines side by side, and `marker`/`markers` and
+    `linestyle`/`linestyles` style the markers and connecting lines. The
+    drawing axes defaults to the current axes when `ax` is None.
+    """
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    (vals, cat_groups, hue_groups, horizontal, cat_masks, hue_masks,
+     colours, per_category) = _estimate_groups(
+        ax, x, y, data, hue, order, hue_order, orient, palette, color,
+        saturation)
+    group_count = max(len(hue_masks), 1)
+    offset_step = 0.8 / group_count
+    spec = _line_errorbar(errorbar, ci)
+    rng = np.random.default_rng(seed)
+    chosen_marker = marker if marker is not None else markers
+    chosen_linestyle = linestyle if linestyle is not None else linestyles
+    seen_legend: set[Any] = set()
+    for hue_index, (hue_key, hue_mask) in enumerate(hue_masks):
+        centres: list[float] = []
+        estimates: list[float] = []
+        lowers: list[float] = []
+        uppers: list[float] = []
+        for cat_index, cat_mask in enumerate(cat_masks):
+            mask = cat_mask & hue_mask
+            if not mask.any():
+                continue
+            estimate, lower, upper = _estimate_with_error(
+                vals[mask], estimator, spec, n_boot, rng)
+            centre = float(cat_index)
+            if dodge:
+                centre += (hue_index - (group_count - 1) / 2.0) * offset_step
+            centres.append(centre)
+            estimates.append(estimate)
+            lowers.append(lower)
+            uppers.append(upper)
+        if not centres:
+            continue
+        colour = (colours.get(hue_key) if per_category is False
+                  else colours.get(None, next(iter(colours.values()))))
+        group_label = None
+        if hue_key is not None and hue_key not in seen_legend:
+            group_label = _group_name(hue_key)
+            seen_legend.add(hue_key)
+        elif hue_key is None and label is not None:
+            group_label = label
+        line_options = dict(kwargs)
+        line_options["color"] = colour
+        line_options["marker"] = chosen_marker
+        line_options["linestyle"] = chosen_linestyle
+        if markersize is not None:
+            line_options["markersize"] = markersize
+        if linewidth is not None:
+            line_options["linewidth"] = linewidth
+        if group_label is not None:
+            line_options["label"] = group_label
+        if horizontal:
+            ax.plot(estimates, centres, **line_options)
+        else:
+            ax.plot(centres, estimates, **line_options)
+        if spec is not None:
+            error_options = dict(err_kws or {})
+            error_options.setdefault("ecolor", colour)
+            error_options.setdefault("capsize", capsize)
+            err = np.asarray([lowers, uppers], dtype=float)
+            if horizontal:
+                ax.errorbar(estimates, centres, xerr=err, fmt="none",
+                            **error_options)
+            else:
+                ax.errorbar(centres, estimates, yerr=err, fmt="none",
+                            **error_options)
+    positions = np.arange(len(cat_groups), dtype=float)
+    labels = [_group_name(key) for key in cat_groups]
+    if horizontal:
+        ax.set_yticks(positions, labels)
+    else:
+        ax.set_xticks(positions, labels)
+    if hue_groups is not None and legend is not False and seen_legend:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    return ax
+
+
 def _heatmap_labels(data: Any, labels: Any, count: int, attr: str,
                      name: str) -> list[Any]:
     """Tick labels for one heatmap axis: names from data, `True` or a list."""

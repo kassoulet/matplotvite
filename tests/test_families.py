@@ -413,6 +413,115 @@ def test_heatmap_annot_array_labels_and_validation():
         plt.heatmap(values, xticklabels=["only"])
 
 
+def test_barplot_estimates_hue_dodge_and_error_bars():
+    data = _categorical_data(8)
+    fig, ax = plt.subplots()
+    result = plt.barplot(data=data, x="cat", y="val", hue="grp",
+                         palette=["red", "blue"], saturation=1.0,
+                         ax=ax, seed=1)
+    assert result is ax and len(ax.bars) == 4 and len(ax.errors) == 4
+    centres = [float(bar["left"][0] + bar["width"][0] / 2.0)
+               for bar in ax.bars]
+    assert centres == pytest.approx([-0.2, 0.2, 0.8, 1.2])
+    assert {bar["colors"][0] for bar in ax.bars} == {"#ff0000", "#0000ff"}
+    for index, (cat, grp) in enumerate(
+            [("A", "x"), ("A", "y"), ("B", "x"), ("B", "y")]):
+        mask = (data["cat"] == cat) & (data["grp"] == grp)
+        assert ax.bars[index]["height"][0] == pytest.approx(
+            data["val"][mask].mean())
+        entry = ax.errors[index]
+        assert entry[0][0] == pytest.approx(centres[index])
+        assert entry[1][0] == pytest.approx(ax.bars[index]["height"][0])
+        assert entry[2][0] > 0.0 and entry[3][0] > 0.0
+    assert ax.legend_title == "grp" and ax.get_legend() is not None
+    assert [label.get_text() if hasattr(label, "get_text") else label
+            for label in ax.get_xticklabels()] == ["A", "B"]
+    # Repeated x values are reduced to their estimate; dodge=False stacks the
+    # hue groups on the category centre, and sd errors are symmetric.
+    fig2, ax2 = plt.subplots()
+    plt.barplot(x=["a", "a", "b", "b", "a"], y=[1.0, 3.0, 5.0, 9.0, 6.0],
+                estimator="median", errorbar=("sd", 1.0), ax=ax2)
+    assert [bar["height"][0] for bar in ax2.bars] == pytest.approx([3.0, 7.0])
+    first_error = ax2.errors[0]
+    expected = float(np.std([1.0, 3.0, 6.0], ddof=1))
+    assert first_error[2][0] == pytest.approx(expected)
+    assert first_error[3][0] == pytest.approx(expected)
+    fig3, ax3 = plt.subplots()
+    plt.barplot(data=data, x="cat", y="val", hue="grp", dodge=False,
+                errorbar=None, ax=ax3)
+    centres = [float(bar["left"][0] + bar["width"][0] / 2.0)
+               for bar in ax3.bars]
+    assert centres == pytest.approx([0.0, 0.0, 1.0, 1.0])
+    assert len(ax3.errors) == 0
+    fig4, ax4 = plt.subplots()
+    plt.barplot(data=data, x="val", y="cat", orient="h", ax=ax4)
+    assert len(ax4.bars) == 2 and ax4.bars[0]["vertical"] is False
+    fig.savefig(format="png")
+
+
+def test_barplot_validates_inputs():
+    data = _categorical_data(9)
+    with pytest.raises(ValueError, match="width must be positive"):
+        plt.barplot(data=data, x="cat", y="val", width=0)
+    with pytest.raises(ValueError, match="gap must be non-negative"):
+        plt.barplot(data=data, x="cat", y="val", gap=-0.1)
+    with pytest.raises(ValueError, match="unsupported errorbar"):
+        plt.barplot(data=data, x="cat", y="val", errorbar="nope")
+    with pytest.raises(ValueError, match="unsupported estimator"):
+        plt.barplot(data=data, x="cat", y="val", estimator="nope")
+    with pytest.raises(ValueError, match="hue must have one value"):
+        plt.barplot(x=["a", "b"], y=[1.0, 2.0], hue=["g1"])
+
+
+def test_pointplot_lines_markers_error_bars_and_orientation():
+    data = _categorical_data(10)
+    fig, ax = plt.subplots()
+    result = plt.pointplot(data=data, x="cat", y="val", hue="grp",
+                           palette=["red", "blue"], saturation=1.0,
+                           dodge=True, ax=ax, seed=2, capsize=0.2)
+    assert result is ax and len(ax.lines) == 2 and len(ax.errors) == 2
+    labels = [line["label"] for line in ax.lines]
+    assert labels == ["x", "y"]
+    assert {line["color"] for line in ax.lines} == {"#ff0000", "#0000ff"}
+    for line in ax.lines:
+        assert line["marker"] == "o" and line["linestyle"] == "-"
+    for index, line in enumerate(ax.lines):
+        grp = ("x", "y")[index]
+        assert np.asarray(line["x"], dtype=float).tolist() == pytest.approx(
+            [-0.2 + index * 0.4, 0.8 + index * 0.4])
+        for cat in ("A", "B"):
+            mask = (data["cat"] == cat) & (data["grp"] == grp)
+            assert float(line["y"][0 if cat == "A" else 1]) == pytest.approx(
+                data["val"][mask].mean())
+        entry = ax.errors[index]
+        assert len(entry[0]) == 2
+        assert np.all(np.asarray(entry[2]) > 0.0)
+        assert entry[7] == pytest.approx(0.2 * 1.4)
+    assert ax.legend_title == "grp" and ax.get_legend() is not None
+    # No hue: one line, no error bars when hidden, marker/linestyle options.
+    fig2, ax2 = plt.subplots()
+    plt.pointplot(x=["a", "a", "b", "b"], y=[2.0, 4.0, 5.0, 9.0],
+                  errorbar=None, marker="s", linestyle="--", label="est",
+                  ax=ax2)
+    assert len(ax2.lines) == 1 and len(ax2.errors) == 0
+    line = ax2.lines[0]
+    assert line["label"] == "est" and line["marker"] == "s"
+    assert line["linestyle"] == "--"
+    assert np.asarray(line["y"], dtype=float).tolist() == [3.0, 7.0]
+    # Horizontal orientation puts the numeric estimates on x.
+    fig3, ax3 = plt.subplots()
+    plt.pointplot(data=data, x="val", y="cat", orient="h",
+                  errorbar=("se", 1.0), ax=ax3)
+    line = ax3.lines[0]
+    assert np.asarray(line["y"], dtype=float).tolist() == [0.0, 1.0]
+    assert len(ax3.errors) == 1
+    fig.savefig(format="png")
+    with pytest.raises(ValueError, match="unsupported errorbar"):
+        plt.pointplot(data=data, x="cat", y="val", errorbar="nope")
+    with pytest.raises(ValueError, match="unsupported estimator"):
+        plt.pointplot(data=data, x="cat", y="val", estimator="nope")
+
+
 def test_regplot_drops_non_finite_pairs_and_validates():
     x = np.array([0.0, 1.0, np.nan, 2.0, 3.0])
     y = np.array([1.0, 3.0, 5.0, np.nan, 7.0])

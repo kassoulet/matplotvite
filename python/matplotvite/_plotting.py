@@ -560,9 +560,11 @@ from ._facets import (
 )
 
 from ._families import (
+    barplot,
     heatmap,
     kdeplot,
     lineplot,
+    pointplot,
     regplot,
     stripplot,
     swarmplot,

@@ -266,7 +266,7 @@
 - [x] `style` grouping that maps groups to markers and linestyles, so hue and style can share one legend — `plot` cycles the dash patterns, `scatter` the marker shapes and `bar` the alpha levels; with `hue=` each entry is one pair of values labelled `"hue, style"`, in one legend
 - [x] Confidence bands around a line (bootstrap mean ± CI) drawn as a filled band with the same alpha/legend semantics as Seaborn — `lineplot` reduces repeated x values with `estimator=` (mean by default), draws a bootstrap CI band (`errorbar=`, `ci=`, `n_boot=`, `seed=`) or `sd`/`se` band, and supports `hue=`, `style=`, `palette=`, `sort=` and legend entries
 - [x] Violin bodies (KDE silhouette plus inner quartiles) and jittered/swarmed categorical positions — long/wide-form `plt.violinplot` draws KDE bodies with `inner=` box/quartile/point/stick marks, `split=True`, hue dodging and legends while keeping classic dataset calls; `stripplot` adds jittered points and `swarmplot` a deterministic beeswarm layout, both with orientation, grouping, dodging and legends
-- [ ] Point estimates with error bars (`pointplot`, `barplot`)
+- [x] Point estimates with error bars (`pointplot`, `barplot`) — `barplot` draws estimator bars with bootstrap CI/`sd`/`se` error bars, hue dodging, palette/color saturation, horizontal orientation and `err_kws`; `pointplot` joins category estimates with markers and capped error bars, with hue lines, dodging and orientation
 
 ### Distribution and composition (~16 examples)
 - [ ] Histogram and ECDF statistics (`stat=count/density/probability`) with stacked and `multiple=dodge/fill` bars
