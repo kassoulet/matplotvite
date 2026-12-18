@@ -41,13 +41,19 @@ pub(super) fn manual_ticks_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea)
             base_grid.3 * p.grid.alpha.unwrap_or(1.0).clamp(0.0, 1.0),
         );
         let grid_w = pt(p.grid.linewidth.unwrap_or(0.8)).max(0.1);
-        let dash = p.grid.linestyle.and_then(|style| style.dash_pattern());
+        let dash = p
+            .grid
+            .linestyle
+            .as_ref()
+            .and_then(|style| style.dash_array());
         let dash_attr = match dash {
-            Some((on, off)) => format!(
-                " stroke-dasharray=\"{:.2} {:.2}\"",
-                on * grid_w,
-                off * grid_w
-            ),
+            Some(pattern) => {
+                let values: Vec<String> = pattern
+                    .iter()
+                    .map(|value| format!("{:.2}", value * grid_w))
+                    .collect();
+                format!(" stroke-dasharray=\"{}\"", values.join(" "))
+            }
             None => String::new(),
         };
         if p.grid.axis != "y" {

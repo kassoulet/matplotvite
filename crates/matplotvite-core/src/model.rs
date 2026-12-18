@@ -188,7 +188,7 @@ impl DrawStyle {
 }
 
 /// The stroke pattern used by a line or gridline.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum LineStyle {
     #[default]
     Solid,
@@ -196,11 +196,38 @@ pub enum LineStyle {
     Dotted,
     DashDot,
     Hidden,
+    /// Matplotlib custom dashes: on/off lengths in points, scaled by line width.
+    Custom(Vec<f64>),
 }
 
 impl LineStyle {
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
+        let text = value.trim();
+        if let Some(rest) = text.strip_prefix("custom:") {
+            let (offset, sequence) = rest.split_once(':')?;
+            let offset = offset.trim().parse::<f64>().ok()?;
+            if !offset.is_finite() || offset != 0.0 {
+                return None;
+            }
+            let mut pattern: Vec<f64> = sequence
+                .split(',')
+                .map(|item| item.trim().parse::<f64>().ok())
+                .collect::<Option<Vec<f64>>>()?;
+            if pattern.is_empty()
+                || pattern
+                    .iter()
+                    .any(|value| !value.is_finite() || *value < 0.0)
+                || !pattern.iter().any(|value| *value > 0.0)
+            {
+                return None;
+            }
+            if !pattern.len().is_multiple_of(2) {
+                let repeated = pattern.clone();
+                pattern.extend(repeated);
+            }
+            return Some(Self::Custom(pattern));
+        }
+        match text.to_ascii_lowercase().as_str() {
             "-" | "solid" => Some(Self::Solid),
             "--" | "dashed" => Some(Self::Dashed),
             ":" | "dotted" => Some(Self::Dotted),
@@ -210,22 +237,41 @@ impl LineStyle {
         }
     }
 
-    pub fn is_hidden(self) -> bool {
+    pub fn is_hidden(&self) -> bool {
         matches!(self, Self::Hidden)
     }
 
-    pub fn is_dashed(self) -> bool {
-        matches!(self, Self::Dashed | Self::Dotted | Self::DashDot)
+    pub fn is_dashed(&self) -> bool {
+        matches!(
+            self,
+            Self::Dashed | Self::Dotted | Self::DashDot | Self::Custom(_)
+        )
     }
 
     /// Dash and gap lengths in multiples of the line width.
-    pub fn dash_pattern(self) -> Option<(f64, f64)> {
+    pub fn dash_pattern(&self) -> Option<(f64, f64)> {
+        self.dash_array().map(|values| {
+            let dash = values.first().copied().unwrap_or(0.0);
+            let gap = values.get(1).copied().unwrap_or(dash);
+            (dash, gap)
+        })
+    }
+
+    /// Dash pattern in multiples of the line width, for any dash style.
+    pub fn dash_array(&self) -> Option<Vec<f64>> {
         match self {
-            Self::Dashed => Some((3.7, 1.6)),
-            Self::Dotted => Some((1.0, 1.65)),
-            Self::DashDot => Some((6.4, 1.6)),
+            Self::Dashed => Some(vec![3.7, 1.6]),
+            Self::Dotted => Some(vec![1.0, 1.65]),
+            Self::DashDot => Some(vec![6.4, 1.6]),
+            Self::Custom(pattern) => Some(pattern.clone()),
             Self::Solid | Self::Hidden => None,
         }
+    }
+
+    /// Dash pattern scaled by `line_width`.
+    pub fn scaled_dash(&self, line_width: f64) -> Option<Vec<f64>> {
+        self.dash_array()
+            .map(|values| values.into_iter().map(|value| value * line_width).collect())
     }
 }
 
@@ -576,10 +622,10 @@ pub struct Ticks {
 /// One collected legend row; icons match the artist that registered it.
 #[derive(Clone)]
 pub enum LegendSwatch {
-    /// `Some((dash, gap))`, in pixels, keeps the artist's dash pattern so
-    /// style groups stay apart in the legend; `None` draws a solid line.
-    Line(RGBAColor, u32, Option<(f64, f64)>),
-    LineMarker(RGBAColor, u32, Option<(f64, f64)>, Marker),
+    /// A dash pattern in pixels keeps the artist's dashes so style groups stay
+    /// apart in the legend; `None` draws a solid line.
+    Line(RGBAColor, u32, Option<Vec<f64>>),
+    LineMarker(RGBAColor, u32, Option<Vec<f64>>, Marker),
     Marker(RGBAColor, Marker),
     Rect(RGBAColor),
     Collection(RGBAColor),

@@ -192,15 +192,14 @@ pub(super) fn collect_legend_entries(p: &Panel) -> Vec<LegendEntry> {
             LegendSwatch::Marker(col, s.marker)
         } else if s.linestyle.is_dashed() {
             let lw = s.linewidth.max(1.0);
-            let (dash, gap) = s
+            let pattern = s
                 .linestyle
-                .dash_pattern()
-                .map(|(d, g)| (lw * d, lw * g))
-                .unwrap_or((lw * 3.7, lw * 1.6));
+                .scaled_dash(lw)
+                .unwrap_or_else(|| vec![lw * 3.7, lw * 1.6]);
             if s.marker.is_none() {
-                LegendSwatch::Line(col, width, Some((dash, gap)))
+                LegendSwatch::Line(col, width, Some(pattern))
             } else {
-                LegendSwatch::LineMarker(col, width, Some((dash, gap)), s.marker)
+                LegendSwatch::LineMarker(col, width, Some(pattern), s.marker)
             }
         } else if s.marker.is_none() {
             LegendSwatch::Line(col, width, None)
@@ -232,10 +231,13 @@ pub(super) fn legend_line_svg(
     cy: f64,
     c: RGBAColor,
     w: u32,
-    dash: Option<(f64, f64)>,
+    dash: Option<&[f64]>,
 ) -> String {
     let dash_attr = match dash {
-        Some((d, g)) => format!(" stroke-dasharray=\"{d:.2} {g:.2}\""),
+        Some(pattern) => {
+            let values: Vec<String> = pattern.iter().map(|value| format!("{value:.2}")).collect();
+            format!(" stroke-dasharray=\"{}\"", values.join(" "))
+        }
         None => String::new(),
     };
     format!(
@@ -543,10 +545,10 @@ pub(super) fn legend_svg(
         let cy = y + 6.0 + title_h + row as f64 * row_h + row_h / 2.0;
         match &entry.swatch {
             LegendSwatch::Line(c, w, dash) => {
-                out.push_str(&legend_line_svg(cx, cy, *c, *w, *dash));
+                out.push_str(&legend_line_svg(cx, cy, *c, *w, dash.as_deref()));
             }
             LegendSwatch::LineMarker(c, w, dash, marker) => {
-                out.push_str(&legend_line_svg(cx, cy, *c, *w, *dash));
+                out.push_str(&legend_line_svg(cx, cy, *c, *w, dash.as_deref()));
                 out.push_str(&legend_marker_svg(cx, cy, *c, *marker));
             }
             LegendSwatch::Marker(c, marker) => {

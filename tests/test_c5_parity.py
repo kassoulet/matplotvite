@@ -20,6 +20,19 @@ def test_plot_rejects_unknown_linestyle():
     plt.close(fig)
 
 
+def test_plot_accepts_custom_dash_tuple():
+    fig, ax = plt.subplots()
+    line, = ax.plot([0, 1], linestyle=(0, (3, 3)))
+    assert line.get_linestyle() == "custom:0:3.0,3.0"
+    with pytest.raises(ValueError, match="not a valid value for ls"):
+        ax.plot([0, 1], linestyle=(0, ()))
+    with pytest.raises(ValueError, match="not a valid value for ls"):
+        ax.plot([0, 1], linestyle=(0, (2, -1)))
+    with pytest.raises(NotImplementedError, match="nonzero dash offset"):
+        ax.plot([0, 1], linestyle=(1, (3, 3)))
+    plt.close(fig)
+
+
 def test_hist_invalid_histtype_is_a_value_error():
     fig, ax = plt.subplots()
     with pytest.raises(ValueError, match="not a valid value for histtype"):

@@ -95,11 +95,10 @@ where
         } else if s.linestyle.is_dashed() {
             let lw = s.linewidth.max(1.0);
             // Matplotlib scales its dash sequences by line width.
-            let (dash, gap) = s
+            let dash_pattern = s
                 .linestyle
-                .dash_pattern()
-                .map(|(dash, gap)| (lw * dash, lw * gap))
-                .unwrap_or((lw * 3.7, lw * 1.6));
+                .scaled_dash(lw)
+                .unwrap_or_else(|| vec![lw * 3.7, lw * 1.6]);
             let (px, clip) = {
                 let chart_area = chart.plotting_area();
                 let (xr, yr) = chart_area.get_pixel_range();
@@ -121,16 +120,16 @@ where
                 )
             };
             for run in clip_polyline(&px, clip) {
-                draw_dashed(area, &run, col, width, dash, gap)?;
+                draw_dashed(area, &run, col, width, &dash_pattern)?;
             }
             if !s.label.is_empty() {
                 entries.push(LegendEntry {
                     label: s.label.clone(),
                     key: s.key,
                     swatch: if s.marker.is_none() {
-                        LegendSwatch::Line(col, width, Some((dash, gap)))
+                        LegendSwatch::Line(col, width, Some(dash_pattern))
                     } else {
-                        LegendSwatch::LineMarker(col, width, Some((dash, gap)), s.marker)
+                        LegendSwatch::LineMarker(col, width, Some(dash_pattern), s.marker)
                     },
                 });
             }

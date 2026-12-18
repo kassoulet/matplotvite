@@ -200,20 +200,36 @@ where
     stroke_run(area, &mut run, col, width)
 }
 
-/// Stroke a polyline as dashes, in panel-local pixels.
+/// Stroke a polyline with a repeating on/off dash pattern, in panel-local pixels.
 pub(super) fn draw_dashed<DB: DrawingBackend, C: Color>(
     area: &DrawingArea<DB, plotters::coord::Shift>,
     pts: &[(i32, i32)],
     col: C,
     width: u32,
-    dash: f64,
-    gap: f64,
+    pattern: &[f64],
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     DB::ErrorType: 'static,
 {
-    let mut on = true;
-    let mut left = dash;
+    if pattern.is_empty() || pattern.iter().all(|&value| value <= 0.0) {
+        return Ok(());
+    }
+    // Advance to the next positive segment, keeping the on/off parity.
+    let advance = |index: &mut usize, left: &mut f64| {
+        for _ in 0..pattern.len() {
+            *index = (*index + 1) % pattern.len();
+            *left = pattern[*index];
+            if *left > 0.0 {
+                break;
+            }
+        }
+    };
+    let mut index = 0usize;
+    let mut left = pattern[0];
+    while left <= 0.0 {
+        advance(&mut index, &mut left);
+    }
+    let mut on = index.is_multiple_of(2);
     for pair in pts.windows(2) {
         let (x0, y0) = (pair[0].0 as f64, pair[0].1 as f64);
         let (x1, y1) = (pair[1].0 as f64, pair[1].1 as f64);
@@ -247,8 +263,8 @@ where
             t += seg;
             left -= seg;
             if left <= f64::EPSILON {
-                on = !on;
-                left = if on { dash } else { gap };
+                advance(&mut index, &mut left);
+                on = index.is_multiple_of(2);
             }
         }
     }

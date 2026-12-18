@@ -16,6 +16,7 @@ from ._containers import (
 from ._helpers import (
     _LEGEND_KWARGS,
     _check_kwargs,
+    _linestyle_string,
     _mathtext,
     _norm_color,
     _normalize_legend_loc,
@@ -214,7 +215,7 @@ class _DecorAxes(_AxesMixinBase):
                         float(kwargs.get("linewidth", kwargs.get("lw"))))  # type: ignore[arg-type]
             if "linestyle" in kwargs or "ls" in kwargs:
                 setattr(self, f"{prefix}linestyle",
-                        str(kwargs.get("linestyle", kwargs.get("ls"))))
+                        _linestyle_string(kwargs.get("linestyle", kwargs.get("ls"))))
             if "alpha" in kwargs:
                 setattr(self, f"{prefix}alpha", float(kwargs["alpha"]))
             if active:

@@ -18,6 +18,7 @@ from ._helpers import (
     _Bbox,
     _cmap_name,
     _ignored,
+    _linestyle_string,
     _noop_method,
     _norm_color,
     _state_setter,
@@ -1108,8 +1109,10 @@ class Line2D:
     def set_clip_on(self, b: Any) -> Any: return self
 
     def set_dashes(self, seq: Any) -> Any:
-        self._series["linestyle"] = "--" if seq else "-"
-        self._dashes = list(seq)
+        values = list(seq)
+        self._series["linestyle"] = (_linestyle_string((0, values))
+                                    if values else "-")
+        self._dashes = values
         return self
 
     def set_dash_capstyle(self, s: Any) -> Any: return self
@@ -1142,7 +1145,7 @@ class Line2D:
     def get_linewidth(self) -> Any: return self._series["linewidth"]
     def set_linewidth(self, w: Any) -> Any: self._series["linewidth"] = float(w)
     def get_linestyle(self) -> Any: return self._series["linestyle"]
-    def set_linestyle(self, ls: Any) -> Any: self._series["linestyle"] = str(ls)
+    def set_linestyle(self, ls: Any) -> Any: self._series["linestyle"] = _linestyle_string(ls)
     def get_marker(self) -> Any: return self._series["marker"]
     def set_marker(self, marker: Any) -> Any: self._series["marker"] = str(marker)
     def set_markersize(self, sz: Any) -> Any: self._series["markersize"] = float(sz)

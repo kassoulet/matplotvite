@@ -66,6 +66,13 @@ mod tests {
         assert_eq!(LineStyle::parse("-."), Some(LineStyle::DashDot));
         assert_eq!(LineStyle::parse("None"), Some(LineStyle::Hidden));
         assert_eq!(LineStyle::parse("bogus"), None);
+        assert_eq!(
+            LineStyle::parse("custom:0:3,3"),
+            Some(LineStyle::Custom(vec![3.0, 3.0]))
+        );
+        assert_eq!(LineStyle::parse("custom:1:3,3"), None);
+        assert_eq!(LineStyle::parse("custom:0:0,0"), None);
+        assert_eq!(LineStyle::parse("custom:0:3,-1"), None);
     }
 
     #[test]

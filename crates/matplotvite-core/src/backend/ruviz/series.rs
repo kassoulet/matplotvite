@@ -745,7 +745,7 @@ pub(super) fn add_series(mut plot: Plot, p: &Panel, columns: usize) -> Plot {
             let mut builder = plot
                 .line(line_xs, line_ys)
                 .line_width(s.linewidth.max(0.1) as f32)
-                .line_style(line_style(s.linestyle))
+                .line_style(line_style(&s.linestyle, s.linewidth))
                 .color(rgba(col))
                 .alpha(alpha);
             if native_markers && !separate_markers {

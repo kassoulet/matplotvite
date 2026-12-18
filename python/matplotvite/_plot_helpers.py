@@ -17,6 +17,7 @@ from ._helpers import (
     _date_to_num,
     _datetime_to_num,
     _is_rgb,
+    _linestyle_string,
     _looks_like_dates,
     _noop_method,
     _norm_color,
@@ -80,7 +81,7 @@ def _series(x: Any, y: Any, label: Any, color: Any, linestyle: Any = "-",
             mfc: Any = None, mec: Any = None, mew: Any = 1.0, alpha: Any = None,
             drawstyle: Any = "default", gid: Any = "") -> dict[str, Any]:
     return dict(x=_as_f64(x), y=_as_f64(y),
-                label=str(label), color=_norm_color(color), linestyle=str(linestyle),
+                label=str(label), color=_norm_color(color), linestyle=_linestyle_string(linestyle),
                 linewidth=float(linewidth), marker=str(marker), markersize=float(markersize),
                 mfc=_norm_color(mfc), mec=_norm_color(mec), mew=float(mew),
                 alpha=None if alpha is None else float(alpha), drawstyle=str(drawstyle),
@@ -403,9 +404,12 @@ def _line_colors(colors: Any, n: int) -> list[Any]:
 def _line_styles(styles: Any, n: Any) -> Any:
     if styles is None:
         return ["-"] * n
-    if isinstance(styles, str):
-        return [styles] * n
-    vals = [str(s) for s in np.asarray(styles, dtype=object).ravel()]
+    if isinstance(styles, str) or (
+        isinstance(styles, tuple) and len(styles) == 2
+        and not isinstance(styles[0], (str, tuple))
+    ):
+        return [_linestyle_string(styles)] * n
+    vals = [_linestyle_string(s) for s in list(styles)]
     if len(vals) != n:
         raise ValueError("linestyles must be a single style or one per segment")
     return vals

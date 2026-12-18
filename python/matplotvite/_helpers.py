@@ -1686,9 +1686,39 @@ def _normalize_legend_loc(loc: Any) -> Optional[str]:
 
 
 def _validate_linestyle(style: Any) -> Any:
-    """Reject line-style strings the renderer cannot draw."""
+    """Normalize a line-style string or Matplotlib `(offset, pattern)` tuple.
+
+    Custom dash tuples are encoded as `custom:<offset>:<on>,<off>,...` for the
+    Rust model. Nonzero dash offsets are not supported yet.
+    """
+    if isinstance(style, tuple):
+        if len(style) != 2:
+            raise ValueError(f"{style!r} is not a valid value for ls.")
+        offset, seq = style
+        if isinstance(offset, bool) or offset is None:
+            raise ValueError(f"{style!r} is not a valid value for ls.")
+        try:
+            offset_value = float(offset)
+        except (TypeError, ValueError):
+            raise ValueError(f"{style!r} is not a valid value for ls.") from None
+        if not _math.isfinite(offset_value):
+            raise ValueError(f"{style!r} is not a valid value for ls.")
+        if offset_value != 0.0:
+            raise NotImplementedError("nonzero dash offsets are not supported")
+        if seq is None or isinstance(seq, (str, bytes)):
+            raise ValueError(f"{style!r} is not a valid value for ls.")
+        try:
+            values = [float(value) for value in seq]
+        except (TypeError, ValueError):
+            raise ValueError(f"{style!r} is not a valid value for ls.") from None
+        if (not values or any(not _math.isfinite(value) or value < 0.0 for value in values)
+                or not any(value > 0.0 for value in values)):
+            raise ValueError(f"{style!r} is not a valid value for ls.")
+        if len(values) % 2:
+            values += values
+        return "custom:0:" + ",".join(repr(value) for value in values)
     if not isinstance(style, str):
-        raise NotImplementedError("custom dash patterns are not supported")
+        raise ValueError(f"{style!r} is not a valid value for ls.")
     text = style.strip()
     if not text:
         return "None"
@@ -1699,6 +1729,13 @@ def _validate_linestyle(style: Any) -> Any:
     if normalized in ("-", "--", "-.", ":", "none"):
         return "None" if normalized == "none" else normalized
     raise ValueError(f"{style!r} is not a valid value for ls.")
+
+
+def _linestyle_string(style: Any) -> str:
+    """Encode a line-style value as the panel string the renderer reads."""
+    if isinstance(style, tuple):
+        return str(_validate_linestyle(style))
+    return str(style)
 
 
 def _validate_savefig_mapping(value: Any, name: Any) -> Any:

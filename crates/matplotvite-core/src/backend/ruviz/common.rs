@@ -175,13 +175,19 @@ pub(super) fn dense_scatter(p: &Panel) -> bool {
         >= DENSE_SCATTER_THRESHOLD
 }
 
-pub(super) fn line_style(style: crate::model::LineStyle) -> RuvizLineStyle {
+pub(super) fn line_style(style: &crate::model::LineStyle, line_width: f64) -> RuvizLineStyle {
     match style {
         crate::model::LineStyle::Solid => RuvizLineStyle::Solid,
         crate::model::LineStyle::Dashed => RuvizLineStyle::Dashed,
         crate::model::LineStyle::Dotted => RuvizLineStyle::Dotted,
         crate::model::LineStyle::DashDot => RuvizLineStyle::DashDot,
         crate::model::LineStyle::Hidden => RuvizLineStyle::Solid,
+        // ruviz dash lengths are logical pixels at 100 DPI: convert the
+        // Matplotlib point lengths scaled by line width to that unit.
+        crate::model::LineStyle::Custom(pattern) => {
+            let scale = line_width.max(0.1) * 100.0 / 72.0;
+            RuvizLineStyle::Custom(pattern.iter().map(|value| (value * scale) as f32).collect())
+        }
     }
 }
 

@@ -41,7 +41,11 @@ where
         .round()
         .max(1.0) as u32;
     let grid_style = grid_col.mix(grid_alpha).stroke_width(grid_w);
-    let grid_dash = p.grid.linestyle.and_then(|style| style.dash_pattern());
+    let grid_dash = p
+        .grid
+        .linestyle
+        .as_ref()
+        .and_then(|style| style.dash_array());
 
     let to_chart_x = |v: f64| {
         if p.x.log {
@@ -120,14 +124,13 @@ where
         for v in &xs {
             let (px, _) = pa.map_coordinate(&(*v, y0));
             let px = px - origin.0;
-            if let Some((dash, gap)) = grid_dash {
+            if let Some(pattern) = &grid_dash {
                 draw_dashed(
                     area,
                     &[(px, top), (px, bottom)],
                     grid_col.mix(grid_alpha),
                     grid_w,
-                    dash,
-                    gap,
+                    pattern,
                 )?;
             } else {
                 area.draw(&PathElement::new(vec![(px, top), (px, bottom)], grid_style))?;
@@ -138,14 +141,13 @@ where
         for v in &ys {
             let (_, py) = pa.map_coordinate(&(x0, *v));
             let py = py - origin.1;
-            if let Some((dash, gap)) = grid_dash {
+            if let Some(pattern) = &grid_dash {
                 draw_dashed(
                     area,
                     &[(left, py), (right, py)],
                     grid_col.mix(grid_alpha),
                     grid_w,
-                    dash,
-                    gap,
+                    pattern,
                 )?;
             } else {
                 area.draw(&PathElement::new(vec![(left, py), (right, py)], grid_style))?;

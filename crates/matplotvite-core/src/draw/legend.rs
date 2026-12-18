@@ -394,14 +394,14 @@ fn draw_line_swatch<DB: DrawingBackend>(
     y: f64,
     c: RGBAColor,
     width: u32,
-    dash: Option<(f64, f64)>,
+    dash: Option<&[f64]>,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     DB::ErrorType: 'static,
 {
     let end = [(x as i32, y as i32), ((x + 20.0) as i32, y as i32)];
     match dash {
-        Some((dash, gap)) => super::polyline::draw_dashed(area, &end, c, width, dash, gap),
+        Some(pattern) => super::polyline::draw_dashed(area, &end, c, width, pattern),
         None => {
             area.draw(&PathElement::new(end.to_vec(), c.stroke_width(width)))?;
             Ok(())
@@ -507,9 +507,11 @@ where
         let top = y + title_h + 4.0 + row_heights[..row].iter().sum::<f64>();
         let cy = top + row_h / 2.0;
         match &entry.swatch {
-            LegendSwatch::Line(c, w, dash) => draw_line_swatch(area, cx, cy, *c, *w, *dash)?,
+            LegendSwatch::Line(c, w, dash) => {
+                draw_line_swatch(area, cx, cy, *c, *w, dash.as_deref())?
+            }
             LegendSwatch::LineMarker(c, w, dash, marker) => {
-                draw_line_swatch(area, cx, cy, *c, *w, *dash)?;
+                draw_line_swatch(area, cx, cy, *c, *w, dash.as_deref())?;
                 draw_marker(
                     area,
                     (0, 0),
@@ -637,23 +639,33 @@ impl<DB: DrawingBackend> Drawable<DB> for SwatchElement {
 /// sits where it did before.
 fn swatch_parts(swatch: &LegendSwatch) -> Vec<SwatchPart> {
     let mut parts = Vec::new();
-    let (color, width, dash, marker) = match *swatch {
-        LegendSwatch::Line(c, w, d) => (c, w, d, None),
-        LegendSwatch::LineMarker(c, w, d, m) => (c, w, d, Some(m)),
-        LegendSwatch::Marker(c, m) => (c, 0, None, Some(m)),
+    let (color, width, dash, marker) = match swatch {
+        LegendSwatch::Line(c, w, d) => (*c, *w, d.as_deref(), None),
+        LegendSwatch::LineMarker(c, w, d, m) => (*c, *w, d.as_deref(), Some(*m)),
+        LegendSwatch::Marker(c, m) => (*c, 0, None, Some(*m)),
         LegendSwatch::Rect(_) | LegendSwatch::Collection(_) => return parts,
     };
-    if let Some((dash, gap)) = dash {
+    if let Some(pattern) = dash.filter(|values| !values.is_empty()) {
         let mut start = 0.0;
+        let mut index = 0usize;
         while start < SWATCH_LEN {
-            let end = (start + dash.max(1.0)).min(SWATCH_LEN);
-            parts.push(SwatchPart::Line {
-                from: (start.round() as i32, 0),
-                to: (end.round() as i32, 0),
-                color,
-                width,
-            });
-            start = end + gap.max(0.0);
+            let seg = pattern[index % pattern.len()];
+            if index.is_multiple_of(2) {
+                let end = (start + seg.max(1.0)).min(SWATCH_LEN);
+                parts.push(SwatchPart::Line {
+                    from: (start.round() as i32, 0),
+                    to: (end.round() as i32, 0),
+                    color,
+                    width,
+                });
+                start = end;
+            } else {
+                start += seg.max(0.0);
+            }
+            index += 1;
+            if pattern.iter().all(|&value| value <= 0.0) {
+                break;
+            }
         }
     } else if width > 0 {
         parts.push(SwatchPart::Line {

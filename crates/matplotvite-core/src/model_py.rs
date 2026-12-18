@@ -45,8 +45,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for LineStyle {
 
     fn extract(obj: Borrowed<'a, 'py, PyAny>) -> Result<Self, Self::Error> {
         let value: String = obj.extract()?;
-        // Custom dash tuples become their string repr in Python and have always
-        // rendered solid; keep that fallback while typing the common styles.
+        // Custom dash patterns arrive as `custom:<offset>:<on>,<off>,...`;
+        // unknown values keep falling back to solid.
         Ok(LineStyle::parse(&value).unwrap_or(LineStyle::Solid))
     }
 }

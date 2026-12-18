@@ -354,6 +354,23 @@ def test_plot_linestyles_and_width(tmp_path):
         assert s.count("<polyline") > 5  # the dash pattern splits the line
 
 
+def test_custom_dash_patterns_render(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 2], [0, 2], linestyle=(0, (3, 3)), lw=5, label="custom")
+    ax.grid(True, linestyle=(0, (2, 4)))
+    ax.legend()
+    assert ax.lines[0]["linestyle"] == "custom:0:3.0,3.0"
+    p = tmp_path / "custom.svg"
+    fig.savefig(p)
+    s = p.read_text(encoding="utf-8")
+    if plt.backend_name() == "ruviz":
+        assert 'stroke-dasharray="20.833,20.833"' in s
+        assert 'stroke-dasharray="15.00 15.00"' in s
+    else:
+        assert s.count("<polyline") > 5
+    plt.close(fig)
+
+
 def test_plot_markers_and_colors(tmp_path):
     plt.figure((4, 3))
     plt.plot([0, 1], [0, 1], marker="o", markersize=10, markerfacecolor="red")
