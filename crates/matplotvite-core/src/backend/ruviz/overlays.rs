@@ -864,6 +864,24 @@ pub(super) fn dense_scatter_svg(
             None
         };
         let fixed_color = fixed_base.map(|base| base.mix(alpha));
+        // Per-point colormap values repeat the same LUT lookups for every
+        // point: resolve the colormap table and alpha once instead of calling
+        // `Cmap::sample` (a registry lookup) and `mix` a million times.
+        let lut: Option<Vec<RGBAColor>> = if fixed_color.is_none() && sc.colors.is_empty() {
+            let table = sc.cmap.rgb_table();
+            if table.is_empty() {
+                Some(vec![RGBAColor(0, 0, 0, 1.0).mix(alpha)])
+            } else {
+                Some(
+                    table
+                        .iter()
+                        .map(|c| RGBAColor(c[0], c[1], c[2], 1.0).mix(alpha))
+                        .collect(),
+                )
+            }
+        } else {
+            None
+        };
         for i in 0..n {
             let (xv, yv) = (xs[i], ys[i]);
             if !xv.is_finite() || !yv.is_finite() || (x_log && xv <= 0.0) || (y_log && yv <= 0.0) {
@@ -872,21 +890,25 @@ pub(super) fn dense_scatter_svg(
             let col = match fixed_color {
                 Some(col) => col,
                 None => {
-                    let base = if !sc.colors.is_empty() {
-                        sc.colors[i % sc.colors.len()].rgba()
-                    } else if let Some(vals) = values {
-                        let value = vals.get(i).copied().unwrap_or(lo);
-                        let t = if hi > lo {
+                    if let Some(lut) = lut.as_deref() {
+                        let value = values.and_then(|vals| vals.get(i).copied()).unwrap_or(lo);
+                        let t = if !value.is_finite() {
+                            0.0
+                        } else if hi > lo {
                             ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
                         } else {
                             0.5
                         };
-                        let rgb = sc.cmap.sample(t);
-                        RGBAColor(rgb[0], rgb[1], rgb[2], 1.0)
+                        let mut index = (t * lut.len() as f64) as usize;
+                        if index >= lut.len() {
+                            index = lut.len() - 1;
+                        }
+                        lut[index]
+                    } else if !sc.colors.is_empty() {
+                        sc.colors[i % sc.colors.len()].rgba().mix(alpha)
                     } else {
-                        RGBAColor(31, 119, 180, 1.0)
-                    };
-                    base.mix(alpha)
+                        RGBAColor(31, 119, 180, 1.0).mix(alpha)
+                    }
                 }
             };
             let radius = match fixed_radius {

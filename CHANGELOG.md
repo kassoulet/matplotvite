@@ -150,6 +150,11 @@ Before 1.0, a minor release may contain a breaking change; see
   font scan, so a default figure was scanning four times; the first save drops
   from about 120 ms to 64 ms and the draw stage from 97 ms to 54 ms. Rendered
   output does not change.
+- Dense scatter plots with a numeric `c=` array resolve their colormap table and
+  alpha once per series instead of looking up the colormap registry and mixing
+  alpha for every point. A fresh 1M-point scatter with `c=` values drops its
+  draw stage from about 353 ms to about 240 ms, matching the constant-colour
+  scatter path; rendered output does not change.
 
 ### Security
 

@@ -502,6 +502,48 @@ mod tests {
 
     #[cfg(feature = "ruviz")]
     #[test]
+    fn ruviz_dense_scatter_values_match_constant_colors() {
+        let n = 5_000;
+        let cmap = Cmap::parse("viridis");
+        let table = cmap.rgb_table();
+        let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let make = |values: Option<Vec<f64>>, colors: Vec<Color>| {
+            let mut panel = smoke_panel();
+            panel.series.clear();
+            panel.x.lim = Some((0.0, 1.0));
+            panel.y.lim = Some((0.0, 1.0));
+            panel.scatter.push(Scatter {
+                x: (0..n)
+                    .map(|i| i as f64 / n as f64)
+                    .collect::<Vec<_>>()
+                    .into(),
+                y: (0..n)
+                    .map(|i| (i % 97) as f64 / 97.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                sizes: vec![36.0].into(),
+                values: values.map(Into::into),
+                cmap,
+                clim: Some((0.0, 1.0)),
+                colors,
+                marker: Marker::Circle,
+                alpha: 0.6,
+                label: String::new(),
+                key: 0,
+            });
+            render_figure((200, 150), (1, 1), &[panel], smoke_options("png"))
+                .expect("ruviz dense scatter renders")
+        };
+        let low = make(Some(vec![0.0; n]), Vec::new());
+        let low_const = make(None, vec![Color::parse(&hex(table[0]))]);
+        assert_eq!(low, low_const);
+        let high = make(Some(vec![1.0; n]), Vec::new());
+        let high_const = make(None, vec![Color::parse(&hex(table[table.len() - 1]))]);
+        assert_eq!(high, high_const);
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
     fn ruviz_hidden_line_draws_markers_only() {
         let mut panel = smoke_panel();
         panel.series.clear();
