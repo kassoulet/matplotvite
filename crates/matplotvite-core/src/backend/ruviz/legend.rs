@@ -480,6 +480,12 @@ pub(super) fn legend_svg(
         box_w = area_w;
         col_w = ((box_w - 12.0) / cols as f64).max(1.0);
     }
+    let label_available = (box_w - 48.0).max(1.0);
+    let label_fs = if widest > label_available {
+        fs * label_available / widest
+    } else {
+        fs
+    };
     let title_fs = legend.title_fontsize.max(6.0) * dpi / 72.0;
     let title_h = if legend.title.is_empty() {
         0.0
@@ -560,7 +566,7 @@ pub(super) fn legend_svg(
             cy,
             &entry.label,
             fg,
-            fs,
+            label_fs,
             "left",
             "center",
             0.0,

@@ -100,8 +100,11 @@ def test_bad_savefig_kwargs(tmp_path):
 def test_axes_position_and_window_extent():
     fig, axs = plt.subplots(2, 2, figsize=(8, 6))
     b = axs[0, 1].get_position()
-    assert abs(b.x0 - 0.5) < 1e-9 and abs(b.width - 0.5) < 1e-9
-    assert abs(b.y0 - 0.5) < 1e-9 and abs(b.height - 0.5) < 1e-9
+    # Matplotlib's default subplot margins and 0.2 grid spacing.
+    assert b.x0 == pytest.approx(0.54772727) and b.width == pytest.approx(0.35227273)
+    assert b.y0 == pytest.approx(0.53) and b.height == pytest.approx(0.35)
+    assert axs[0, 0].get_position().x0 == pytest.approx(0.125)
+    assert axs[1, 0].get_position().y0 == pytest.approx(0.11)
     assert b.bounds == (b.x0, b.y0, b.width, b.height)
     px = axs[1, 1].get_window_extent()
     assert px.width > 300 and px.height > 200
@@ -275,6 +278,31 @@ def test_fractional_dpi_truncates_figure_pixels():
     plt.close("all")
 
 
+def test_rendered_axes_box_follows_figure_fractions():
+    """The plot area keeps Matplotlib's fractions across size and dpi."""
+    cases = [
+        ((6.4, 4.8), 100, (80.0, 57.6, 496.0, 369.6)),
+        ((8.0, 4.0), 100, (100.0, 48.0, 620.0, 308.0)),
+        ((4.0, 8.0), 100, (50.0, 96.0, 310.0, 616.0)),
+        ((6.4, 4.8), 200, (160.0, 115.2, 992.0, 739.2)),
+    ]
+    for figsize, dpi, expected in cases:
+        fig, ax = plt.subplots(figsize=figsize, dpi=dpi)
+        ax.plot([0, 1], [0, 1])
+        svg = fig.savefig(format="svg").decode()
+        translate = re.search(r'<g transform="translate\(([-\d.]+) ([-\d.]+)\)"', svg)
+        rect = re.search(
+            r'<clipPath[^>]*>\s*<rect x="([\d.]+)" y="([\d.]+)" '
+            r'width="([\d.]+)" height="([\d.]+)"', svg)
+        assert translate is not None and rect is not None
+        tx, ty = (float(v) for v in translate.groups())
+        x, y, w, h = (float(v) for v in rect.groups())
+        actual = (tx + x, ty + y, w, h)
+        for got, want in zip(actual, expected):
+            assert got == pytest.approx(want, abs=1.5)
+        plt.close("all")
+
+
 def test_unchanged_figure_reuses_encoded_bytes(monkeypatch):
     calls = []
     original = plt._render
@@ -442,7 +470,10 @@ def test_decode_png_rejects_decompression_bomb():
 
 def test_subplots_adjust_moves_the_grid_and_spacing():
     fig, axs = plt.subplots(1, 2)
-    assert axs[0].get_position().bounds == (0.0, 0.0, 0.5, 1.0)
+    # The default grid uses Matplotlib's subplot parameters.
+    assert axs[0].get_position().bounds == pytest.approx(
+        (0.125, 0.11, 0.3522727272727273, 0.77))
+    assert axs[1].get_position().x0 == pytest.approx(0.5477272727272727)
     assert fig.subplots_adjust(left=0.2, right=0.9, bottom=0.2, top=0.8,
                                wspace=0.3) is None
     left = axs[0].get_position().bounds

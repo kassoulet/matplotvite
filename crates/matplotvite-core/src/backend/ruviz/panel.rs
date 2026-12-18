@@ -494,6 +494,29 @@ pub(super) fn restyle_label_svg(
     out
 }
 
+fn manual_title_svg(p: &Panel, area: &SvgPlotArea, dpi: f64) -> String {
+    let size_pt = p.title_size.unwrap_or(12.0).max(6.0);
+    let size_px = size_pt * dpi / 72.0;
+    let baseline = area.top - 6.0 * dpi / 72.0 - size_px * 0.2;
+    let color = p
+        .foreground
+        .map(|c| c.rgba())
+        .unwrap_or(RGBAColor(0, 0, 0, 1.0));
+    let family = p
+        .title_family
+        .as_deref()
+        .unwrap_or_else(|| panel_font_family(p));
+    format!(
+        "<text x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{size_px:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" text-anchor=\"middle\">{}</text>\n",
+        (area.left + area.right()) / 2.0,
+        baseline,
+        escape_xml(family),
+        svg_rgb(color),
+        color.3.clamp(0.0, 1.0),
+        escape_xml(&p.title)
+    )
+}
+
 pub(super) fn render_panel_svg(
     p: &Panel,
     width: u32,
@@ -586,6 +609,11 @@ pub(super) fn render_panel_svg(
         text_color,
     );
     let area = svg_plot_area(&body);
+    if uses_exact_plot(p) && !p.title.is_empty() {
+        if let Some(area) = &area {
+            body.push_str(&manual_title_svg(p, area, dpi));
+        }
+    }
     if let Some(area) = &area {
         let mut filled = filled_contours_svg(p, &axes, area, render_size.0, render_size.1)?;
         filled.push_str(&translucent_fills_svg(p, &axes, area));

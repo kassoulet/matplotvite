@@ -274,13 +274,17 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     draw = _noop_method("draw", 'self, *args, **kwargs')
 
     def get_position(self, original: Any = False) -> Any:
-        """Figure-fraction box: the grid cell, or whatever `set_position` stored."""
+        """Figure-fraction axes box: the subplot cell, or `set_position`'s box."""
         if self._pos_override is not None:
             x, y, w, h = self._pos_override
             return _Bbox(x, y, x + w, y + h)
+        if self._subplotspec is not None:
+            return self._subplotspec.get_position(self._fig)
         rows, cols = self._fig.grid if self._fig is not None else (1, 1)
         r, c = divmod(self.pos, cols)
-        return _Bbox(c / cols, 1.0 - (r + 1) / rows, (c + 1) / cols, 1.0 - r / rows)
+        params = getattr(self._fig, "_subplot_params", None) or {}
+        gs = GridSpec(rows, cols, figure=self._fig, **params)
+        return SubplotSpec(gs, (r, r), (c, c)).get_position(self._fig)
 
     def set_position(self, pos: Any, which: Any = "both") -> None:
         self._pos_override = tuple(float(v) for v in pos)
@@ -293,50 +297,74 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                 and self._colorbar is None
                 and not self._twin)
 
-    def _render_bounds(self, dpi: Any = None) -> Any:
-        """Expand an axes rectangle by the renderer's label margins.
-
-        Matplotlib's `add_axes`/`set_position` rectangle is the axes box, not
-        the outer panel; the tick, label and title margins live outside it.
-        The renderer takes a panel rectangle, so add those margins back before
-        drawing. Plain axes boxes use the same 40/30/25/25 px margins as the
-        renderer's exact path, plus a band for the axis descriptions; styled
-        panels keep the roomier legacy margins.
-        """
-        if self._pos_override is None:
-            return None
-        if not getattr(self, "_bounds_are_axes", False) or self._fig is None:
+    def _expanded_panel_bounds(self) -> Any:
+        """Expand the axes box by physical margins for the renderer canvas."""
+        if self._fig is None:
             return self._pos_override
-        dpi = float(self._fig.get_dpi() if dpi is None else dpi)
+        x, y, w, h = self.get_position().bounds
         fw, fh = self._fig.get_size_inches()
-        width, height = fw * dpi, fh * dpi
-        if width <= 0.0 or height <= 0.0:
-            return self._pos_override
-        exact = self._exact_axes_box()
-        left = (40.0 if exact else 70.0) / width
-        right = 25.0 / width
-        bottom = (30.0 if exact else 60.0) / height
-        if exact:
-            # An axis description sits in a band beside its tick labels, sized
-            # from the larger of the two label fonts.
-            size = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
-                       _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0))
-            band = round(size * dpi / 72.0 * 1.24) + 6.0
-            if self.xlabel:
-                bottom += band / height
-            if self.ylabel:
-                left += band / width
-        title_pad = 0.0
-        # The exact path draws `add_axes` titles manually inside its 25 px top
-        # margin, so it must not reserve a caption band as well.
-        if self.title and not exact:
-            title_size = _font_size(self.title_size or rcParams.get("axes.titlesize", 12.0), 12.0)
-            title_pad = title_size * dpi / 72.0 * 1.24 * 1.45 + 4.0
-        top = (25.0 + title_pad) / height
-        x, y, w, h = self._pos_override
+        if fw <= 0.0 or fh <= 0.0:
+            return (0.0, 0.0, 1.0, 1.0)
+        tick_pt = max(self._tick_style_dict("x")["labelsize"],
+                      self._tick_style_dict("y")["labelsize"], 10.0)
+        label_pt = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
+                       _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
+                       10.0)
+        title_pt = _font_size(self.title_size or rcParams.get("axes.titlesize", 12.0), 12.0)
+        left = (0.35 + tick_pt * 0.6 * 6 / 72 + label_pt * 1.2 / 72) / fw
+        right = 0.5 / fw
+        bottom = (0.25 + tick_pt * 1.2 / 72 + label_pt * 1.2 / 72) / fh
+        top = (0.25 + (title_pt * 1.2 / 72 + 0.1 if self.title else 0.0)) / fh
         x0, y0 = max(0.0, x - left), max(0.0, y - bottom)
         x1, y1 = min(1.0, x + w + right), min(1.0, y + h + top)
         return (x0, y0, max(x1 - x0, 0.01), max(y1 - y0, 0.01))
+
+    def _render_bounds(self, dpi: Any = None) -> Any:
+        """Outer panel rectangle around the axes box for the renderer.
+
+        Matplotlib's axes position is the plotting rectangle; tick labels,
+        titles and axis descriptions live outside it. The renderer needs a
+        canvas that contains those labels as well, so expand the axes box by
+        fixed physical margins (in inches, independent of dpi) and clamp to
+        the figure. The renderer places the plot area back on the axes box.
+        """
+        special = self._colorbar is not None or bool(self._twin_reserve)
+        if special:
+            # Colorbar and twin layouts reserve their extra margins in the
+            # renderer; keep the legacy panel rectangle for those paths.
+            if self._pos_override is None:
+                return None
+            if self._fig is None:
+                return self._pos_override
+            if not getattr(self, "_bounds_are_axes", False):
+                return self._expanded_panel_bounds()
+            dpi = float(self._fig.get_dpi() if dpi is None else dpi)
+            fw, fh = self._fig.get_size_inches()
+            width, height = fw * dpi, fh * dpi
+            if width <= 0.0 or height <= 0.0:
+                return self._pos_override
+            exact = self._exact_axes_box()
+            left = (40.0 if exact else 70.0) / width
+            right = 25.0 / width
+            bottom = (30.0 if exact else 60.0) / height
+            if exact:
+                size = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
+                           _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0))
+                band = round(size * dpi / 72.0 * 1.24) + 6.0
+                if self.xlabel:
+                    bottom += band / height
+                if self.ylabel:
+                    left += band / width
+            title_pad = 0.0
+            if self.title and not exact:
+                title_size = _font_size(self.title_size or rcParams.get("axes.titlesize", 12.0), 12.0)
+                title_pad = title_size * dpi / 72.0 * 1.24 * 1.45 + 4.0
+            top = (25.0 + title_pad) / height
+            x, y, w, h = self._pos_override
+            x0, y0 = max(0.0, x - left), max(0.0, y - bottom)
+            x1, y1 = min(1.0, x + w + right), min(1.0, y + h + top)
+            return (x0, y0, max(x1 - x0, 0.01), max(y1 - y0, 0.01))
+        return self._expanded_panel_bounds()
 
     def inset_axes(self, bounds: Any, *, transform: Any = None, zorder: Any = 5, **kwargs: Any) -> Any:
         """Place a child axes inside this one, in axes-fraction coordinates."""
@@ -2075,6 +2103,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                     facecolor=_norm_color(self.facecolor or rcParams.get("axes.facecolor")),
                     foreground=_norm_color(rcParams.get("text.color")),
                     bounds=self._render_bounds(dpi), axes_bounds=self._exact_axes_box(),
+                    plot_bounds=self.get_position().bounds,
                     twin=self._twin, twin_gap=self._twin_gap,
                     twin_reserve=self._twin_reserve,
                     patches=patches, collections=collections,

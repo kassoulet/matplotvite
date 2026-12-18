@@ -529,11 +529,11 @@ def test_large_tick_labels_reserve_axis_label_space(tmp_path):
 
     x, y, w, h = plotting_rect(10, "small")
     big_x, big_y, big_w, big_h = plotting_rect(18, "big")
-    # Bigger ticks push the plot right and up; the labels no longer overlap.
-    assert big_x > x
-    assert big_y + big_h < y + h
-    assert big_w < w
-    assert big_h < h
+    # Matplotlib keeps the axes box fixed when tick labels grow; the text
+    # extends into the margins instead of changing the subplot rectangle.
+    assert (big_x, big_y, big_w, big_h) == (x, y, w, h)
+    # Default subplot box at 4x3 in, 100 dpi: (.125, .11, .775, .77).
+    assert (x, y, w, h) == (50, 25, 310, 231)
 
 
 def test_axes_grid1_anchored_artists_and_mark_inset(tmp_path):
@@ -1243,8 +1243,8 @@ def test_gridspec_ratios_control_cell_sizes(tmp_path):
     bottom_left = fig.add_subplot(gs[1, 0])
     for ax in (top_left, top_right, bottom_left):
         ax.plot([0, 1], [0, 1])
-    assert top_right.get_position().width / top_left.get_position().width == pytest.approx(2, rel=0.15)
-    assert bottom_left.get_position().height / top_left.get_position().height == pytest.approx(3.5, rel=0.1)
+    assert top_right.get_position().width / top_left.get_position().width == pytest.approx(2)
+    assert bottom_left.get_position().height / top_left.get_position().height == pytest.approx(3)
     with pytest.raises(ValueError):
         fig.add_gridspec(2, 2, width_ratios=[1])
     fig.savefig(tmp_path / "ratios.png")

@@ -258,14 +258,12 @@ def test_add_axes_reserves_a_band_for_its_axis_labels():
     ax.set_ylabel("y label")
     ax.set_xlabel("x label")
     labelled = ax._render_bounds(100)
-    # The band is one text height plus spacing, added outside the rectangle on
-    # the labelled sides and nowhere else.
-    size = plt.rcParams.get("axes.labelsize", 10.0)
-    band = round(size * 100 / 72 * 1.24) + 6
-    assert labelled[0] == pytest.approx(plain[0] - band / 400)
-    assert labelled[1] == pytest.approx(plain[1] - band / 300)
-    assert labelled[2] == pytest.approx(plain[2] + band / 400)
-    assert labelled[3] == pytest.approx(plain[3] + band / 300)
+    x, y, w, h = ax.get_position().bounds
+    # The outer panel canvas always leaves room for labels around the axes
+    # rectangle, and a label does not move the axes box.
+    assert plain[0] <= x and plain[1] <= y
+    assert plain[0] + plain[2] >= x + w and plain[1] + plain[3] >= y + h
+    assert labelled == pytest.approx(plain)
 
 
 def test_add_axes_axis_labels_do_not_overlap_the_tick_labels():

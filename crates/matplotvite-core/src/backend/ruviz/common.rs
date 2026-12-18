@@ -134,7 +134,8 @@ pub(super) fn panel_render_size(p: &Panel, width: u32, height: u32) -> (u32, u32
 /// Convert a matplotlib marker area (`s`, in points squared) to ruviz's
 /// marker diameter in points.
 pub(super) fn marker_size_from_area(size: f64) -> f32 {
-    size.max(0.0).sqrt().clamp(1.0, 60.0) as f32
+    // Matplotlib's default markeredgewidth widens the face by about one point.
+    (size.max(0.0).sqrt() + 1.0).clamp(1.0, 61.0) as f32
 }
 
 /// The markers ruviz can draw with its own marker set.
@@ -385,6 +386,39 @@ pub(super) fn twin_gap_px(p: &Panel, figure_size: (u32, u32), horizontal: bool) 
 
 /// Margins for ruviz's plot layout: reserve room for a panel colorbar, a
 /// twin axis, or large tick labels. `None` keeps ruviz's defaults.
+/// True when the panel uses its exact axes box instead of the legacy
+/// content-driven margin path.
+pub(super) fn uses_exact_plot(p: &Panel) -> bool {
+    p.plot_bounds.is_some() && p.colorbar.is_none() && p.twin_reserve.is_empty()
+}
+
+/// Exact plot-area margins from the panel rectangle and the target axes box.
+/// Both are figure fractions, so the plot area keeps the same fractional
+/// position when the figure is resized, exported at another dpi, or rendered
+/// with a different aspect ratio.
+pub(super) fn plot_bounds_margins(p: &Panel) -> Option<MarginConfig> {
+    let (bx, by, bw, bh) = p.bounds?;
+    let (px, py, pw, ph) = p.plot_bounds?;
+    if !(bw > 0.0 && bh > 0.0)
+        || !(px.is_finite() && py.is_finite() && pw.is_finite() && ph.is_finite())
+    {
+        return None;
+    }
+    let left = ((px - bx) / bw).clamp(0.0, 0.9);
+    let right = (((bx + bw) - (px + pw)) / bw).clamp(0.0, 0.9);
+    let bottom = ((py - by) / bh).clamp(0.0, 0.9);
+    let top = (((by + bh) - (py + ph)) / bh).clamp(0.0, 0.9);
+    if left + right >= 0.999 || bottom + top >= 0.999 {
+        return None;
+    }
+    Some(MarginConfig::Proportional {
+        left: left as f32,
+        right: right as f32,
+        top: top as f32,
+        bottom: bottom as f32,
+    })
+}
+
 pub(super) fn panel_margins(
     p: &Panel,
     width: u32,

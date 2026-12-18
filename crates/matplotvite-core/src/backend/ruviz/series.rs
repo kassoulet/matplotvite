@@ -44,7 +44,12 @@ pub(super) fn base_plot(
     let dpi = panel_dpi(p);
     let (render_w, render_h) = render_size;
     let mut plot = Plot::new();
-    if let Some(margins) = panel_margins(p, width, height, figure_size) {
+    let margins = if uses_exact_plot(p) {
+        plot_bounds_margins(p).or_else(|| panel_margins(p, width, height, figure_size))
+    } else {
+        panel_margins(p, width, height, figure_size)
+    };
+    if let Some(margins) = margins {
         plot = plot.plot_config(PlotConfig::builder().margins(margins).build());
     }
     plot = plot
@@ -56,7 +61,7 @@ pub(super) fn base_plot(
         .ticks(!p.axis_off)
         .font_family(panel_family)
         .font_size(base_size);
-    if !p.title.is_empty() {
+    if !p.title.is_empty() && !uses_exact_plot(p) {
         plot = plot.title(p.title.clone());
     }
     if !p.axis_off && p.twin.is_empty() {

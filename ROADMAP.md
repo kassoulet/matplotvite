@@ -106,7 +106,8 @@
 ### 0.3.3 Layout
 - [x] `tight_layout(pad=, h_pad=, w_pad=)` — accepted as a no-op: panels always fill their grid cells, so nothing can clip
 - [x] `suptitle(t, fontsize=)` — figure-level title, placed above the panel grid
-- [x] `subplots_adjust(left, right, top, bottom, wspace, hspace)` and `set_in_layout`/`set_layout_engine` — accepted as no-ops
+- [x] `subplots_adjust(left, right, top, bottom, wspace, hspace)` and `set_in_layout`/`set_layout_engine` — `subplots_adjust` updates the subplot grid and spacing; `set_in_layout`/`set_layout_engine` are accepted as no-ops
+- [x] Matplotlib default subplot layout — `GridSpec`/`subplots` use Matplotlib's default margins and spacing, `get_position()` returns the subplot cell, and the ruviz renderer places the plot area on that exact figure-fraction box across figure size, dpi and aspect ratio
 - [x] `GridSpec` / `subplot_mosaic` — irregular grid layouts through explicit panel bounds
 - [x] `twinx()` / `twiny()` — dual axes on same panel, with the second axis on the right/top
 - [x] `sharex` / `sharey` in `subplots()` — explicit limits propagate through a shared group; inner tick labels are dropped

@@ -507,13 +507,14 @@ class GridSpec:
                  width_ratios: Any = None, height_ratios: Any = None) -> None:
         self.nrows, self.ncols = _validate_grid_shape(nrows, ncols)
         self.figure = figure
-        # Unset edges take the whole figure; the renderer adds its own margins.
-        self.left = 0.0 if left is None else float(left)
-        self.right = 1.0 if right is None else float(right)
-        self.bottom = 0.0 if bottom is None else float(bottom)
-        self.top = 1.0 if top is None else float(top)
-        self.wspace = 0.2 if wspace is None else float(wspace)
-        self.hspace = 0.2 if hspace is None else float(hspace)
+        # Unset edges take the figure's subplot margins, like Matplotlib.
+        pars = getattr(figure, "subplotpars", None)
+        self.left = float(pars.left if pars is not None else 0.125) if left is None else float(left)
+        self.right = float(pars.right if pars is not None else 0.9) if right is None else float(right)
+        self.bottom = float(pars.bottom if pars is not None else 0.11) if bottom is None else float(bottom)
+        self.top = float(pars.top if pars is not None else 0.88) if top is None else float(top)
+        self.wspace = float(pars.wspace if pars is not None else 0.2) if wspace is None else float(wspace)
+        self.hspace = float(pars.hspace if pars is not None else 0.2) if hspace is None else float(hspace)
         self.width_ratios = ([1.0] * self.ncols if width_ratios is None
                              else [float(v) for v in width_ratios])
         self.height_ratios = ([1.0] * self.nrows if height_ratios is None
@@ -575,20 +576,20 @@ class GridSpec:
         c0, c1 = cols
         width = self.right - self.left
         height = self.top - self.bottom
-        cell_w = width / sum(self.width_ratios)
-        cell_h = height / sum(self.height_ratios)
-        x0 = self.left + sum(self.width_ratios[:c0]) * cell_w
-        x1 = self.left + sum(self.width_ratios[:c1 + 1]) * cell_w
-        y1 = self.top - sum(self.height_ratios[:r0]) * cell_h
-        y0 = self.top - sum(self.height_ratios[:r1 + 1]) * cell_h
-        if c0 > 0:
-            x0 += self.wspace * (width / self.ncols) / 2.0
-        if c1 < self.ncols - 1:
-            x1 -= self.wspace * (width / self.ncols) / 2.0
-        if r0 > 0:
-            y1 -= self.hspace * (height / self.nrows) / 2.0
-        if r1 < self.nrows - 1:
-            y0 += self.hspace * (height / self.nrows) / 2.0
+        # Matplotlib's GridSpec spacing: the gap is `wspace`/`hspace` times
+        # the average cell size, and the remaining span splits by the ratios.
+        base_w = width / (self.ncols + (self.ncols - 1) * self.wspace) if self.ncols > 0 else width
+        gap_w = self.wspace * base_w if self.ncols > 1 else 0.0
+        span_w = width - (self.ncols - 1) * gap_w
+        widths = [span_w * ratio / sum(self.width_ratios) for ratio in self.width_ratios]
+        base_h = height / (self.nrows + (self.nrows - 1) * self.hspace) if self.nrows > 0 else height
+        gap_h = self.hspace * base_h if self.nrows > 1 else 0.0
+        span_h = height - (self.nrows - 1) * gap_h
+        heights = [span_h * ratio / sum(self.height_ratios) for ratio in self.height_ratios]
+        x0 = self.left + sum(widths[:c0]) + c0 * gap_w
+        x1 = self.left + sum(widths[:c1 + 1]) + c1 * gap_w
+        y1 = self.top - sum(heights[:r0]) - r0 * gap_h
+        y0 = self.top - sum(heights[:r1 + 1]) - r1 * gap_h
         return (x0, y0, max(x1 - x0, 0.01), max(y1 - y0, 0.01))
 
 

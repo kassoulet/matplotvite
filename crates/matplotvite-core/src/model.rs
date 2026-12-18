@@ -836,6 +836,10 @@ pub struct Panel {
     /// Figure-fraction `(x, y, width, height)`; `None` uses the grid cell.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub bounds: Option<(f64, f64, f64, f64)>,
+    /// Figure-fraction `(x, y, width, height)` of the exact plotting area
+    /// inside `bounds`; `None` lets the backend choose its own margins.
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub plot_bounds: Option<(f64, f64, f64, f64)>,
     /// The bounds are a precise plotting rectangle (`add_axes`/inset), not a
     /// panel that still needs the roomier label margins.
     #[cfg_attr(feature = "python", pyo3(item))]

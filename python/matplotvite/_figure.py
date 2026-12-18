@@ -382,7 +382,9 @@ class Figure:
     def subplots_adjust(self, left: Any = None, bottom: Any = None, right: Any = None,
                         top: Any = None, wspace: Any = None, hspace: Any = None) -> None:
         """Adjust the subplot grid's margins and spacing, in figure fractions."""
-        params = dict(self._subplot_params)
+        params = {key: getattr(self.subplotpars, key)
+                  for key in ("left", "bottom", "right", "top", "wspace", "hspace")}
+        params.update(self._subplot_params)
         for key, value in (("left", left), ("bottom", bottom), ("right", right),
                            ("top", top), ("wspace", wspace), ("hspace", hspace)):
             if value is not None:
@@ -390,9 +392,9 @@ class Figure:
                 if not _math.isfinite(number):
                     raise ValueError(f"subplots_adjust {key} must be finite")
                 params[key] = number
-        if params.get("left", 0.0) >= params.get("right", 1.0):
+        if params.get("left", 0.125) >= params.get("right", 0.9):
             raise ValueError("subplots_adjust: left must be less than right")
-        if params.get("bottom", 0.0) >= params.get("top", 1.0):
+        if params.get("bottom", 0.11) >= params.get("top", 0.88):
             raise ValueError("subplots_adjust: bottom must be less than top")
         self._subplot_params = params
         self.subplotpars.update(**params)
