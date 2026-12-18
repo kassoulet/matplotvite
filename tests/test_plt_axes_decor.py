@@ -239,6 +239,16 @@ def test_axis_major_formatter_decides_the_tick_text(tmp_path):
     assert ax._panel()["ticks"]["yticks"] == pytest.approx([0.0, 2.0, 4.0])
 
 
+def test_null_formatter_hides_automatic_tick_labels():
+    plt.rcdefaults()
+    fig, ax = plt.subplots()
+    ax.plot([0, 10], [0, 1])
+    ax.xaxis.set_major_formatter(plt.mticker.NullFormatter())
+    labels = ax._panel()["ticks"]["xticklabels"]
+    assert labels == [""] * len(ax.get_xticks())
+    assert all(label.get_text() == "" for label in ax.get_xticklabels())
+
+
 def test_date_formatter_and_locator(tmp_path):
 
     plt.rcdefaults()

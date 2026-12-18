@@ -208,10 +208,17 @@ def _comparison_prefix(options: dict[str, object] | None) -> str:
 def _comparison_suffix(options: dict[str, object] | None) -> str:
     """Save at the baseline dpi, honouring `savefig_kwarg={"bbox_inches": ...}`."""
     options = options or {}
+    lines: list[str] = []
+    if options.get("remove_text"):
+        # `@image_comparison(remove_text=True)` hides tick labels and titles
+        # before saving, so the baseline has no text from those artists.
+        lines.append("for _mpl_fig_num in plt.get_fignums():\n"
+                     "    remove_ticks_and_titles(plt.figure(_mpl_fig_num))")
     args = [f"dpi={options.get('dpi', 100)!r}"]
     if options.get("tight"):
         args.append('bbox_inches="tight"')
-    return f"\nplt.savefig(OUT, {', '.join(args)})\n"
+    lines.append(f"plt.savefig(OUT, {', '.join(args)})")
+    return "\n" + "\n".join(lines) + "\n"
 
 
 def find_examples_root(source: pathlib.Path) -> pathlib.Path | None:

@@ -425,7 +425,7 @@ pub(super) fn panel_margins(
     height: u32,
     figure_size: (u32, u32),
 ) -> Option<MarginConfig> {
-    if let Some((_, _, _, _, _, _, _, orientation, _, _, _)) = &p.colorbar {
+    if let Some((_, _, _, _, _, _, _, orientation, _, _, _, _)) = &p.colorbar {
         // ruviz only reserves a right margin for its own vertical colorbar.
         // Reserve the same space ourselves, and a bottom band for a horizontal
         // colorbar, so the custom panel-level colorbar never covers the data.

@@ -551,6 +551,7 @@ where
         extend,
         extendrect,
         extendfrac,
+        hide_tick_labels,
     )) = colorbar
     {
         let origin = area.get_base_pixel();
@@ -576,6 +577,7 @@ where
             extend,
             *extendrect,
             *extendfrac,
+            *hide_tick_labels,
             line_scale,
             p.font_family.as_str(),
         )?;

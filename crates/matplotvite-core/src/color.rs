@@ -144,6 +144,19 @@ impl Cmap {
         Self { name, reversed }
     }
 
+    /// The full registry colour table in ascending order, reversed when
+    /// requested. Empty when the name is not in the registry.
+    pub fn rgb_table(self) -> Vec<[u8; 3]> {
+        let Some(def) = lookup(self.name) else {
+            return Vec::new();
+        };
+        let mut table = def.colors.clone();
+        if self.reversed {
+            table.reverse();
+        }
+        table
+    }
+
     /// One matplotlib colormap lookup, clamped to the sampled LUT.
     pub fn sample(self, t: f64) -> [u8; 4] {
         // If the registry itself is empty, return opaque black rather than
@@ -217,5 +230,17 @@ mod tests {
         assert_eq!(Cmap::parse("no-such-map").sample(0.0), low);
         assert_eq!(Cmap::parse("").sample(0.0), low);
         assert_eq!(Cmap::parse(" viridis_r ").sample(1.0), low);
+    }
+
+    #[test]
+    fn colormap_tables_reverse_with_the_lookup() {
+        let plain = Cmap::parse("RdBu").rgb_table();
+        let reversed = Cmap::parse("RdBu_r").rgb_table();
+        assert!(plain.len() > 1);
+        assert_eq!(reversed.len(), plain.len());
+        let mut expected = plain.clone();
+        expected.reverse();
+        assert_eq!(reversed, expected);
+        assert_eq!(Cmap::parse("RdBu").sample(0.0)[..3], plain[0]);
     }
 }

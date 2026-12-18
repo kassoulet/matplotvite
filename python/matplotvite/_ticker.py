@@ -213,6 +213,16 @@ class _NoopFormatter:
     create_dummy_axis = _noop_method("create_dummy_axis", 'self, **kwargs')
 
 
+class _NullFormatter:
+    """Formatter that hides every tick label, like Matplotlib's NullFormatter."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None: pass
+    def __call__(self, value: Any, pos: Any = None) -> str: return ""
+    set_axis = _noop_method("set_axis", 'self, axis')
+    set_locs = _noop_method("set_locs", 'self, locs')
+    create_dummy_axis = _noop_method("create_dummy_axis", 'self, **kwargs')
+
+
 class _PathEffects:
     class Normal:
         def __init__(self, *args: Any, **kwargs: Any) -> None: pass

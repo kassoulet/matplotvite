@@ -103,6 +103,7 @@ def test_harvest_reads_comparison_style_dpi_and_tight(tmp_path):
     assert "plt.style.use('mpl20')" in snippet
     # mpl20 baselines use the 6.4x4.8 rc default, not the classic 8x6 figure.
     assert 'plt.rcParams["figure.figsize"]' not in snippet
+    assert "remove_ticks_and_titles" in snippet
     assert snippet.endswith('plt.savefig(OUT, dpi=40, bbox_inches="tight")\n')
 
 

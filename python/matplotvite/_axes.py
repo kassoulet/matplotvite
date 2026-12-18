@@ -1861,7 +1861,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                 entry.get(f"{axis}lim"), float(entry.get("log_base", 10.0)),
                 orientation, entry.get("extend", "neither"),
                 bool(entry.get("extendrect", False)),
-                float(entry.get("extendfrac", 0.05)))
+                float(entry.get("extendfrac", 0.05)),
+                bool(entry.get("hide_tick_labels", False)))
 
     def _panel_series(self, x0: Any, x1: Any, y0: Any, y1: Any) -> Any:
         """Resolve reference lines, spans, bands and polar geometry."""
@@ -1952,12 +1953,6 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             xticks = self._locator_ticks("x")
         if yticks is None:
             yticks = self._locator_ticks("y")
-        # A user-set major formatter decides the tick text, before the date and
-        # category defaults fill it in.
-        if xticklabels is None:
-            xticklabels = _format_ticklabels(self.xaxis._formatter, xticks)
-        if yticklabels is None:
-            yticklabels = _format_ticklabels(self.yaxis._formatter, yticks)
         if self._x_date and self.xscale == "linear":
             if xticks is None:
                 lo, hi = (x0, x1) if x0 <= x1 else (x1, x0)
@@ -2006,6 +2001,17 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             yticks = _auto_ticks(y0, y1, self.yscale == "log",
                                  float(getattr(self, "log_base", 10.0)),
                                  self._auto_tick_target("y"))
+        # A user-set major formatter decides the tick text once the tick
+        # positions exist, including automatically placed ticks. It also
+        # overrides the default date and category labels.
+        if xticklabels is None or self.xaxis._formatter is not None:
+            formatted = _format_ticklabels(self.xaxis._formatter, xticks)
+            if formatted is not None:
+                xticklabels = formatted
+        if yticklabels is None or self.yaxis._formatter is not None:
+            formatted = _format_ticklabels(self.yaxis._formatter, yticks)
+            if formatted is not None:
+                yticklabels = formatted
         # Function/custom scales draw ticks at transformed positions but label
         # them with the original data values.
         if self._xscale_forward is not None and xticklabels is None and xticks is not None:

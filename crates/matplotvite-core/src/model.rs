@@ -426,6 +426,7 @@ pub type ColorbarItem = (
     String,
     bool,
     f64,
+    bool,
 );
 
 /// One `scatter` call: per-point sizes and either per-point colours or values

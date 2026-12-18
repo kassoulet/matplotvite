@@ -1910,6 +1910,7 @@ mod tests {
                     "neither".to_string(),
                     false,
                     0.05,
+                    false,
                 ));
                 let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
                     .expect("ruviz figure renders");
@@ -1993,6 +1994,7 @@ mod tests {
                 "neither".to_string(),
                 false,
                 0.05,
+                false,
             ));
             let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
                 .expect("ruviz figure renders");
@@ -2093,6 +2095,7 @@ mod tests {
             "neither".to_string(),
             false,
             0.05,
+            false,
         ));
         let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");
@@ -2154,6 +2157,7 @@ mod tests {
             "neither".to_string(),
             false,
             0.05,
+            false,
         ));
         let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");
@@ -2228,6 +2232,7 @@ mod tests {
             "neither".to_string(),
             false,
             0.05,
+            false,
         ));
         let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");
@@ -2294,6 +2299,7 @@ mod tests {
             "both".to_string(),
             false,
             0.1,
+            false,
         ));
         let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
             .expect("ruviz figure renders");

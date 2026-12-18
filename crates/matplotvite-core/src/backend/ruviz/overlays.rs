@@ -129,6 +129,7 @@ pub(super) fn colorbar_svg(
         extend,
         extendrect,
         extendfrac,
+        hide_tick_labels,
     )) = &p.colorbar
     else {
         return String::new();
@@ -325,16 +326,18 @@ pub(super) fn colorbar_svg(
                 y1 + 4.0,
                 svg_rgb(frame)
             );
-            out.push_str(&colorbar_text_svg(
-                x,
-                y1 + 8.0,
-                &text,
-                tick_px,
-                "center",
-                "top",
-                0.0,
-                panel_font_family(p),
-            ));
+            if !*hide_tick_labels {
+                out.push_str(&colorbar_text_svg(
+                    x,
+                    y1 + 8.0,
+                    &text,
+                    tick_px,
+                    "center",
+                    "top",
+                    0.0,
+                    panel_font_family(p),
+                ));
+            }
         } else {
             let y = y0 + (1.0 - t) * (y1 - y0);
             let _ = writeln!(
@@ -343,16 +346,18 @@ pub(super) fn colorbar_svg(
                 x0 - 4.0,
                 svg_rgb(frame)
             );
-            out.push_str(&colorbar_text_svg(
-                x1 + 6.0,
-                y,
-                &text,
-                tick_px,
-                "left",
-                "center",
-                0.0,
-                panel_font_family(p),
-            ));
+            if !*hide_tick_labels {
+                out.push_str(&colorbar_text_svg(
+                    x1 + 6.0,
+                    y,
+                    &text,
+                    tick_px,
+                    "left",
+                    "center",
+                    0.0,
+                    panel_font_family(p),
+                ));
+            }
         }
     }
     if !label.is_empty() {

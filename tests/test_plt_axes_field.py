@@ -425,13 +425,14 @@ def test_horizontal_colorbar_scale_limits_and_extensions(tmp_path):
     panel = ax._panel()
     assert panel["colorbar"][4] is True
     assert panel["colorbar"][5] == (20.0, 90.0)
-    assert panel["colorbar"][7:] == ("horizontal", "both", False, 0.05)
+    assert panel["colorbar"][7:11] == ("horizontal", "both", False, 0.05)
+    assert panel["colorbar"][11] is False
 
     fig2, ax2 = plt.subplots(figsize=(5, 2))
     image2 = ax2.imshow(np.arange(100.0).reshape(10, 10) + 1)
     cbar2 = fig2.colorbar(image2, orientation="horizontal", extend="both",
                           extendrect=True, extendfrac=0.2)
-    assert ax2._panel()["colorbar"][7:] == ("horizontal", "both", True, 0.2)
+    assert ax2._panel()["colorbar"][7:11] == ("horizontal", "both", True, 0.2)
     out = tmp_path / "horizontal-colorbar.png"
     fig2.savefig(out)
     assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
@@ -476,6 +477,28 @@ def test_colorbar_ticks_have_no_float_noise():
     # instead, and prefer the 0.25 step over 0.2 for a span just under 2.
     assert "e-17" not in svg and "e+03" not in svg
     assert re.search(r">\s*0\.75\s*</text>", svg)
+
+
+def test_small_rasters_follow_reversed_and_full_colormaps():
+    fills = {}
+    for cmap in ("RdBu", "RdBu_r"):
+        plt.figure((2, 2))
+        plt.imshow(np.array([[0.0, 1.0]]), cmap=cmap, interpolation="nearest")
+        plt.axis("off")
+        svg = plt.savefig(None, format="svg").decode()
+        fills[cmap] = re.findall(r'fill="(#[0-9A-Fa-f]{6})"', svg)[2:]
+    assert fills["RdBu"] == ["#67001F", "#053061"]
+    assert fills["RdBu_r"] == ["#053061", "#67001F"]
+
+
+def test_colorbar_hidden_tick_labels_keep_marks_and_label():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    image = ax.imshow(np.arange(9.0).reshape(3, 3))
+    fig.colorbar(image, ax=ax, label="scale")
+    ax._colorbar["hide_tick_labels"] = True
+    svg = fig.savefig(None, format="svg").decode()
+    assert "scale" in svg
+    assert "0.75" not in svg
 
 
 def test_colorbar_on_multiple_axes(tmp_path):

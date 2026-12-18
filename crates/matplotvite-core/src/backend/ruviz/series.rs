@@ -196,8 +196,21 @@ pub(super) fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
                     let rows: Vec<Vec<f64>> = (0..*h)
                         .map(|y| (0..*w).map(|x| arr[[y, x]]).collect())
                         .collect();
-                    let mut cfg =
-                        heatmap_config((xmin, xmax, ymin, ymax), inverted_y).cmap(cmap.name());
+                    // ruviz only knows a handful of base colormaps and no `_r`
+                    // reversal, so hand it the full matplotlib table instead.
+                    let table = cmap.rgb_table();
+                    let mut cfg = heatmap_config((xmin, xmax, ymin, ymax), inverted_y);
+                    cfg = if table.is_empty() {
+                        cfg.cmap(cmap.name())
+                    } else {
+                        cfg.cmap(ColorMap::new(
+                            cmap.name(),
+                            table
+                                .into_iter()
+                                .map(|[r, g, b]| Color::from_rgb(r, g, b))
+                                .collect(),
+                        ))
+                    };
                     if let Some(lo) = vmin {
                         cfg = cfg.vmin(*lo);
                     }

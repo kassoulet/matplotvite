@@ -131,13 +131,22 @@ def _render_snippet_in_process(snippet: str, out_path: pathlib.Path,
                       for name in sorted(getattr(matplotvite, "__all__", ()), key=str)
                       if hasattr(matplotvite, name)})
     def remove_ticks_and_titles(fig):
-        """Test helper used by colourizer snippets."""
+        """Matplotlib's test helper: hide tick labels, titles and suptitle."""
+        fig.suptitle("")
+        null_formatter = matplotvite.mticker.NullFormatter()
         for ax in fig.axes:
-            ax.set_xticks([])
-            ax.set_yticks([])
             ax.set_title("")
-            ax.set_xlabel("")
-            ax.set_ylabel("")
+            entry = getattr(ax, "_colorbar", None)
+            if isinstance(entry, dict):
+                entry["hide_tick_labels"] = True
+            ax.xaxis.set_major_formatter(null_formatter)
+            ax.xaxis.set_minor_formatter(null_formatter)
+            ax.yaxis.set_major_formatter(null_formatter)
+            ax.yaxis.set_minor_formatter(null_formatter)
+            for child in getattr(ax, "child_axes", ()):
+                child.set_title("")
+                child.xaxis.set_major_formatter(null_formatter)
+                child.yaxis.set_major_formatter(null_formatter)
 
     def get_ax():
         """The headless `matplotlib.testing.widgets.get_ax` helper."""

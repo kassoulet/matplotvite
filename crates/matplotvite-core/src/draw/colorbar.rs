@@ -21,6 +21,7 @@ pub(super) fn draw_colorbar<DB: DrawingBackend>(
     extend: &str,
     extendrect: bool,
     extendfrac: f64,
+    hide_tick_labels: bool,
     line_scale: f64,
     family: &str,
 ) -> Result<(), Box<dyn std::error::Error>>
@@ -157,40 +158,44 @@ where
                 vec![(x, y1), (x, y1 + 4)],
                 frame.stroke_width(1),
             ))?;
-            draw_label(
-                area,
-                (0, 0),
-                (x, y1 + 8),
-                &text,
-                RGBAColor(0, 0, 0, 1.0),
-                13.0,
-                "center",
-                "top",
-                None,
-                0.0,
-                line_scale,
-                family,
-            )?;
+            if !hide_tick_labels {
+                draw_label(
+                    area,
+                    (0, 0),
+                    (x, y1 + 8),
+                    &text,
+                    RGBAColor(0, 0, 0, 1.0),
+                    13.0,
+                    "center",
+                    "top",
+                    None,
+                    0.0,
+                    line_scale,
+                    family,
+                )?;
+            }
         } else {
             let y = (y0 as f64 + (1.0 - t) * (y1 - y0) as f64).round() as i32;
             area.draw(&PathElement::new(
                 vec![(x0 - 4, y), (x0, y)],
                 frame.stroke_width(1),
             ))?;
-            draw_label(
-                area,
-                (0, 0),
-                (x1 + 6, y),
-                &text,
-                RGBAColor(0, 0, 0, 1.0),
-                13.0,
-                "left",
-                "center",
-                None,
-                0.0,
-                line_scale,
-                family,
-            )?;
+            if !hide_tick_labels {
+                draw_label(
+                    area,
+                    (0, 0),
+                    (x1 + 6, y),
+                    &text,
+                    RGBAColor(0, 0, 0, 1.0),
+                    13.0,
+                    "left",
+                    "center",
+                    None,
+                    0.0,
+                    line_scale,
+                    family,
+                )?;
+            }
         }
     }
     if !label.is_empty() {
