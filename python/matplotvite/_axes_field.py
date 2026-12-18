@@ -146,9 +146,7 @@ class _FieldAxes(_AxesMixinBase):
             else:
                 a = a.copy()
                 a[..., 3] *= alpha_data
-        if interp == "auto":
-            interp = "antialiased"
-        if interp not in ("none", "nearest", "antialiased", "bilinear", "bicubic"):
+        if interp not in ("none", "nearest", "auto", "antialiased", "bilinear", "bicubic"):
             raise ValueError(f"unsupported interpolation: {setting!r}")
         if not np.isfinite(opacity):
             raise ValueError("alpha must be finite")
@@ -179,7 +177,8 @@ class _FieldAxes(_AxesMixinBase):
             extent = (float(x[0]) - dx / 2, float(x[-1]) + dx / 2,
                       float(y[0]) - dy / 2, float(y[-1]) + dy / 2)
         return self.imshow(z, cmap=_cmap_name(cmap), vmin=vmin, vmax=vmax,
-                           extent=extent, origin="lower", alpha=alpha, norm=norm)
+                           extent=extent, origin="lower", alpha=alpha, norm=norm,
+                           interpolation="nearest")
 
     def pcolor(self, *args: Any, **kwargs: Any) -> Any:
         return self.pcolormesh(*args, **kwargs)
@@ -205,7 +204,7 @@ class _FieldAxes(_AxesMixinBase):
         image = self.imshow(counts.T, cmap=_cmap_name(cmap), vmin=cmin, vmax=cmax,
                             extent=(float(xedges[0]), float(xedges[-1]),
                                     float(yedges[0]), float(yedges[-1])),
-                            origin="lower")
+                            origin="lower", interpolation="nearest")
         self.set_aspect("auto")
         return counts, xedges, yedges, image
 

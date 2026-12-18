@@ -1162,7 +1162,7 @@ def test_images_have_sticky_edges_and_no_default_resampling():
     ax.imshow(np.zeros((3, 4)))
     assert ax.get_xlim() == (-0.5, 3.5) and ax.get_ylim() == (2.5, -0.5)
     assert ax.yaxis_inverted()
-    assert ax.images[0].get_interpolation() == "nearest"
+    assert ax.images[0].get_interpolation() == "auto"
     ax.plot([0, 10], [0, 1])
     assert ax.get_xlim() == pytest.approx((-0.5, 10.525))
 
@@ -1173,12 +1173,33 @@ def test_image_interpolation_rc_default(tmp_path):
         plt.rcParams["image.interpolation"] = "antialiased"
         fig = plt.figure((3, 3))
         ax = fig.gca()
-        ax.imshow(np.linspace(0, 1, 64).reshape(8, 8), cmap="gray")
+        # A 300x300 image is not upsampled by more than 3x on a 3-inch figure,
+        # so antialiased resolves to a filtered (non-nearest) resample.
+        z = np.linspace(0, 1, 90_000).reshape(300, 300)
+        ax.imshow(z, cmap="gray")
         assert ax.images[0].get_interpolation() == "antialiased"
         p = tmp_path / "smooth.svg"
         fig.savefig(p)
         assert "image-rendering:pixelated" not in p.read_text(encoding="utf-8")
     finally:
+        plt.rcParams["image.interpolation"] = old
+
+
+def test_default_image_interpolation_and_classic_style():
+    old = plt.rcParams["image.interpolation"]
+    try:
+        plt.rcdefaults()
+        assert plt.rcParams["image.interpolation"] == "auto"
+        plt.style.use("classic")
+        assert plt.rcParams["image.interpolation"] == "bilinear"
+        plt.rcdefaults()
+        plt.figure()
+        ax = plt.gca()
+        assert ax.pcolormesh([[0.0, 1.0]]).get_interpolation() == "nearest"
+        assert ax.hist2d([0.0, 1.0], [0.0, 1.0], bins=2)[3].get_interpolation() == "nearest"
+        assert ax.matshow([[0.0, 1.0]]).get_interpolation() == "nearest"
+    finally:
+        plt.rcdefaults()
         plt.rcParams["image.interpolation"] = old
 
 

@@ -249,7 +249,7 @@ pub fn image_png_for_size(item: &ImageItem, width: u32, height: u32) -> Result<V
     let shape = arr.as_array().shape().to_vec();
     let opaque = *opacity >= 1.0 && (shape.len() != 3 || shape[2] == 3);
     let pm = image_pixmap(item)?;
-    let pm = if interpolation == "antialiased"
+    let pm = if matches!(interpolation.as_str(), "antialiased" | "auto")
         && needs_box_filter(pm.width(), pm.height(), width, height)
     {
         resample_area(&pm, width, height)?
@@ -289,7 +289,9 @@ pub fn image_rgb(
         return Ok(Vec::new());
     }
     let pm = image_pixmap(item)?;
-    if item.7 == "antialiased" && needs_box_filter(pm.width(), pm.height(), width, height) {
+    if matches!(item.7.as_str(), "antialiased" | "auto")
+        && needs_box_filter(pm.width(), pm.height(), width, height)
+    {
         let pm = resample_area(&pm, width, height)?;
         return rgba_to_rgb(&pm, width, height, background);
     }

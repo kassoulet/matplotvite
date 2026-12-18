@@ -1097,6 +1097,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     def matshow(self, Z: Any, **kwargs: Any) -> Any:
         kwargs.setdefault("origin", "upper")
         kwargs.setdefault("aspect", "equal")
+        kwargs.setdefault("interpolation", "nearest")
         return self.imshow(Z, **kwargs)
 
 

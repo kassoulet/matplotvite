@@ -17,7 +17,7 @@ rcParams = {
     "legend.fontsize": 10.0,
     "axes.prop_cycle": _CycleList(_CYCLE),
     "image.cmap": "viridis",
-    "image.interpolation": "nearest",
+    "image.interpolation": "auto",
     "figure.facecolor": "#ffffff",
     "axes.facecolor": "#ffffff",
     "axes.edgecolor": "#000000",

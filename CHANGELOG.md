@@ -155,6 +155,7 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `imshow` interpolation now follows Matplotlib: `rcParams["image.interpolation"]` defaults to `auto`, the `classic` style uses `bilinear`, and `matshow`, `pcolormesh`, `hist2d` and `heatmap` stay `nearest`. The ruviz backend resolves `auto`/`antialiased` to nearest for images upsampled more than 3x and filters other images through the raster path, so small interpolated images are no longer flat cells.
 - Corpus renders match their baselines more closely. Small `imshow`/`pcolormesh` panels now use the full Matplotlib colormap table, including `_r` reversals, instead of ruviz's small built-in list (`test_twoslope_colorbar` drops from 51.8% to 12.6% mismatched pixels, `test_log_scale_image` from 62.2% to 36.6%). `NullFormatter` now hides tick labels even when ticks are placed automatically, and major formatters run after automatic tick placement. The Matplotlib corpus harvester applies `@image_comparison(remove_text=True)` by hiding titles and tick labels (including colour-bar tick labels) before saving.
 - The stateful `plt` facade keeps its current figure per thread. Before, the
   current figure was one value for the process, and `plt.plot()` read it after

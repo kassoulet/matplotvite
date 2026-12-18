@@ -116,12 +116,48 @@ pub(super) fn base_plot(
 /// SVG rect per cell.
 pub(super) const MAX_SVG_HEATMAP_CELLS: usize = 16_384;
 
-pub(super) fn image_interpolation(name: &str) -> ImageInterpolation {
-    if matches!(name, "nearest" | "none") {
-        ImageInterpolation::Nearest
+/// Matplotlib's `auto`/`antialiased` rule: keep nearest sampling when the
+/// image is upsampled by more than 3x or by an exact 1x/2x ratio on both axes,
+/// otherwise filter it. Returns the size of the image in display pixels along
+/// one axis.
+fn image_display_span(spec: &AxisSpec, extent: (f64, f64), chart: (f64, f64), plot_px: f64) -> f64 {
+    let map = |value: f64| ruviz_transform(spec, value);
+    let span = match spec.lim {
+        Some((low, high)) if low.is_finite() && high.is_finite() && low != high => {
+            (map(high) - map(low)).abs()
+        }
+        _ => (chart.1 - chart.0).abs(),
+    };
+    let extent_span = (map(extent.1) - map(extent.0)).abs();
+    if span > f64::EPSILON {
+        extent_span / span * plot_px
     } else {
-        ImageInterpolation::Bilinear
+        plot_px
     }
+}
+
+fn auto_uses_nearest(
+    p: &Panel,
+    extent: (f64, f64, f64, f64),
+    pixels: (usize, usize),
+    figure_size: (u32, u32),
+    panel_size: (u32, u32),
+) -> bool {
+    let plot_px = |fraction: Option<(f64, f64, f64, f64)>, full: u32, fallback: f64| {
+        fraction
+            .map(|b| full as f64 * b.2)
+            .filter(|value| *value > 0.0)
+            .unwrap_or(fallback)
+    };
+    let plot_w = plot_px(p.plot_bounds, figure_size.0, panel_size.0 as f64 * 0.775);
+    let plot_h = plot_px(p.plot_bounds, figure_size.1, panel_size.1 as f64 * 0.775);
+    let dispx = image_display_span(&p.x, (extent.0, extent.1), manual_axes(p).x.chart, plot_w);
+    let dispy = image_display_span(&p.y, (extent.2, extent.3), manual_axes(p).y.chart, plot_h);
+    let nearest_ratio = |disp: f64, count: usize| {
+        let count = count as f64;
+        disp > 3.0 * count || (disp - count).abs() < 0.5 || (disp - 2.0 * count).abs() < 0.5
+    };
+    nearest_ratio(dispx, pixels.0) && nearest_ratio(dispy, pixels.1)
 }
 
 pub(super) fn image_config(
@@ -149,11 +185,21 @@ pub(super) fn heatmap_config(extent: (f64, f64, f64, f64), inverted_y: bool) -> 
         })
 }
 
-pub(super) fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
+pub(super) fn add_images(
+    mut plot: Plot,
+    p: &Panel,
+    figure_size: (u32, u32),
+    panel_size: (u32, u32),
+) -> Result<Plot, String> {
     for item in &p.images {
         let (data, cmap, vmin, vmax, extent, _origin_upper, opacity, interpolation) = item;
         let arr = data.as_array();
         let shape = arr.shape();
+        let pixels = match shape {
+            [h, w, _] => (*w, *h),
+            [h, w] => (*w, *h),
+            _ => (1, 1),
+        };
         let xmin = extent.0.min(extent.1);
         let xmax = extent.0.max(extent.1);
         let ymin = extent.2.min(extent.3);
@@ -173,11 +219,27 @@ pub(super) fn add_images(mut plot: Plot, p: &Panel) -> Result<Plot, String> {
         } else {
             (xmin, xmax, ymin, ymax)
         };
-        let interp = image_interpolation(interpolation);
+        let use_nearest = match interpolation.as_str() {
+            "nearest" | "none" => true,
+            "auto" | "antialiased" => {
+                auto_uses_nearest(p, *extent, pixels, figure_size, panel_size)
+            }
+            _ => false,
+        };
+        let interp = if use_nearest {
+            ImageInterpolation::Nearest
+        } else {
+            ImageInterpolation::Bilinear
+        };
         let opacity = opacity.clamp(0.0, 1.0);
         match shape {
             [h, w] => {
-                if (*h).saturating_mul(*w) > MAX_SVG_HEATMAP_CELLS {
+                // Smooth sampling needs the raster image path: ruviz's heatmap
+                // emits one flat-coloured cell per source pixel, so bilinear
+                // interpolation has no effect there.
+                if (*h).saturating_mul(*w) > MAX_SVG_HEATMAP_CELLS
+                    || !matches!(interp, ImageInterpolation::Nearest)
+                {
                     let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
                     let span = if hi > lo { hi - lo } else { 1.0 };
                     let (width, height) = (*w as u32, *h as u32);

@@ -556,7 +556,7 @@ pub(super) fn render_panel_svg(
         }
     }
     let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
-    plot = add_images(plot, p)?;
+    plot = add_images(plot, p, figure_size, (width, height))?;
     plot = add_bars(plot, p);
     plot = add_patches_and_collections(plot, p, strip_count);
     plot = add_series(plot, p, render_size.0 as usize);

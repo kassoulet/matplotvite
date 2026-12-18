@@ -1671,6 +1671,7 @@ def heatmap(data: Any, *, vmin: Any = None, vmax: Any = None,
     if cmap is None:
         from ._config import rcParams
         cmap = rcParams.get("image.cmap", "viridis")
+    kwargs.setdefault("interpolation", "nearest")
     image = ax.imshow(shown, cmap=cmap, vmin=vmin, vmax=vmax,
                       aspect="equal" if square else "auto", **kwargs)
     colormap = get_cmap(cmap)
