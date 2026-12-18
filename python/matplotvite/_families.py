@@ -308,7 +308,8 @@ def _line_band(xs: Any, ys: Any, estimator: Any, spec: Any,
 
 
 def _line_groups(ax: Any, hue_values: Any, style_values: Any, count: int,
-                 palette: Any, color: Any, hue: Any, style: Any) -> tuple[list[Any], Any]:
+                 palette: Any, color: Any, hue: Any, style: Any,
+                 hue_order: Any = None) -> tuple[list[Any], Any]:
     """Group plan `(label, colour, style_level, mask)` and legend title."""
     columns: dict[str, Any] = {}
     for name, values in (("hue", hue_values), ("style", style_values)):
@@ -322,6 +323,9 @@ def _line_groups(ax: Any, hue_values: Any, style_values: Any, count: int,
         columns[name] = groups
     full = np.ones(count, dtype=bool)
     hue_groups = columns.get("hue") or [(None, full)]
+    if hue_values is not None and hue_order is not None:
+        by_key = dict(hue_groups)
+        hue_groups = [(key, by_key[key]) for key in hue_order if key in by_key]
     style_groups = columns.get("style") or [(None, full)]
     if color is not None:
         hue_colours = [color for _ in hue_groups]
@@ -345,7 +349,7 @@ def _line_groups(ax: Any, hue_values: Any, style_values: Any, count: int,
 
 def lineplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
              *, hue: Any = None, style: Any = None, color: Any = None,
-             palette: Any = None, estimator: Any = "mean",
+             palette: Any = None, hue_order: Any = None, estimator: Any = "mean",
              errorbar: Any = ("ci", 95), ci: Any = None, n_boot: Any = 1000,
              seed: Any = None, sort: Any = True, err_style: Any = "band",
              err_kws: Any = None, marker: Any = None, markers: Any = None,
@@ -395,7 +399,7 @@ def lineplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
     title = None
     if grouped:
         plan, title = _line_groups(ax, hue_values, style_values, xs.size,
-                                   palette, color, hue, style)
+                                   palette, color, hue, style, hue_order)
     else:
         plan = [(label, color if color is not None else ax._next_color(), 0,
                  np.ones(xs.size, dtype=bool))]

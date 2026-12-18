@@ -276,6 +276,9 @@
 ### Regression (4 examples)
 - [x] Ordinary-least-squares fit with a confidence band and scatter (`regplot`), dependency-free; a statsmodels path stays optional for the model-based variants — `regplot(x, y, data=, ax=, ci=95, scatter=, fit_reg=, truncate=, scatter_kws=, line_kws=)` draws the points, OLS line and shaded mean band in one colour, sharing the fit helpers with the `jointplot` regression kind. Statsmodels-based variants (logistic, residual plots, `lmplot`) remain out of scope
 
+### Figure-level wrappers (~18 examples)
+- [x] `relplot`, `displot` and `catplot` build a `FacetGrid` and map the matching family plot onto each facet — scatter/line, histogram/KDE/ECDF, and strip/swarm/bar/point/violin panels with row/col splits, hue grouping, palettes and a figure-level legend; `pairplot` maps scatter or regression cells and histogram/KDE diagonals over a `PairGrid`, including hue groups and a `corner` layout
+
 ### Not planned
 - [ ] `clustermap` — hierarchical clustering and dendrogram layout need SciPy, which the dependency-free renderer does not take on
 

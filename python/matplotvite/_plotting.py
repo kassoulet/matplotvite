@@ -572,6 +572,13 @@ from ._families import (
     swarmplot,
 )
 
+from ._figure_level import (
+    catplot,
+    displot,
+    pairplot,
+    relplot,
+)
+
 from ._pyplot import (
     FormatStrFormatter,
     FuncFormatter,
