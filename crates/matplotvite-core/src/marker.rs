@@ -311,7 +311,7 @@ pub(crate) fn draw_marker_raster(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ruviz"))]
 mod tests {
     use super::*;
 

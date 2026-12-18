@@ -155,7 +155,41 @@ where
         .round() as u32;
     let custom_legend = p.legend.show && p.legend.is_custom();
     let mut entries: Vec<LegendEntry> = Vec::new();
-    let exact_axes = p.axes_bounds;
+    // Exact plotting boxes from `bounds`/`plot_bounds`: left, bottom, right,
+    // top insets in pixels inside the panel area. Plain subplots and
+    // `add_axes` panels carry both, so the plot area keeps Matplotlib's
+    // figure-fraction position instead of shrinking around its labels.
+    let exact_plot = if p.colorbar.is_none() && p.twin_reserve.is_empty() {
+        p.bounds
+            .zip(p.plot_bounds)
+            .and_then(|((bx, by, bw, bh), (px, py, pw, ph))| {
+                let finite = [bx, by, bw, bh, px, py, pw, ph]
+                    .iter()
+                    .all(|v| v.is_finite());
+                if !finite || bw <= 0.0 || bh <= 0.0 || pw <= 0.0 || ph <= 0.0 {
+                    return None;
+                }
+                let (aw, ah) = area.dim_in_pixel();
+                let scale_x = aw as f64 / bw;
+                let scale_y = ah as f64 / bh;
+                let left = ((px - bx) * scale_x).round().clamp(0.0, aw as f64) as u32;
+                let right = (((bx + bw) - (px + pw)) * scale_x)
+                    .round()
+                    .clamp(0.0, aw as f64) as u32;
+                let bottom = ((py - by) * scale_y).round().clamp(0.0, ah as f64) as u32;
+                let top = (((by + bh) - (py + ph)) * scale_y)
+                    .round()
+                    .clamp(0.0, ah as f64) as u32;
+                if left + right >= aw || bottom + top >= ah {
+                    return None;
+                }
+                Some((left, bottom, right, top))
+            })
+    } else {
+        None
+    };
+    let plot_exact = exact_plot.is_some();
+    let exact_axes = p.axes_bounds && !plot_exact;
     // Fixed margins at 25 px + 45 px label bands only fit tall panels. On a
     // short subplot row they consume the whole cell, leaving a few pixels for
     // the data (Matplotlib budgets these margins as a fraction of the axes).
@@ -229,22 +263,29 @@ where
         .round() as u32;
     // Exact boxes still need room for their axis descriptions beside the tick
     // labels; `_render_bounds` reserves the same extra band outside the rect.
-    let x_label_area = if exact_axes {
-        30 + x_desc_pad.round() as u32
+    let (x_label_area, y_label_area) = if let Some((left, bottom, _, _)) = exact_plot {
+        (bottom, left)
+    } else if exact_axes {
+        (
+            30 + x_desc_pad.round() as u32,
+            40 + y_desc_pad.round() as u32,
+        )
     } else {
-        (tick_px * 1.15 + x_desc_pad + 6.0)
-            .max(30.0)
-            .min(max_label_h)
-            .round() as u32
-    };
-    let y_label_area = if exact_axes {
-        40 + y_desc_pad.round() as u32
-    } else {
-        y_label_area
+        (
+            (tick_px * 1.15 + x_desc_pad + 6.0)
+                .max(30.0)
+                .min(max_label_h)
+                .round() as u32,
+            y_label_area,
+        )
     };
     let shrunk_area;
     let mut builder = ChartBuilder::on(area);
-    if exact_axes {
+    if let Some((_, _, right, top)) = exact_plot {
+        builder.margin(0);
+        builder.margin_right(right);
+        builder.margin_top(top);
+    } else if exact_axes {
         // `add_axes`/insets already include their label margins in `bounds`.
         // Keep the chart plotting area on the requested rectangle instead of
         // adding the normal panel margin a second time.
@@ -272,7 +313,7 @@ where
     // area. Leave the caption empty for that probe so it cannot be drawn twice.
     // An empty caption still reserves a title band in plotters, which shifts
     // untitled panels down and breaks axes-rectangle placement.
-    if p.aspect.is_none() && !p.title.is_empty() && !exact_axes {
+    if p.aspect.is_none() && !p.title.is_empty() && !exact_axes && !plot_exact {
         builder.caption(
             &p.title,
             (
@@ -322,7 +363,11 @@ where
         // `add_axes`/insets already include their label margins in `bounds`, so
         // the aspect rebuild repeats their exact margins instead of adding the
         // normal panel margin a second time.
-        if exact_axes {
+        if let Some((_, _, right, top)) = exact_plot {
+            rb.margin(0);
+            rb.margin_right(right);
+            rb.margin_top(top);
+        } else if exact_axes {
             rb.margin(0);
             rb.margin_right(25);
             rb.margin_top(25);
@@ -345,7 +390,7 @@ where
         }
         // `add_axes` titles sit above the axes box and are drawn after the
         // chart, so they must not take a caption band here.
-        if !p.title.is_empty() && !exact_axes {
+        if !p.title.is_empty() && !exact_axes && !plot_exact {
             rb.caption(
                 &p.title,
                 (
@@ -377,7 +422,7 @@ where
         dpi,
         fg,
     )?;
-    if exact_axes && !p.title.is_empty() {
+    if (exact_axes || plot_exact) && !p.title.is_empty() {
         // `add_axes` titles sit above the requested axes box rather than
         // taking a caption band out of it.
         let base = area.get_base_pixel();

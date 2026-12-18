@@ -35,13 +35,9 @@ WRAPPERS = {
 
 
 def _figure(plt):
-    figure, axes = plt.subplots(figsize=(4.8, 3.6), dpi=100)
-    # matplotvite reserves fixed label margins around its panel. Match that
-    # rectangle in the Matplotlib reference so the diff measures the artists,
-    # not a subplot-layout offset. Both packages honor `subplots_adjust`.
-    figure.subplots_adjust(left=63 / 480, right=454 / 480,
-                           bottom=74 / 360, top=336 / 360)
-    return figure, axes
+    # Both packages use Matplotlib's default subplot layout, so the reference
+    # and the rendered scene share the same axes rectangle.
+    return plt.subplots(figsize=(4.8, 3.6), dpi=100)
 
 
 def lineplot(plt):

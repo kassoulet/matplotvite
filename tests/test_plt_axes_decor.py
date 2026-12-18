@@ -529,13 +529,20 @@ def test_large_tick_labels_reserve_axis_label_space(tmp_path):
         ax.set_ylabel("Y label")
         path = tmp_path / f"labels_{name}.svg"
         fig.savefig(path)
+        svg = path.read_text(encoding="utf-8")
         match = re.search(
             r'<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" '
             r'opacity="1" fill="#FF0000"',
-            path.read_text(encoding="utf-8"),
+            svg,
         )
         assert match is not None
-        return tuple(int(value) for value in match.groups())
+        x, y, w, h = (int(value) for value in match.groups())
+        # Ruviz writes panel-local coordinates inside a translated group.
+        shift = re.search(r'<g transform="translate\(([-\d.]+) ([-\d.]+)\)"', svg)
+        if shift is not None:
+            x += round(float(shift.group(1)))
+            y += round(float(shift.group(2)))
+        return (x, y, w, h)
 
     x, y, w, h = plotting_rect(10, "small")
     big_x, big_y, big_w, big_h = plotting_rect(18, "big")
@@ -543,7 +550,7 @@ def test_large_tick_labels_reserve_axis_label_space(tmp_path):
     # extends into the margins instead of changing the subplot rectangle.
     assert (big_x, big_y, big_w, big_h) == (x, y, w, h)
     # Default subplot box at 4x3 in, 100 dpi: (.125, .11, .775, .77).
-    assert (x, y, w, h) == (50, 25, 310, 231)
+    assert (x, y, w, h) == (50, 36, 310, 231)
 
 
 def test_axes_grid1_anchored_artists_and_mark_inset(tmp_path):

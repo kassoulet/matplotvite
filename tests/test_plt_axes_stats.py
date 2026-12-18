@@ -93,7 +93,8 @@ def test_axis_equal_bends_the_data_limits_instead_of_the_box(tmp_path):
     dw, dh = render("datalim")
     bw, bh = render("box")
     assert dw > bw  # datalim keeps the wide area; box mode narrows it
-    assert abs(dw / dh - 1.58) < 0.2
+    # The default subplot box at 4x3 in, 100 dpi is 310x231 pixels.
+    assert abs(dw / dh - 310 / 231) < 0.06
     assert abs(bw / bh - 1.27) < 0.12
 
 

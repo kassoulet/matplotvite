@@ -288,16 +288,20 @@ def test_rendered_axes_box_follows_figure_fractions():
     ]
     for figsize, dpi, expected in cases:
         fig, ax = plt.subplots(figsize=figsize, dpi=dpi)
+        ax.set_facecolor("red")
         ax.plot([0, 1], [0, 1])
         svg = fig.savefig(format="svg").decode()
-        translate = re.search(r'<g transform="translate\(([-\d.]+) ([-\d.]+)\)"', svg)
         rect = re.search(
-            r'<clipPath[^>]*>\s*<rect x="([\d.]+)" y="([\d.]+)" '
-            r'width="([\d.]+)" height="([\d.]+)"', svg)
-        assert translate is not None and rect is not None
-        tx, ty = (float(v) for v in translate.groups())
+            r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" '
+            r'height="([-\d.]+)" opacity="1" fill="#FF0000"', svg)
+        assert rect is not None
         x, y, w, h = (float(v) for v in rect.groups())
-        actual = (tx + x, ty + y, w, h)
+        # Ruviz writes panel-local coordinates inside a translated group.
+        translate = re.search(r'<g transform="translate\(([-\d.]+) ([-\d.]+)\)"', svg)
+        if translate is not None:
+            x += float(translate.group(1))
+            y += float(translate.group(2))
+        actual = (x, y, w, h)
         for got, want in zip(actual, expected):
             assert got == pytest.approx(want, abs=1.5)
         plt.close("all")

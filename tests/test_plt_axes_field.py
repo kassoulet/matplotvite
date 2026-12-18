@@ -1,5 +1,6 @@
 """Axes field artists: images, contours, vector fields and colorbars."""
 
+import base64
 import io
 import os
 import re
@@ -486,7 +487,18 @@ def test_small_rasters_follow_reversed_and_full_colormaps():
         plt.imshow(np.array([[0.0, 1.0]]), cmap=cmap, interpolation="nearest")
         plt.axis("off")
         svg = plt.savefig(None, format="svg").decode()
-        fills[cmap] = re.findall(r'fill="(#[0-9A-Fa-f]{6})"', svg)[2:]
+        images = re.findall(r'href="data:image/png;base64,([^"]+)"', svg)
+        if images:
+            colors = []
+            for encoded in images:
+                width, height, rows = decode_png_rgba(base64.b64decode(encoded))
+                if (width, height) == (2, 1):
+                    colors = [f"#{row[0]:02X}{row[1]:02X}{row[2]:02X}"
+                              for row in (rows[0][:3], rows[0][4:7])]
+                    break
+            fills[cmap] = colors
+        else:
+            fills[cmap] = re.findall(r'fill="(#[0-9A-Fa-f]{6})"', svg)[2:]
     assert fills["RdBu"] == ["#67001F", "#053061"]
     assert fills["RdBu_r"] == ["#053061", "#67001F"]
 
