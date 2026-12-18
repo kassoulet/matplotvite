@@ -36,15 +36,61 @@ pub fn text_width(text: &str, px: f64) -> f64 {
         .sum()
 }
 
-/// Register the embedded faces with ruviz's text system.
+/// One of the embedded families ruviz text layout can use.
 #[cfg(feature = "ruviz")]
-pub(crate) fn register_ruviz_fonts() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        for face in [FONT_SANS, FONT_SANS_BOLD, FONT_SERIF, FONT_MONO] {
-            let _ = ruviz::render::register_font_bytes(face.to_vec());
-        }
-    });
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RuvizFontFace {
+    Sans,
+    Serif,
+    Mono,
+}
+
+/// Pick the embedded family a CSS family value asks for; unknown names fall
+/// back to the default sans face, like `panel_font_family`.
+#[cfg(feature = "ruviz")]
+pub(crate) fn ruviz_font_face(family: &str) -> RuvizFontFace {
+    let name = family.trim().to_ascii_lowercase();
+    if name == "serif" || name.contains("geist serif") {
+        RuvizFontFace::Serif
+    } else if name == "monospace" || name == "mono" || name.contains("geist mono") {
+        RuvizFontFace::Mono
+    } else {
+        RuvizFontFace::Sans
+    }
+}
+
+/// Register only the embedded faces the figure uses with ruviz's text system.
+///
+/// Each `register_font_bytes` call rebuilds ruviz's font database (including a
+/// system font scan), so registering faces a figure never names cost tens of
+/// milliseconds on the first save of every process.
+#[cfg(feature = "ruviz")]
+pub(crate) fn register_ruviz_fonts<'a>(families: impl IntoIterator<Item = &'a str>) {
+    let mut wanted = [false; 3];
+    for family in families {
+        wanted[ruviz_font_face(family) as usize] = true;
+    }
+    if !wanted.iter().any(|&want| want) {
+        wanted[RuvizFontFace::Sans as usize] = true;
+    }
+    static SANS: std::sync::Once = std::sync::Once::new();
+    static SERIF: std::sync::Once = std::sync::Once::new();
+    static MONO: std::sync::Once = std::sync::Once::new();
+    if wanted[RuvizFontFace::Sans as usize] {
+        SANS.call_once(|| {
+            let _ = ruviz::render::register_font_bytes(FONT_SANS.to_vec());
+        });
+    }
+    if wanted[RuvizFontFace::Serif as usize] {
+        SERIF.call_once(|| {
+            let _ = ruviz::render::register_font_bytes(FONT_SERIF.to_vec());
+        });
+    }
+    if wanted[RuvizFontFace::Mono as usize] {
+        MONO.call_once(|| {
+            let _ = ruviz::render::register_font_bytes(FONT_MONO.to_vec());
+        });
+    }
 }
 
 /// Register fonts into plotters (for SVG text element names) — called once.

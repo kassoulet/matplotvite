@@ -144,6 +144,12 @@ Before 1.0, a minor release may contain a breaking change; see
 - Python 3.9 is no longer supported: `requires-python` is now 3.10, the
   stable-ABI wheels are `cp310-abi3`, and the test dependencies require
   `pytest>=9`. Python 3.9 left upstream support on 31 October 2025.
+- The first save in a new process registers only the embedded font faces the
+  figure names (DejaVu Sans by default, Geist Serif or Geist Mono when
+  requested). Each ruviz registration rebuilds its font database with a system
+  font scan, so a default figure was scanning four times; the first save drops
+  from about 120 ms to 64 ms and the draw stage from 97 ms to 54 ms. Rendered
+  output does not change.
 
 ### Security
 

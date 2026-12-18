@@ -100,7 +100,7 @@ pub(crate) fn render_svg(
     decorations: FigureDecorations<'_>,
     output: RenderOutput,
 ) -> Result<(String, Option<Bbox>), String> {
-    crate::fonts::register_ruviz_fonts();
+    register_figure_fonts(panels, &decorations);
     let dpi = output.dpi.max(1.0);
     let top_pad = decorations
         .suptitle
@@ -170,4 +170,26 @@ pub(crate) fn render_svg(
         hex_svg_colors(&svg)
     };
     Ok((svg, bounds))
+}
+
+/// Register only the embedded ruviz font faces named by this figure.
+fn register_figure_fonts(panels: &[Panel], decorations: &FigureDecorations<'_>) {
+    let mut families: Vec<&str> = Vec::new();
+    for p in panels {
+        families.push(p.font_family.as_str());
+        families.extend(p.title_family.as_deref());
+        families.extend(p.x.label_family.as_deref());
+        families.extend(p.y.label_family.as_deref());
+        families.push(p.legend.family.as_str());
+        families.extend(p.texts.iter().map(|item| item.9.as_str()));
+        families.extend(p.annotations.iter().map(|item| item.5.as_str()));
+    }
+    if let Some(suptitle) = decorations.suptitle.as_ref() {
+        families.push(suptitle.family);
+    }
+    if let Some(legend) = decorations.legend {
+        families.push(legend.family.as_str());
+    }
+    families.extend(decorations.texts.iter().map(|item| item.9.as_str()));
+    crate::fonts::register_ruviz_fonts(families);
 }
