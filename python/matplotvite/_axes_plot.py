@@ -892,12 +892,13 @@ class _PlotAxes(_AxesMixinBase):
         n = y.size
         splits = self._split_groups(hue, style, data, n, patch=True)
         if splits:
-            sizes = _sizes(s, n)
+            scalar_s = s is None or np.asarray(s).ndim == 0
+            sizes = None if scalar_s else _sizes(s, n)
             groups = []
             for name, colour, level, mask in splits:
                 group_marker = marker if style is None else _style_value(_STYLE_MARKERS, level)
                 groups.append(self.scatter(
-                    x[mask], y[mask], s=sizes[mask], c=colour, alpha=alpha,
+                    x[mask], y[mask], s=s if scalar_s else sizes[mask], c=colour, alpha=alpha,
                     cmap=cmap, label=name, marker=group_marker, vmin=vmin,
                     vmax=vmax, norm=norm, **kwargs))
             self.legend(title=_group_title(hue, style))

@@ -161,6 +161,7 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- Scalar `scatter(s=...)` keeps one marker size instead of expanding it to one value per point, so `get_sizes()` returns a one-element array like Matplotlib and a 1M-point scatter no longer creates, hashes or copies an 8 MB size array (panel payload build about 35.6 → 20.6 ms, plot setup 4.8 → 0.4 ms).
 - `imshow` interpolation now follows Matplotlib: `rcParams["image.interpolation"]` defaults to `auto`, the `classic` style uses `bilinear`, and `matshow`, `pcolormesh`, `hist2d` and `heatmap` stay `nearest`. The ruviz backend resolves `auto`/`antialiased` to nearest for images upsampled more than 3x and filters other images through the raster path, so small interpolated images are no longer flat cells.
 - Corpus renders match their baselines more closely. Small `imshow`/`pcolormesh` panels now use the full Matplotlib colormap table, including `_r` reversals, instead of ruviz's small built-in list (`test_twoslope_colorbar` drops from 51.8% to 12.6% mismatched pixels, `test_log_scale_image` from 62.2% to 36.6%). `NullFormatter` now hides tick labels even when ticks are placed automatically, and major formatters run after automatic tick placement. The Matplotlib corpus harvester applies `@image_comparison(remove_text=True)` by hiding titles and tick labels (including colour-bar tick labels) before saving.
 - The stateful `plt` facade keeps its current figure per thread. Before, the

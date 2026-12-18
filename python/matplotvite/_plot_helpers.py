@@ -728,11 +728,12 @@ def _bar_colors(color: Any, n: int) -> list[Optional[str]]:
 
 
 def _sizes(s: Any, n: Any) -> Any:
+    """Scatter marker sizes: one value when `s` is scalar, else `n` values."""
     if s is None:
-        return np.full(n, 36.0)
+        return np.array([36.0])
     a = np.asarray(s, dtype=np.float64)
     if a.ndim == 0:
-        return np.full(n, max(float(a), 0.0))
+        return np.array([max(float(a), 0.0)])
     a = a.ravel()
     if a.size != n:
         raise ValueError("s must be a scalar or have one value per point")

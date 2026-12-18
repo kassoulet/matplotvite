@@ -319,7 +319,12 @@ where
             for i in 0..xs.len().min(ys.len()) {
                 let (cx, cy) = chart_area.map_coordinate(&(tx(xs[i]), ty(ys[i])));
                 // matplotlib's `s` is an area in points^2; ~1.39 px/pt at 100 dpi.
-                let sz = sizes.get(i).copied().unwrap_or(36.0).max(0.0);
+                let sz = sizes
+                    .get(i)
+                    .or_else(|| sizes.first())
+                    .copied()
+                    .unwrap_or(36.0)
+                    .max(0.0);
                 // Fill diameter sqrt(s) pt plus a 1 px edge: matplotlib's D is
                 // 1.39 * (sqrt(s) + 1) px.
                 let r = (sz.sqrt() * 0.695 + 0.35).clamp(0.5, MAX_MARKER_RADIUS);

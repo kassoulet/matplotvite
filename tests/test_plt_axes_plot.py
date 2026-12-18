@@ -109,6 +109,14 @@ def test_scatter_rejects_bad_sizes():
         plt.scatter([1, 2], [1, 2], s=[1, 2, 3])
 
 
+def test_scatter_scalar_size_is_not_expanded():
+    plt.figure()
+    handle = plt.scatter([1, 2, 3], [1, 2, 3], s=25)
+    assert handle.get_sizes().tolist() == [25.0]
+    array_handle = plt.scatter([1, 2, 3], [1, 2, 3], s=[10, 20, 30])
+    assert array_handle.get_sizes().tolist() == [10.0, 20.0, 30.0]
+
+
 def test_scatter_stroke_and_dot_markers(tmp_path):
     plt.figure((4, 3))
     plt.scatter([1, 2], [1, 2], marker="x", c="black")
