@@ -225,6 +225,123 @@ def test_lineplot_errorbar_modes_and_validation():
         plt.lineplot(x, y, hue=["a"])
 
 
+def _categorical_data(seed=5):
+    rng = np.random.default_rng(seed)
+    return {
+        "cat": np.repeat(["A", "B"], 12),
+        "val": np.concatenate([
+            rng.normal(loc=0.0, scale=1.0, size=12),
+            rng.normal(loc=2.0, scale=0.7, size=12),
+        ]),
+        "grp": np.tile(["x", "y"], 12),
+    }
+
+
+def test_violinplot_long_form_groups_inner_marks_and_orientation():
+    data = _categorical_data()
+    fig, ax = plt.subplots()
+    result = plt.violinplot(data=data, x="cat", y="val", hue="grp",
+                            palette=["red", "blue"], saturation=1.0,
+                            inner="quart", ax=ax)
+    assert result is ax and len(ax.bands) == 4
+    assert len(ax.lines) > len(ax.bands)
+    assert {band["color"] for band in ax.bands} == {"#ff0000", "#0000ff"}
+    assert ax.legend_title == "grp"
+    assert ax.get_legend() is not None
+    assert [label.get_text() if hasattr(label, "get_text") else label
+            for label in ax.get_xticklabels()] == ["A", "B"]
+    # Split violins use two halves and horizontal orientation puts bodies on
+    # the x axis with categories on y.
+    fig2, ax2 = plt.subplots()
+    plt.violinplot(x=data["cat"], y=data["val"], hue=data["grp"],
+                   split=True, ax=ax2)
+    assert len(ax2.bands) == 4
+    fig3, ax3 = plt.subplots()
+    plt.violinplot(x=data["val"], y=data["cat"], orientation="horizontal",
+                   ax=ax3)
+    assert len(ax3.bands) == 2
+    # Classic Matplotlib-style datasets still return the body dictionary, and
+    # wide-form data draws one violin per column.
+    fig4, ax4 = plt.subplots()
+    out = ax4.violinplot([1.0, 2.0, 3.0])
+    assert len(out["bodies"]) == 1
+    fig5, ax5 = plt.subplots()
+    plt.violinplot(data={"a": [1.0, 2.0, 3.0, 4.0],
+                         "b": [2.0, 3.0, 4.0, 5.0]}, ax=ax5)
+    assert len(ax5.bands) == 2
+
+
+def test_violinplot_inner_modes_and_validation():
+    data = _categorical_data(6)
+    for inner in ("box", "quart", "point", "stick", None):
+        fig, ax = plt.subplots()
+        plt.violinplot(data=data, x="cat", y="val", inner=inner, ax=ax)
+        assert len(ax.bands) == 2
+    fig, ax = plt.subplots()
+    plt.violinplot(data=data, x="cat", y="val", hue="grp", split=True,
+                   fill=False, ax=ax)
+    assert len(ax.bands) == 0
+    with pytest.raises(ValueError, match="split violins require"):
+        plt.violinplot(x=["a", "a", "b", "b"], y=[1.0, 2.0, 3.0, 4.0],
+                       hue=["g1", "g2", "g3", "g3"], split=True)
+    with pytest.raises(ValueError, match="unsupported inner"):
+        plt.violinplot(data=data, x="cat", y="val", inner="nope")
+    with pytest.raises(ValueError, match="width must be positive"):
+        plt.violinplot(data=data, x="cat", y="val", width=0)
+    with pytest.raises(ValueError, match="hue must have one value"):
+        plt.violinplot(x=["a", "b"], y=[1.0, 2.0], hue=["g1"])
+    with pytest.raises(ValueError, match="needs one numeric"):
+        plt.violinplot(x=["a", "b"], y=["c", "d"])
+
+
+def test_stripplot_jitter_hue_dodge_and_horizontal():
+    data = _categorical_data(7)
+    fig, ax = plt.subplots()
+    result = plt.stripplot(data=data, x="cat", y="val", hue="grp",
+                           palette=["red", "blue"], dodge=True, ax=ax, seed=3)
+    assert result is ax and len(ax.scatter_pts) == 4
+    assert {entry["colors"][0] for entry in ax.scatter_pts} == {"#ff0000", "#0000ff"}
+    assert ax.legend_title == "grp" and ax.get_legend() is not None
+    labels = [line for line in ax.scatter_pts if line.get("label")]
+    assert {entry["label"] for entry in labels} == {"x", "y"}
+    xs_first = np.asarray(ax.scatter_pts[0]["x"], dtype=float)
+    assert np.ptp(xs_first) > 0.0
+    # Same seed reproduces the jitter; jitter=False puts every point on the
+    # category centre.
+    fig2, ax2 = plt.subplots()
+    plt.stripplot(x=data["cat"], y=data["val"], hue=data["grp"],
+                  dodge=True, ax=ax2, seed=3)
+    assert np.asarray(ax2.scatter_pts[0]["x"]).tolist() == xs_first.tolist()
+    fig3, ax3 = plt.subplots()
+    plt.stripplot(x=data["cat"], y=data["val"], jitter=False, ax=ax3)
+    assert set(np.asarray(ax3.scatter_pts[0]["x"], dtype=float)) == {0.0}
+    fig4, ax4 = plt.subplots()
+    plt.stripplot(x=data["val"], y=data["cat"], ax=ax4, jitter=False)
+    assert len(ax4.scatter_pts) == 2
+
+
+def test_swarmplot_spreads_duplicates_and_validates():
+    x = ["a", "a", "a", "b", "b"]
+    y = [1.0, 1.0, 2.0, 3.0, 3.0]
+    fig, ax = plt.subplots()
+    result = plt.swarmplot(x=x, y=y, ax=ax)
+    assert result is ax and len(ax.scatter_pts) == 2
+    offsets = np.asarray(ax.scatter_pts[0]["x"], dtype=float)
+    assert np.ptp(offsets) > 0.0
+    assert np.all(np.abs(offsets) <= 0.5)
+    fig2, ax2 = plt.subplots()
+    plt.swarmplot(x=x, y=y, ax=ax2)
+    assert np.asarray(ax2.scatter_pts[0]["x"]).tolist() == offsets.tolist()
+    fig3, ax3 = plt.subplots()
+    plt.swarmplot(x=x, y=y, hue=["u", "v", "u", "v", "u"],
+                  dodge=True, palette=["red", "blue"], ax=ax3)
+    assert len(ax3.scatter_pts) == 4
+    with pytest.raises(ValueError, match="same length"):
+        plt.swarmplot(x=["a", "b"], y=[1.0])
+    with pytest.raises(ValueError, match="x must be numeric"):
+        plt.stripplot(x=["a", "b"])
+
+
 def test_heatmap_draws_image_labels_annotations_and_grid():
     values = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
     fig, ax = plt.subplots()

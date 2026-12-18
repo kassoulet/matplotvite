@@ -1,18 +1,21 @@
 """Seaborn-style plot families: regression and density helpers."""
+import colorsys
 from typing import Any
 
 import numpy as np
 
 from ._artists import Rectangle
-from ._helpers import get_cmap
+from ._helpers import _norm_color, get_cmap
 from ._plot_helpers import (
     _STYLE_LINESTYLES,
     _STYLE_MARKERS,
+    _as_f64,
     _bivariate_kde,
     _column,
     _group_column,
     _group_name,
     _hue_groups,
+    _hue_key,
     _kde,
     _linear_fit,
     _mean_ci,
@@ -449,6 +452,562 @@ def lineplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
         else:
             ax.legend()
     return ax
+
+
+def _resolve_raw(value: Any, data: Any, name: str) -> Any:
+    """Raw values of one categorical argument, reading a column name from data."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if data is None:
+            raise ValueError(f"{name} is a column name, but no data= was given")
+        return np.asarray(data[value]).ravel()
+    return np.asarray(value).ravel()
+
+
+def _numeric_column(values: Any) -> tuple[bool, Any]:
+    """`(is_numeric, float values)` for one resolved data column."""
+    if values is None:
+        return False, None
+    try:
+        return True, _as_f64(values)
+    except (TypeError, ValueError):
+        return False, None
+
+
+def _categorical_series(x: Any, y: Any, data: Any, hue: Any,
+                        orient: Any) -> tuple[Any, Any, Any, Any]:
+    """Resolve long/wide-form categorical data to `(values, categories, hue, horizontal)`.
+
+    `values` are finite floats, `categories` and `hue` are object arrays of
+    hashable keys aligned with `values`, and `horizontal` tells whether the
+    numeric axis is x. Missing values, categories and hue labels are dropped.
+    """
+    if x is None and y is None:
+        if data is None:
+            raise ValueError("categorical plot needs data, x or y")
+        if hasattr(data, "keys") and callable(data.keys):
+            keys = list(data.keys())
+            arrays = []
+            for key in keys:
+                arr = _as_f64(data[key])
+                arrays.append(arr)
+            if not arrays:
+                raise ValueError("categorical plot needs at least one dataset")
+            if len({arr.size for arr in arrays}) != 1:
+                raise ValueError("all data columns must have the same length")
+            cats = np.concatenate([
+                np.full(arr.size, key, dtype=object) for key, arr in zip(keys, arrays)
+            ])
+            values = np.concatenate(arrays)
+            hue_keys = None
+        else:
+            arr = np.asarray(data, dtype=float)
+            if arr.ndim == 1:
+                values = arr.astype(float)
+                cats = np.zeros(values.size, dtype=object)
+            elif arr.ndim == 2:
+                keys = list(range(arr.shape[1]))
+                cats = np.repeat(np.asarray(keys, dtype=object), arr.shape[0])
+                values = arr.reshape(-1)
+            else:
+                raise ValueError("categorical data must be one or two dimensional")
+            hue_keys = None
+        horizontal = False
+    else:
+        raw_x = _resolve_raw(x, data, "x")
+        raw_y = _resolve_raw(y, data, "y")
+        raw_hue = _resolve_raw(hue, data, "hue") if hue is not None else None
+        if raw_x is None and raw_y is not None:
+            y_num, values = _numeric_column(raw_y)
+            if not y_num:
+                raise ValueError("y must be numeric when x is not given")
+            cats = np.zeros(values.size, dtype=object)
+            horizontal = False
+        elif raw_y is None and raw_x is not None:
+            x_num, values = _numeric_column(raw_x)
+            if not x_num:
+                raise ValueError("x must be numeric when y is not given")
+            cats = np.zeros(values.size, dtype=object)
+            horizontal = True
+        elif raw_x is not None and raw_y is not None:
+            if raw_x.size != raw_y.size:
+                raise ValueError("x and y must have the same length")
+            x_num, x_values = _numeric_column(raw_x)
+            y_num, y_values = _numeric_column(raw_y)
+            if orient is None:
+                if x_num and not y_num:
+                    horizontal = True
+                elif y_num:
+                    horizontal = False
+                else:
+                    raise ValueError("categorical plot needs one numeric variable")
+            elif str(orient).lower() in ("h", "horizontal"):
+                horizontal = True
+            elif str(orient).lower() in ("v", "vertical"):
+                horizontal = False
+            else:
+                raise ValueError(f"unsupported orient: {orient!r}")
+            if horizontal:
+                if not x_num:
+                    raise ValueError("x must be numeric for horizontal orientation")
+                values, cats = x_values, raw_y
+            else:
+                if not y_num:
+                    raise ValueError("y must be numeric for vertical orientation")
+                values, cats = y_values, raw_x
+        else:
+            raise ValueError("categorical plot needs data, x or y")
+        if raw_hue is not None:
+            if raw_hue.size != values.size:
+                raise ValueError("hue must have one value per data point")
+            hue_keys = np.empty(raw_hue.size, dtype=object)
+            for index, value in enumerate(raw_hue):
+                hue_keys[index] = _hue_key(value)
+        else:
+            hue_keys = None
+    cat_keys = np.empty(cats.size, dtype=object)
+    for index, value in enumerate(cats):
+        cat_keys[index] = _hue_key(value)
+    keep = np.isfinite(values)
+    keep &= np.asarray([key is not None for key in cat_keys], dtype=bool)
+    if hue_keys is not None:
+        if hue_keys.size != values.size:
+            keep &= False  # pragma: no cover - validated above
+        keep &= np.asarray([key is not None for key in hue_keys], dtype=bool)
+    if not keep.any():
+        raise ValueError("categorical plot needs at least one finite value")
+    return (values[keep], cat_keys[keep],
+            None if hue_keys is None else hue_keys[keep], horizontal)
+
+
+def _ordered_groups(keys: Any, order: Any) -> list[Any]:
+    """Distinct keys in first-appearance order, filtered and sorted by `order`."""
+    present: list[Any] = []
+    for key in keys:
+        if key not in present:
+            present.append(key)
+    if order is None:
+        return present
+    ordered = [_hue_key(value) for value in order]
+    return [key for key in ordered if key is not None]
+
+
+def _masks(keys: Any, groups: Any) -> list[Any]:
+    """Boolean masks for every key in `groups`."""
+    return [np.asarray([key == wanted for key in keys], dtype=bool)
+            for wanted in groups]
+
+
+def _categorical_colours(ax: Any, hue_keys: Any, hue_groups: Any,
+                         cat_groups: Any, palette: Any, color: Any,
+                         saturation: Any) -> tuple[Any, Any]:
+    """Colour per group key and whether colours were chosen per category."""
+    if hue_groups is not None:
+        if color is not None:
+            base = [color for _ in hue_groups]
+        elif palette is not None:
+            base = _palette_colours(palette, len(hue_groups))
+        else:
+            base = [ax._next_color() for _ in hue_groups]
+        return ({key: _saturate(colour, saturation)
+                 for key, colour in zip(hue_groups, base)}, False)
+    if color is not None:
+        return ({None: _saturate(color, saturation)}, False)
+    if palette is not None:
+        base = _palette_colours(palette, len(cat_groups))
+        return ({key: _saturate(colour, saturation)
+                 for key, colour in zip(cat_groups, base)}, True)
+    return ({None: _saturate(ax._next_color(), saturation)}, False)
+
+
+def _saturate(colour: Any, saturation: Any) -> Any:
+    """Scale a colour's HLS saturation by `saturation` (0..1)."""
+    if saturation is None or float(saturation) >= 1.0:
+        return colour
+    normal = _norm_color(colour) or str(colour)
+    if not (normal.startswith("#") and len(normal) >= 7):
+        return colour
+    r, g, b = (int(normal[index:index + 2], 16) / 255.0
+               for index in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    s = max(0.0, min(1.0, s * float(saturation)))
+    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    return f"#{round(r * 255):02x}{round(g * 255):02x}{round(b * 255):02x}"
+
+
+def _violin_density(values: Any, gridsize: Any, bw_method: Any,
+                    bw_adjust: Any, cut: Any) -> tuple[Any, Any]:
+    """KDE curve on the `cut`-extended data range, scaled to peak 1."""
+    vals = _as_f64(values)
+    vals = vals[np.isfinite(vals)]
+    if vals.size == 0:
+        raise ValueError("violinplot datasets must not be empty")
+    n = vals.size
+    std = float(vals.std(ddof=1)) if n > 1 else 0.0
+    if callable(bw_method):
+        bw = float(bw_method(vals))
+    elif isinstance(bw_method, str):
+        if bw_method == "scott":
+            factor = n ** (-1.0 / 5.0)
+        elif bw_method == "silverman":
+            factor = (n / 4.0) ** (-1.0 / 5.0)
+        else:
+            raise ValueError(f"unsupported bw_method: {bw_method!r}")
+        bw = std * factor if std > 0.0 else 1.0
+    else:
+        bw = float(bw_method) * std if std > 0.0 else float(bw_method)
+    bw *= float(bw_adjust)
+    if not np.isfinite(bw) or bw <= 0.0:
+        bw = 1.0
+    lo = float(vals.min()) - float(cut) * bw
+    hi = float(vals.max()) + float(cut) * bw
+    if hi <= lo:
+        lo, hi = lo - 1.0, hi + 1.0
+    grid = np.linspace(lo, hi, max(int(gridsize), 2))
+    z = (grid[:, None] - vals[None, :]) / bw
+    density = np.exp(-0.5 * z * z).sum(axis=1) / (n * bw * np.sqrt(2.0 * np.pi))
+    peak = float(density.max())
+    if peak > 0.0:
+        density = density / peak
+    return grid, density
+
+
+def _inner_violin(ax: Any, values: Any, center: float, half: float,
+                  horizontal: bool, inner: Any, inner_kws: Any,
+                  colour: Any) -> None:
+    """Draw Seaborn's inner quartile, point or stick marks in one violin."""
+    if inner in (None, False, "none"):
+        return
+    options = dict(inner_kws or {})
+    options.setdefault("color", colour)
+    if inner not in ("box", "quart", "point", "points", "stick"):
+        raise ValueError(f"unsupported inner: {inner!r}")
+    q1, median, q3 = (float(value) for value in np.percentile(values, [25, 50, 75]))
+    if inner == "box":
+        iqr = q3 - q1
+        low = max(float(values.min()), q1 - 1.5 * iqr)
+        high = min(float(values.max()), q3 + 1.5 * iqr)
+        line_kwargs = {key: value for key, value in options.items()
+                       if key not in ("linewidth", "lw")}
+        if horizontal:
+            ax.plot([low, high], [center, center], **line_kwargs)
+            ax.plot([q1, q3], [center, center], linewidth=3.0, **line_kwargs)
+            ax.plot([median], [center], marker="o", **line_kwargs)
+        else:
+            ax.plot([center, center], [low, high], **line_kwargs)
+            ax.plot([center, center], [q1, q3], linewidth=3.0, **line_kwargs)
+            ax.plot([center], [median], marker="o", **line_kwargs)
+    elif inner == "quart":
+        for value in (q1, median, q3):
+            if horizontal:
+                ax.plot([value, value], [center - half, center + half], **options)
+            else:
+                ax.plot([center - half, center + half], [value, value], **options)
+    elif inner in ("point", "points"):
+        points = np.full(values.size, center)
+        options.setdefault("s", 9)
+        options.setdefault("c", options.pop("color", None))
+        if horizontal:
+            ax.scatter(values, points, **options)
+        else:
+            ax.scatter(points, values, **options)
+    else:
+        for value in values:
+            if horizontal:
+                ax.plot([value, value], [center - 0.02, center + 0.02], **options)
+            else:
+                ax.plot([center - 0.02, center + 0.02], [value, value], **options)
+
+
+def _violinplot_seaborn(ax: Any, *, data: Any = None, x: Any = None,
+                        y: Any = None, hue: Any = None, order: Any = None,
+                        hue_order: Any = None, orient: Any = None,
+                        color: Any = None, palette: Any = None,
+                        saturation: Any = 0.75, fill: Any = True,
+                        inner: Any = "box", split: Any = False,
+                        width: Any = 0.8, dodge: Any = "auto", gap: Any = 0.0,
+                        linewidth: Any = None, linecolor: Any = "auto",
+                        cut: Any = 2.0, gridsize: Any = 100,
+                        bw_method: Any = "scott", bw_adjust: Any = 1.0,
+                        density_norm: Any = "area", common_norm: Any = False,
+                        inner_kws: Any = None, legend: Any = "auto",
+                        alpha: Any = None, **kwargs: Any) -> Any:
+    """Seaborn-style long/wide-form violin plot: KDE body plus inner marks."""
+    if float(width) <= 0.0:
+        raise ValueError("width must be positive")
+    if float(gap) < 0.0:
+        raise ValueError("gap must be non-negative")
+    vals, cat_keys, hue_keys, horizontal = _categorical_series(
+        x, y, data, hue, orient)
+    cat_groups = _ordered_groups(cat_keys, order)
+    if not cat_groups:
+        raise ValueError("categorical plot needs at least one category")
+    if hue_keys is not None:
+        hue_groups = _ordered_groups(hue_keys, hue_order)
+        if not hue_groups:
+            raise ValueError("hue has no value to group by")
+    else:
+        hue_groups = None
+    if split and (hue_groups is None or len(hue_groups) != 2):
+        raise ValueError("split violins require exactly two hue levels")
+    cat_masks = _masks(cat_keys, cat_groups)
+    hue_masks = ([(None, np.ones(vals.size, dtype=bool))] if hue_groups is None
+                 else list(zip(hue_groups, _masks(hue_keys, hue_groups))))
+    colours, per_category = _categorical_colours(
+        ax, hue_keys, hue_groups, cat_groups, palette, color, saturation)
+    dodge_enabled = (hue_groups is not None
+                     and (dodge is True or (dodge == "auto" and not split)))
+    group_count = max(len(hue_masks), 1)
+    sub_width = float(width)
+    offset_step = 0.0
+    if dodge_enabled:
+        sub_width = max((float(width) - float(gap) * (group_count - 1))
+                        / group_count, 0.01)
+        offset_step = sub_width + float(gap)
+    seen_legend: set[Any] = set()
+    for cat_index, (cat_key, cat_mask) in enumerate(zip(cat_groups, cat_masks)):
+        position = float(cat_index)
+        for hue_index, (hue_key, hue_mask) in enumerate(hue_masks):
+            mask = cat_mask & hue_mask
+            if not mask.any():
+                continue
+            group_values = vals[mask]
+            colour = (colours.get(hue_key) if per_category is False
+                      else colours.get(cat_key, colours.get(None)))
+            if hue_groups is None and per_category:
+                colour = colours.get(cat_key, next(iter(colours.values())))
+            centre = position
+            if dodge_enabled:
+                centre += (hue_index - (group_count - 1) / 2.0) * offset_step
+            grid, density = _violin_density(
+                group_values, gridsize, bw_method, bw_adjust, cut)
+            half = sub_width / 2.0
+            label = None
+            if hue_key is not None and hue_key not in seen_legend:
+                label = _group_name(hue_key)
+                seen_legend.add(hue_key)
+            fill_options = dict(alpha=1.0 if alpha is None else alpha)
+            if label is not None:
+                fill_options["label"] = label
+            if horizontal:
+                low = centre - half * density
+                high = centre + half * density
+                if split:
+                    if fill and hue_index == 0:
+                        ax.fill_between(grid, low, centre, color=colour, **fill_options)
+                    elif fill:
+                        ax.fill_between(grid, centre, high, color=colour, **fill_options)
+                elif fill:
+                    ax.fill_between(grid, low, high, color=colour, **fill_options)
+                edge = colour if linecolor == "auto" else linecolor
+                if linewidth != 0:
+                    width_line = 1.0 if linewidth is None else float(linewidth)
+                    if not fill:
+                        ax.plot(grid, low, color=edge, linewidth=width_line)
+                        ax.plot(grid, high, color=edge, linewidth=width_line)
+                    elif split:
+                        ax.plot(grid, low if hue_index == 0 else high,
+                                color=edge, linewidth=width_line)
+                    else:
+                        ax.plot(grid, high, color=edge, linewidth=width_line)
+            else:
+                low = centre - half * density
+                high = centre + half * density
+                if split:
+                    if fill and hue_index == 0:
+                        ax.fill_betweenx(grid, low, centre, color=colour, **fill_options)
+                    elif fill:
+                        ax.fill_betweenx(grid, centre, high, color=colour, **fill_options)
+                elif fill:
+                    ax.fill_betweenx(grid, low, high, color=colour, **fill_options)
+                edge = colour if linecolor == "auto" else linecolor
+                if linewidth != 0:
+                    width_line = 1.0 if linewidth is None else float(linewidth)
+                    if not fill:
+                        ax.plot(low, grid, color=edge, linewidth=width_line)
+                        ax.plot(high, grid, color=edge, linewidth=width_line)
+                    elif split:
+                        ax.plot(low if hue_index == 0 else high, grid,
+                                color=edge, linewidth=width_line)
+                    else:
+                        ax.plot(high, grid, color=edge, linewidth=width_line)
+            inner_colour = "white" if fill else "black"
+            _inner_violin(ax, group_values, centre, half, horizontal,
+                          inner, inner_kws, inner_colour)
+    positions = np.arange(len(cat_groups), dtype=float)
+    labels = [_group_name(key) for key in cat_groups]
+    if horizontal:
+        ax.set_yticks(positions, labels)
+    else:
+        ax.set_xticks(positions, labels)
+    if hue_keys is not None and legend is not False and seen_legend:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    return ax
+
+
+def _swarm_offsets(values: Any, step: float) -> Any:
+    """Deterministic beeswarm offsets in category units for one group."""
+    count = values.size
+    offsets = np.zeros(count, dtype=float)
+    if count <= 1:
+        return offsets
+    span = float(values.max() - values.min())
+    y_tolerance = max(span * 0.05, 1e-12)
+    placed: list[tuple[float, float]] = []
+    for index in np.argsort(values, kind="stable"):
+        value = float(values[index])
+        candidates = [0.0]
+        for level in range(1, 6):
+            candidates.extend([level * step, -level * step])
+        chosen = 0.0
+        for candidate in candidates:
+            if all(not (abs(value - placed_y) < y_tolerance
+                        and abs(candidate - placed_offset) < step * 0.9)
+                   for placed_y, placed_offset in placed):
+                chosen = candidate
+                break
+        else:
+            chosen = candidates[-1]
+        offsets[index] = chosen
+        placed.append((value, chosen))
+    return offsets
+
+
+def _categorical_points(ax: Any, x: Any, y: Any, data: Any, hue: Any,
+                        order: Any, hue_order: Any, jitter: Any, dodge: Any,
+                        orient: Any, color: Any, palette: Any, size: Any,
+                        edgecolor: Any, linewidth: Any, legend: Any,
+                        swarm: bool, seed: Any, **kwargs: Any) -> Any:
+    """Shared strip/swarm scatter: categories on one axis, jitter or swarm offsets."""
+    vals, cat_keys, hue_keys, horizontal = _categorical_series(
+        x, y, data, hue, orient)
+    cat_groups = _ordered_groups(cat_keys, order)
+    if not cat_groups:
+        raise ValueError("categorical plot needs at least one category")
+    if hue_keys is not None:
+        hue_groups = _ordered_groups(hue_keys, hue_order)
+        if not hue_groups:
+            raise ValueError("hue has no value to group by")
+    else:
+        hue_groups = None
+    cat_masks = _masks(cat_keys, cat_groups)
+    hue_masks = ([(None, np.ones(vals.size, dtype=bool))] if hue_groups is None
+                 else list(zip(hue_groups, _masks(hue_keys, hue_groups))))
+    colours, per_category = _categorical_colours(
+        ax, hue_keys, hue_groups, cat_groups, palette, color, 1.0)
+    dodge_enabled = hue_groups is not None and bool(dodge)
+    group_count = max(len(hue_masks), 1)
+    offset_step = 0.8 / group_count
+    rng = np.random.default_rng(seed)
+    if jitter is True:
+        jitter_half = 0.1
+    elif jitter in (False, None):
+        jitter_half = 0.0
+    else:
+        jitter_half = float(jitter)
+    seen_legend: set[Any] = set()
+    for cat_index, (cat_key, cat_mask) in enumerate(zip(cat_groups, cat_masks)):
+        position = float(cat_index)
+        for hue_index, (hue_key, hue_mask) in enumerate(hue_masks):
+            mask = cat_mask & hue_mask
+            if not mask.any():
+                continue
+            group_values = vals[mask]
+            colour = (colours.get(hue_key) if per_category is False
+                      else colours.get(cat_key, colours.get(None)))
+            if hue_groups is None and per_category:
+                colour = colours.get(cat_key, next(iter(colours.values())))
+            centre = position
+            if dodge_enabled:
+                centre += (hue_index - (group_count - 1) / 2.0) * offset_step
+            if swarm:
+                offsets = _swarm_offsets(group_values, 0.08)
+            elif jitter_half > 0.0:
+                offsets = rng.uniform(-jitter_half, jitter_half, size=group_values.size)
+            else:
+                offsets = np.zeros(group_values.size, dtype=float)
+            label = None
+            if hue_key is not None and hue_key not in seen_legend:
+                label = _group_name(hue_key)
+                seen_legend.add(hue_key)
+            scatter_options = dict(kwargs)
+            scatter_options.setdefault("s", float(size) ** 2)
+            if label is not None:
+                scatter_options["label"] = label
+            if edgecolor not in (None, "auto"):
+                scatter_options["edgecolor"] = edgecolor
+                scatter_options.setdefault("linewidth", linewidth)
+            elif linewidth:
+                scatter_options["edgecolor"] = colour
+                scatter_options["linewidth"] = linewidth
+            if horizontal:
+                ax.scatter(group_values, centre + offsets, c=colour,
+                           **scatter_options)
+            else:
+                ax.scatter(centre + offsets, group_values, c=colour,
+                           **scatter_options)
+    positions = np.arange(len(cat_groups), dtype=float)
+    labels = [_group_name(key) for key in cat_groups]
+    if horizontal:
+        ax.set_yticks(positions, labels)
+    else:
+        ax.set_xticks(positions, labels)
+    if hue_keys is not None and legend is not False and seen_legend:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    return ax
+
+
+def stripplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+              *, hue: Any = None, order: Any = None, hue_order: Any = None,
+              jitter: Any = True, dodge: Any = False, orient: Any = None,
+              color: Any = None, palette: Any = None, size: Any = 5,
+              edgecolor: Any = "auto", linewidth: Any = 0, legend: Any = "auto",
+              seed: Any = None, **kwargs: Any) -> Any:
+    """Categorical scatter with jittered points, one strip per category.
+
+    `x` (or `y`, for horizontal orientation) names the category variable and
+    `y` the numeric variable; `data=` may supply both as column names. With
+    `hue=` the points are coloured and labelled per group, and `dodge=True`
+    places the groups side by side. `jitter=True` spreads points uniformly
+    within ±0.1 category units; a number sets that half-width, and
+    `jitter=False` keeps points on the category centre. `seed=` makes the
+    jitter reproducible.
+    """
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    return _categorical_points(ax, x, y, data, hue, order, hue_order,
+                               jitter, dodge, orient, color, palette, size,
+                               edgecolor, linewidth, legend, False, seed, **kwargs)
+
+
+def swarmplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+              *, hue: Any = None, order: Any = None, hue_order: Any = None,
+              dodge: Any = False, orient: Any = None, color: Any = None,
+              palette: Any = None, size: Any = 5, edgecolor: Any = "auto",
+              linewidth: Any = 0, legend: Any = "auto", warn_thresh: Any = 0.05,
+              **kwargs: Any) -> Any:
+    """Categorical scatter with points placed side by side to avoid overlap.
+
+    The arguments follow `stripplot`, except that each category uses a
+    deterministic beeswarm layout instead of random jitter. `warn_thresh` is
+    accepted for Seaborn compatibility.
+    """
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    return _categorical_points(ax, x, y, data, hue, order, hue_order,
+                               False, dodge, orient, color, palette, size,
+                               edgecolor, linewidth, legend, True, None, **kwargs)
 
 
 def _heatmap_labels(data: Any, labels: Any, count: int, attr: str,

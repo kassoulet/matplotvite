@@ -226,6 +226,7 @@ from ._plotting import (  # noqa: F401
     stem,
     step,
     streamplot,
+    stripplot,
     style,
     subplot,
     subplot2grid,
@@ -233,6 +234,7 @@ from ._plotting import (  # noqa: F401
     subplots,
     subplots_adjust,
     suptitle,
+    swarmplot,
     table,
     testing,
     text,
@@ -318,6 +320,10 @@ def _data_kwargs(method: Any) -> Any:
 
     @_functools.wraps(method)
     def wrapper(self, *args: Any, **kwargs: Any) -> Any:
+        if (method.__name__ == "violinplot" and "data" in kwargs
+                and (not args or any(key in kwargs for key in ("x", "y", "hue")))):
+            # Long/wide-form seaborn-style violinplot resolves its own columns.
+            return method(self, *args, **kwargs)
         data = kwargs.pop("data", None)
         if data is not None and hasattr(data, "get"):
             def resolve(value: Any) -> Any:
@@ -572,6 +578,7 @@ __all__ = (
     "stem",
     "step",
     "streamplot",
+    "stripplot",
     "style",
     "subplot",
     "subplot2grid",
@@ -579,6 +586,7 @@ __all__ = (
     "subplots",
     "subplots_adjust",
     "suptitle",
+    "swarmplot",
     "table",
     "testing",
     "text",

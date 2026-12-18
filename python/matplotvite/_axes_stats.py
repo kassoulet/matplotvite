@@ -244,7 +244,7 @@ class _StatsAxes(_AxesMixinBase):
         self._append_series(entry)
         return _LineHandle(entry)
 
-    def violinplot(self, dataset: Any, positions: Any = None, vert: Any = None,
+    def violinplot(self, dataset: Any = None, positions: Any = None, vert: Any = None,
                    widths: Any = 0.5, showmeans: Any = False,
                    showextrema: Any = True, showmedians: Any = False,
                    quantiles: Any = None, points: Any = 100,
@@ -253,7 +253,22 @@ class _StatsAxes(_AxesMixinBase):
         """Violin plot: a Gaussian KDE per dataset drawn as a filled violin.
 
         Returns a dict with `bodies`, `cmeans`, `cmaxes`, `cmins` and `cbars`
-        (plus `cquantiles` when `quantiles` is given)."""
+        (plus `cquantiles` when `quantiles` is given). A long-form Seaborn
+        call (`x=`, `y=`, `hue=`, `data=`, ...) instead draws grouped violins
+        with inner quartile marks and returns the axes."""
+        long_form = any(key in kwargs for key in (
+            "x", "y", "hue", "data", "order", "hue_order", "split",
+            "inner", "palette"))
+        if long_form:
+            from ._families import _violinplot_seaborn
+            extra = dict(kwargs)
+            seaborn_data = extra.pop("data", None)
+            if seaborn_data is None and dataset is not None:
+                seaborn_data = dataset
+            target = extra.pop("ax", None) or self
+            if "orient" not in extra and orientation != "vertical":
+                extra["orient"] = orientation
+            return _violinplot_seaborn(target, data=seaborn_data, **extra)
         groups = _box_datasets(dataset)
         if not groups:
             raise ValueError("violinplot needs at least one dataset")

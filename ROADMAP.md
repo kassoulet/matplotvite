@@ -265,7 +265,7 @@
 - [x] `hue` grouping that maps groups to the colour cycle — `plot`, `scatter` and `bar` draw one group each in the next cycle colour, with one legend entry per group and a legend title for a named column; `jointplot` does the same and also takes a named colormap via `palette=`
 - [x] `style` grouping that maps groups to markers and linestyles, so hue and style can share one legend — `plot` cycles the dash patterns, `scatter` the marker shapes and `bar` the alpha levels; with `hue=` each entry is one pair of values labelled `"hue, style"`, in one legend
 - [x] Confidence bands around a line (bootstrap mean ± CI) drawn as a filled band with the same alpha/legend semantics as Seaborn — `lineplot` reduces repeated x values with `estimator=` (mean by default), draws a bootstrap CI band (`errorbar=`, `ci=`, `n_boot=`, `seed=`) or `sd`/`se` band, and supports `hue=`, `style=`, `palette=`, `sort=` and legend entries
-- [ ] Violin bodies (KDE silhouette plus inner quartiles) and jittered/swarmed categorical positions
+- [x] Violin bodies (KDE silhouette plus inner quartiles) and jittered/swarmed categorical positions — long/wide-form `plt.violinplot` draws KDE bodies with `inner=` box/quartile/point/stick marks, `split=True`, hue dodging and legends while keeping classic dataset calls; `stripplot` adds jittered points and `swarmplot` a deterministic beeswarm layout, both with orientation, grouping, dodging and legends
 - [ ] Point estimates with error bars (`pointplot`, `barplot`)
 
 ### Distribution and composition (~16 examples)

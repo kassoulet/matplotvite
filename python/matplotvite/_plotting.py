@@ -564,6 +564,8 @@ from ._families import (
     kdeplot,
     lineplot,
     regplot,
+    stripplot,
+    swarmplot,
 )
 
 from ._pyplot import (
