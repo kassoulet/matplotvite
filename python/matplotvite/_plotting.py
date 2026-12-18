@@ -562,6 +562,7 @@ from ._facets import (
 from ._families import (
     heatmap,
     kdeplot,
+    lineplot,
     regplot,
 )
 

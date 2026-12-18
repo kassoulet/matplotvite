@@ -6,8 +6,11 @@ import numpy as np
 from ._artists import Rectangle
 from ._helpers import get_cmap
 from ._plot_helpers import (
+    _STYLE_LINESTYLES,
+    _STYLE_MARKERS,
     _bivariate_kde,
     _column,
+    _group_column,
     _group_name,
     _hue_groups,
     _kde,
@@ -209,6 +212,243 @@ def _kde_colours(ax: Any, groups: Any, palette: Any, color: Any) -> list[Any]:
     if palette is not None:
         return _palette_colours(palette, len(groups))
     return [ax._next_color() for _ in groups]
+
+
+def _line_estimate(values: Any, estimator: Any) -> float:
+    """One point estimate for a set of y values at the same x."""
+    if callable(estimator):
+        return float(estimator(values))
+    name = str(estimator).lower()
+    if name == "mean":
+        return float(np.mean(values))
+    if name == "median":
+        return float(np.median(values))
+    if name == "sum":
+        return float(np.sum(values))
+    if name == "min":
+        return float(np.min(values))
+    if name == "max":
+        return float(np.max(values))
+    if name == "std":
+        return float(np.std(values))
+    raise ValueError(f"unsupported estimator: {estimator!r}")
+
+
+def _line_errorbar(errorbar: Any, ci: Any) -> Any:
+    """Normalize `errorbar=`/`ci=` to `(method, level)` or None."""
+    if ci is not None:
+        errorbar = ("ci", ci)
+    if errorbar is None or errorbar is False:
+        return None
+    if isinstance(errorbar, (int, float)) and not isinstance(errorbar, bool):
+        return ("ci", float(errorbar))
+    if isinstance(errorbar, str):
+        name = errorbar.lower()
+        if name in ("none", "false"):
+            return None
+        if name in ("ci", "pi"):
+            return (name, 95.0)
+        if name in ("sd", "se"):
+            return (name, 1.0)
+        raise ValueError(f"unsupported errorbar: {errorbar!r}")
+    if isinstance(errorbar, (tuple, list)) and len(errorbar) == 2:
+        method = str(errorbar[0]).lower()
+        if method not in ("ci", "pi", "sd", "se"):
+            raise ValueError(f"unsupported errorbar: {errorbar!r}")
+        level = float(errorbar[1])
+        if method in ("ci", "pi") and not 0.0 < level < 100.0:
+            raise ValueError(f"errorbar level must be between 0 and 100, got {level!r}")
+        if method in ("sd", "se") and level <= 0.0:
+            raise ValueError(f"errorbar level must be positive, got {level!r}")
+        return (method, level)
+    raise ValueError(f"unsupported errorbar: {errorbar!r}")
+
+
+def _line_band(xs: Any, ys: Any, estimator: Any, spec: Any,
+               n_boot: Any, rng: Any, sort: Any) -> tuple[Any, Any, Any, Any]:
+    """Unique x values, their estimate and the lower/upper band values."""
+    if sort:
+        unique = np.unique(xs)
+    else:
+        unique = np.asarray(list(dict.fromkeys(xs.tolist())), dtype=float)
+    method, level = spec
+    estimates = []
+    lowers = []
+    uppers = []
+    for x_value in unique:
+        values = ys[xs == x_value]
+        estimate = _line_estimate(values, estimator)
+        estimates.append(estimate)
+        if method in ("ci", "pi"):
+            n = values.size
+            if n < 2 or int(n_boot) <= 0:
+                lowers.append(estimate)
+                uppers.append(estimate)
+                continue
+            boots = np.empty(int(n_boot), dtype=float)
+            for index in range(int(n_boot)):
+                sample = values[rng.integers(0, n, size=n)]
+                boots[index] = _line_estimate(sample, estimator)
+            alpha = (100.0 - level) / 2.0
+            lo, hi = np.percentile(boots, [alpha, 100.0 - alpha])
+            lowers.append(float(lo))
+            uppers.append(float(hi))
+        else:
+            n = values.size
+            spread = float(np.std(values, ddof=1)) if n > 1 else 0.0
+            if method == "se":
+                spread /= np.sqrt(n)
+            half = level * spread
+            lowers.append(estimate - half)
+            uppers.append(estimate + half)
+    return unique, np.asarray(estimates), np.asarray(lowers), np.asarray(uppers)
+
+
+def _line_groups(ax: Any, hue_values: Any, style_values: Any, count: int,
+                 palette: Any, color: Any, hue: Any, style: Any) -> tuple[list[Any], Any]:
+    """Group plan `(label, colour, style_level, mask)` and legend title."""
+    columns: dict[str, Any] = {}
+    for name, values in (("hue", hue_values), ("style", style_values)):
+        if values is None:
+            continue
+        if values.size != count:
+            raise ValueError(f"{name} must have one value per data point")
+        groups = _hue_groups(values)
+        if not groups:
+            raise ValueError(f"{name} has no value to group by")
+        columns[name] = groups
+    full = np.ones(count, dtype=bool)
+    hue_groups = columns.get("hue") or [(None, full)]
+    style_groups = columns.get("style") or [(None, full)]
+    if color is not None:
+        hue_colours = [color for _ in hue_groups]
+    elif palette is not None:
+        hue_colours = _palette_colours(palette, len(hue_groups))
+    else:
+        hue_colours = [ax._next_color() for _ in hue_groups]
+    plan = []
+    for hue_index, (hue_key, hue_mask) in enumerate(hue_groups):
+        for style_index, (style_key, style_mask) in enumerate(style_groups):
+            mask = hue_mask & style_mask
+            if not mask.any():
+                continue
+            label = ", ".join(_group_name(key) for key in (hue_key, style_key)
+                             if key is not None)
+            plan.append((label, hue_colours[hue_index], style_index, mask))
+    title = next((argument for argument in (hue, style)
+                  if isinstance(argument, str)), None)
+    return plan, title
+
+
+def lineplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+             *, hue: Any = None, style: Any = None, color: Any = None,
+             palette: Any = None, estimator: Any = "mean",
+             errorbar: Any = ("ci", 95), ci: Any = None, n_boot: Any = 1000,
+             seed: Any = None, sort: Any = True, err_style: Any = "band",
+             err_kws: Any = None, marker: Any = None, markers: Any = None,
+             dashes: Any = None, linestyle: Any = None, ls: Any = None,
+             linewidth: Any = None, lw: Any = None, alpha: Any = None,
+             label: Any = None, legend: Any = True, **kwargs: Any) -> Any:
+    """Draw a line through repeated-x estimates with a bootstrap CI band.
+
+    Each unique x value is reduced to one point with `estimator` (mean by
+    default, or a callable/name such as `"median"`), and the shaded band shows
+    the `errorbar` interval: `("ci", 95)` by default, `("sd", 1)` or
+    `("se", 1)`; `ci=` is a shorthand for a CI level and `errorbar=None`
+    hides the band. `n_boot` and `seed` control the bootstrap resampling.
+    `hue` splits the data into coloured, labelled groups, `style` gives each
+    group the next dash pattern (and marker when `markers` is set), and
+    `palette` names a colormap for the hue colours. `sort=False` keeps the
+    order in which x values first appear. The drawing axes defaults to the
+    current axes when `ax` is None.
+    """
+    if err_style != "band":
+        raise ValueError(f"unsupported err_style: {err_style!r}")
+    ys = _column(y, data)
+    if ys is None:
+        raise ValueError("lineplot needs y data")
+    xs = _column(x, data) if x is not None else np.arange(ys.size, dtype=float)
+    if xs is None:
+        raise ValueError("lineplot needs x data")
+    if xs.size != ys.size:
+        raise ValueError("x and y must have the same length")
+    hue_values = (_group_column(hue, data, "hue") if hue is not None else None)
+    style_values = (_group_column(style, data, "style") if style is not None else None)
+    for name, values in (("hue", hue_values), ("style", style_values)):
+        if values is not None and values.size != xs.size:
+            raise ValueError(f"{name} must have one value per data point")
+    keep = np.isfinite(xs) & np.isfinite(ys)
+    xs, ys = xs[keep], ys[keep]
+    if hue_values is not None:
+        hue_values = hue_values[keep]
+    if style_values is not None:
+        style_values = style_values[keep]
+    if xs.size == 0:
+        raise ValueError("lineplot needs at least one finite point")
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    grouped = hue is not None or style is not None
+    title = None
+    if grouped:
+        plan, title = _line_groups(ax, hue_values, style_values, xs.size,
+                                   palette, color, hue, style)
+    else:
+        plan = [(label, color if color is not None else ax._next_color(), 0,
+                 np.ones(xs.size, dtype=bool))]
+    spec = _line_errorbar(errorbar, ci)
+    rng = np.random.default_rng(seed)
+    for group_label, colour, style_level, mask in plan:
+        group_x = xs[mask]
+        group_y = ys[mask]
+        if group_x.size == 0:
+            continue
+        if spec is None:
+            xvals = (np.unique(group_x) if sort
+                     else np.asarray(list(dict.fromkeys(group_x.tolist()))))
+            yvals = np.asarray([_line_estimate(group_y[group_x == value], estimator)
+                                for value in xvals])
+            lower = upper = None
+        else:
+            xvals, yvals, lower, upper = _line_band(
+                group_x, group_y, estimator, spec, n_boot, rng, sort)
+        line_options = dict(kwargs)
+        line_options["color"] = colour
+        if group_label is not None:
+            line_options["label"] = group_label
+        if linewidth is not None or lw is not None:
+            line_options["linewidth"] = linewidth if linewidth is not None else lw
+        if alpha is not None:
+            line_options["alpha"] = alpha
+        chosen_marker = marker
+        if style is not None:
+            if linestyle is None and ls is None:
+                line_options["linestyle"] = _STYLE_LINESTYLES[
+                    style_level % len(_STYLE_LINESTYLES)]
+            if chosen_marker is None and markers:
+                if isinstance(markers, (list, tuple)):
+                    chosen_marker = markers[style_level % len(markers)]
+                else:
+                    chosen_marker = _STYLE_MARKERS[
+                        style_level % len(_STYLE_MARKERS)]
+        elif dashes is False and linestyle is None and ls is None:
+            line_options["linestyle"] = "-"
+        if linestyle is not None or ls is not None:
+            line_options["linestyle"] = linestyle if linestyle is not None else ls
+        if chosen_marker is not None:
+            line_options["marker"] = chosen_marker
+        ax.plot(xvals, yvals, **line_options)
+        if lower is not None and upper is not None:
+            band_options = dict(err_kws or {})
+            band_options.setdefault("color", colour)
+            band_options.setdefault("alpha", 0.2)
+            ax.fill_between(xvals, lower, upper, **band_options)
+    if grouped and legend is not False:
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    return ax
 
 
 def _heatmap_labels(data: Any, labels: Any, count: int, attr: str,

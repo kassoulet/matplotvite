@@ -143,6 +143,88 @@ def test_kdeplot_validates_inputs():
         plt.kdeplot([1.0], [2.0])
 
 
+def test_lineplot_estimates_repeated_x_and_draws_ci_band():
+    rng = np.random.default_rng(4)
+    x = np.repeat(np.arange(5.0), 8)
+    y = 2.0 * x + rng.normal(size=x.size)
+    fig, ax = plt.subplots()
+    result = plt.lineplot(x, y, ax=ax, color="red", label="mean", seed=7)
+    assert result is ax and len(ax.lines) == 1 and len(ax.bands) == 1
+    line = ax.lines[0]
+    assert line["label"] == "mean" and line["color"] == "#ff0000"
+    xs = np.asarray(line["x"], dtype=float)
+    ys = np.asarray(line["y"], dtype=float)
+    assert xs.tolist() == [0.0, 1.0, 2.0, 3.0, 4.0]
+    for index, value in enumerate(xs):
+        assert ys[index] == pytest.approx(y[x == value].mean())
+    band = ax.bands[0]
+    assert band["color"] == "#ff0000" and band["alpha"] == pytest.approx(0.2)
+    band_y = np.asarray(band["y"], dtype=float)
+    assert band_y.min() < ys.min() and band_y.max() > ys.max()
+    # The same seed gives the same bootstrap band.
+    fig2, ax2 = plt.subplots()
+    plt.lineplot(x, y, ax=ax2, color="red", seed=7)
+    assert np.asarray(ax2.bands[0]["y"]).tolist() == band_y.tolist()
+    # Median estimates, unsorted x order and a hidden band.
+    fig3, ax3 = plt.subplots()
+    plt.lineplot([2.0, 1.0, 2.0, 1.0], [4.0, 1.0, 8.0, 5.0], ax=ax3,
+                 estimator="median", sort=False, errorbar=None)
+    assert np.asarray(ax3.lines[0]["x"]).tolist() == [2.0, 1.0]
+    assert np.asarray(ax3.lines[0]["y"]).tolist() == [6.0, 3.0]
+    assert len(ax3.bands) == 0
+
+
+def test_lineplot_hue_style_palette_and_legend():
+    x = np.repeat(np.arange(4.0), 6)
+    y = np.tile(np.arange(6.0), 4)
+    data = {
+        "x": x,
+        "y": y,
+        "group": ["a" if index % 2 == 0 else "b" for index in range(x.size)],
+        "kind": ["s1" if index % 3 == 0 else "s2" for index in range(x.size)],
+    }
+    fig, ax = plt.subplots()
+    plt.lineplot("x", "y", data=data, hue="group", style="kind",
+                 palette=["red", "blue"], ax=ax, seed=1)
+    assert len(ax.lines) == 4 and len(ax.bands) == 4
+    labels = {line["label"] for line in ax.lines}
+    assert labels == {"a, s1", "a, s2", "b, s1", "b, s2"}
+    assert {line["color"] for line in ax.lines} == {"#ff0000", "#0000ff"}
+    assert len({line["linestyle"] for line in ax.lines}) == 2
+    assert ax.legend_title == "group"
+    # Missing values are dropped before grouping, and x defaults to the index.
+    fig2, ax2 = plt.subplots()
+    plt.lineplot(y=[1.0, 3.0, 5.0], ax=ax2, errorbar=None)
+    assert np.asarray(ax2.lines[0]["x"]).tolist() == [0.0, 1.0, 2.0]
+    assert np.asarray(ax2.lines[0]["y"]).tolist() == [1.0, 3.0, 5.0]
+
+
+def test_lineplot_errorbar_modes_and_validation():
+    x = np.repeat([0.0, 1.0], 4)
+    y = np.array([0.0, 2.0, 4.0, 6.0, 10.0, 12.0, 14.0, 16.0])
+    fig, ax = plt.subplots()
+    plt.lineplot(x, y, ax=ax, errorbar=("sd", 1.0))
+    line_y = np.asarray(ax.lines[0]["y"], dtype=float)
+    band_y = np.asarray(ax.bands[0]["y"], dtype=float)
+    assert line_y.tolist() == [3.0, 13.0]
+    assert band_y.max() - band_y.min() > 4.0
+    fig2, ax2 = plt.subplots()
+    plt.lineplot(x, y, ax=ax2, ci=90, n_boot=50, seed=0)
+    assert len(ax2.bands) == 1
+    with pytest.raises(ValueError, match="same length"):
+        plt.lineplot([1.0, 2.0], [1.0])
+    with pytest.raises(ValueError, match="needs y data"):
+        plt.lineplot([1.0, 2.0])
+    with pytest.raises(ValueError, match="unsupported estimator"):
+        plt.lineplot(x, y, estimator="nope")
+    with pytest.raises(ValueError, match="unsupported errorbar"):
+        plt.lineplot(x, y, errorbar="nope")
+    with pytest.raises(ValueError, match="unsupported err_style"):
+        plt.lineplot(x, y, err_style="bars")
+    with pytest.raises(ValueError, match="hue must have one value"):
+        plt.lineplot(x, y, hue=["a"])
+
+
 def test_heatmap_draws_image_labels_annotations_and_grid():
     values = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
     fig, ax = plt.subplots()

@@ -11,6 +11,7 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Added
 
+- `lineplot(x, y, data=, hue=, style=, estimator=, errorbar=, ci=, n_boot=, seed=, sort=, ...)` draws a line through repeated-x estimates with a bootstrap confidence band. The default estimator is the mean and the default band is a 95% CI; `errorbar=("sd", 1)`/`("se", 1)`/`None` and `ci=` select other intervals, and `n_boot`/`seed` control resampling. `hue` splits the data into coloured, labelled groups, `style` cycles dash patterns and markers, `palette` names a colormap, and `sort=False` keeps first-appearance order.
 - Default subplot layout now matches Matplotlib. `GridSpec` and `subplots` use Matplotlib's default margins (`left=0.125`, `right=0.9`, `bottom=0.11`, `top=0.88`) and spacing (`wspace=0.2`, `hspace=0.2`), and `ax.get_position()` returns the real subplot cell instead of the whole figure. The ruviz backend places the plotting area on that exact figure-fraction box, so axes keep the same relative size and position when the figure size, dpi or aspect ratio changes. `subplots_adjust` now starts from the current subplot parameters, and `GridSpec` spacing follows Matplotlib's formula for equal and unequal ratios. Scatter markers include the default one-point edge in their size, and long legend labels shrink to stay inside their box.
 - The ruviz backend has release wheels in a separate `matplotvite-ruviz`
   distribution. They cover the same stable-ABI and free-threaded platforms as

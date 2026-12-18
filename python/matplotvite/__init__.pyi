@@ -476,6 +476,8 @@ def kdeplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, h
 
 def heatmap(data: Any, *, vmin: Any = None, vmax: Any = None, cmap: Any = None, center: Any = None, robust: Any = False, annot: Any = None, fmt: Any = '.2g', annot_kws: Any = None, linewidths: Any = 0.0, linecolor: Any = 'white', cbar: Any = True, cbar_kws: Any = None, cbar_ax: Any = None, square: Any = False, xticklabels: Any = 'auto', yticklabels: Any = 'auto', mask: Any = None, ax: Any = None, **kwargs: Any) -> Any: ...
 
+def lineplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None, *, hue: Any = None, style: Any = None, color: Any = None, palette: Any = None, estimator: Any = 'mean', errorbar: Any = ('ci', 95), ci: Any = None, n_boot: Any = 1000, seed: Any = None, sort: Any = True, err_style: Any = 'band', err_kws: Any = None, marker: Any = None, markers: Any = None, dashes: Any = None, linestyle: Any = None, ls: Any = None, linewidth: Any = None, lw: Any = None, alpha: Any = None, label: Any = None, legend: Any = True, **kwargs: Any) -> Any: ...
+
 
 # Remaining public exports. These keep the full __all__ surface visible to type
 # checkers; the renderer-facing classes and functions above carry detailed types.
