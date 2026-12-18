@@ -522,6 +522,146 @@ def test_pointplot_lines_markers_error_bars_and_orientation():
         plt.pointplot(data=data, x="cat", y="val", estimator="nope")
 
 
+def test_histplot_statistics_stacking_dodge_and_fill():
+    x = [0.5, 1.5, 2.5, 3.5, 1.5, 2.5, 3.5, 3.7]
+    hue = ["a"] * 4 + ["b"] * 4
+    options = dict(x="val", hue="group", data={"val": x, "group": hue},
+                   bins=4, binrange=(0, 4), palette=["red", "blue"])
+    fig, ax = plt.subplots()
+    result = plt.histplot(**options, ax=ax)
+    assert result is ax and len(ax.bars) == 2
+    assert [bar["colors"][0] for bar in ax.bars] == ["#ff0000", "#0000ff"]
+    assert [bar["height"].tolist() for bar in ax.bars] == [
+        [1.0, 1.0, 1.0, 1.0], [0.0, 1.0, 1.0, 2.0]]
+    assert ax.legend_title == "group" and ax.get_legend() is not None
+    assert ax.get_ylabel() == "Count"
+    fig2, ax2 = plt.subplots()
+    plt.histplot(**options, stat="density", ax=ax2)
+    widths = np.asarray(ax2.bars[0]["width"], dtype=float)
+    total_area = sum(float(np.sum(np.asarray(bar["height"]) * widths))
+                     for bar in ax2.bars)
+    assert total_area == pytest.approx(1.0)
+    fig3, ax3 = plt.subplots()
+    plt.histplot(**options, stat="probability", common_norm=False, ax=ax3)
+    assert sum(float(np.sum(bar["height"])) for bar in ax3.bars) == 2.0
+    fig4, ax4 = plt.subplots()
+    plt.histplot(**options, stat="percent", cumulative=True, ax=ax4)
+    assert [bar["height"][-1] for bar in ax4.bars] == pytest.approx(
+        [50.0, 50.0])
+    # Stacking puts the second group on top of the first, and fill makes every
+    # bin reach height 1.
+    fig5, ax5 = plt.subplots()
+    plt.histplot(x=x, hue=hue, bins=4, binrange=(0, 4), multiple="stack",
+                 ax=ax5)
+    assert np.asarray(ax5.bars[1]["bottom"]).tolist() == [
+        1.0, 1.0, 1.0, 1.0]
+    fig6, ax6 = plt.subplots()
+    plt.histplot(x=x, hue=hue, bins=4, binrange=(0, 4), multiple="fill",
+                 ax=ax6)
+    tops = np.asarray(ax6.bars[0]["bottom"]) + np.asarray(ax6.bars[0]["height"])
+    tops += np.asarray(ax6.bars[1]["height"])
+    assert tops == pytest.approx([1.0, 1.0, 1.0, 1.0])
+    assert ax6.get_ylabel() == "Proportion"
+    assert np.asarray(ax6.bars[0]["height"])[3] == pytest.approx(1.0 / 3.0)
+    # Dodge places the hue bars side by side inside each bin.
+    fig7, ax7 = plt.subplots()
+    plt.histplot(x=x, hue=hue, bins=4, binrange=(0, 4), multiple="dodge",
+                 shrink=1.0, ax=ax7)
+    assert ax7.bars[0]["width"][0] == pytest.approx(0.5)
+    left_a = float(ax7.bars[0]["left"][0])
+    left_b = float(ax7.bars[1]["left"][0])
+    assert left_b - left_a == pytest.approx(0.5)
+    # Horizontal orientation and wide-form data work too.
+    fig8, ax8 = plt.subplots()
+    plt.histplot(y=[1.0, 2.0, 2.0, 3.0], bins=2, ax=ax8)
+    assert len(ax8.bars) == 1 and ax8.bars[0]["vertical"] is False
+    fig9, ax9 = plt.subplots()
+    plt.histplot(data={"A": [1.0, 2.0, 2.0, 3.0], "B": [2.0, 3.0, 3.0, 4.0]},
+                 bins=3, stat="probability", ax=ax9)
+    assert len(ax9.bars) == 2 and ax9.get_legend() is not None
+    fig.savefig(format="png")
+
+
+def test_histplot_validates_inputs():
+    with pytest.raises(ValueError, match="needs data, x or y"):
+        plt.histplot()
+    with pytest.raises(ValueError, match="not both x and y"):
+        plt.histplot(x=[1.0, 2.0], y=[1.0, 2.0])
+    with pytest.raises(ValueError, match="x must be numeric"):
+        plt.histplot(x=["a", "b"])
+    with pytest.raises(ValueError, match="unsupported stat"):
+        plt.histplot(x=[1.0, 2.0], stat="nope")
+    with pytest.raises(ValueError, match="unsupported element"):
+        plt.histplot(x=[1.0, 2.0], element="step")
+    with pytest.raises(ValueError, match="unsupported multiple"):
+        plt.histplot(x=[1.0, 2.0], multiple="nope")
+    with pytest.raises(ValueError, match="shrink must be in"):
+        plt.histplot(x=[1.0, 2.0], shrink=0)
+    with pytest.raises(ValueError, match="binwidth must be positive"):
+        plt.histplot(x=[1.0, 2.0], binwidth=0)
+    with pytest.raises(ValueError, match="binrange must be"):
+        plt.histplot(x=[1.0, 2.0], binrange=(1.0, 1.0))
+    with pytest.raises(ValueError, match="weights must match"):
+        plt.histplot(x=[1.0, 2.0], weights=[1.0])
+    with pytest.raises(ValueError, match="hue must have one value"):
+        plt.histplot(x=[1.0, 2.0], hue=["a"])
+
+
+def test_ecdfplot_statistics_hue_weights_and_orientation():
+    x = [3.0, 1.0, 2.0, 2.0]
+    fig, ax = plt.subplots()
+    result = plt.ecdfplot(x=x, ax=ax)
+    assert result is ax and len(ax.lines) == 1
+    line = ax.lines[0]
+    assert np.asarray(line["x"], dtype=float).tolist() == [1.0, 2.0, 2.0, 3.0]
+    assert np.asarray(line["y"], dtype=float).tolist() == pytest.approx(
+        [0.25, 0.5, 0.75, 1.0])
+    assert line["linestyle"] == "-"
+    for stat, last in (("count", 4.0), ("percent", 100.0),
+                       ("probability", 1.0)):
+        fig2, ax2 = plt.subplots()
+        plt.ecdfplot(x=x, stat=stat, ax=ax2)
+        assert float(ax2.lines[0]["y"][-1]) == pytest.approx(last)
+    fig3, ax3 = plt.subplots()
+    plt.ecdfplot(x=x, complementary=True, ax=ax3)
+    ys = np.asarray(ax3.lines[0]["y"], dtype=float)
+    assert ys[-1] == pytest.approx(0.0) and ys[0] == pytest.approx(0.75)
+    fig4, ax4 = plt.subplots()
+    plt.ecdfplot(x=[1.0, 2.0], weights=[1.0, 3.0], ax=ax4)
+    assert np.asarray(ax4.lines[0]["y"], dtype=float).tolist() == pytest.approx(
+        [0.25, 1.0])
+    # Hue groups get one coloured labelled curve and a legend.
+    fig5, ax5 = plt.subplots()
+    plt.ecdfplot(data={"x": [1.0, 2.0, 3.0, 2.0, 3.0, 4.0],
+                       "grp": ["a", "a", "a", "b", "b", "b"]},
+                 x="x", hue="grp", stat="count",
+                 palette=["red", "blue"], ax=ax5)
+    assert len(ax5.lines) == 2
+    assert [line["label"] for line in ax5.lines] == ["a", "b"]
+    assert [line["color"] for line in ax5.lines] == ["#ff0000", "#0000ff"]
+    assert ax5.legend_title == "grp" and ax5.get_legend() is not None
+    assert float(ax5.lines[0]["y"][-1]) == pytest.approx(3.0)
+    # y= numeric draws a horizontal curve, and wide-form data draws one per
+    # column.
+    fig6, ax6 = plt.subplots()
+    plt.ecdfplot(y=[1.0, 2.0, 3.0], ax=ax6)
+    assert np.asarray(ax6.lines[0]["x"], dtype=float).tolist() == pytest.approx(
+        [1.0 / 3.0, 2.0 / 3.0, 1.0])
+    assert np.asarray(ax6.lines[0]["y"], dtype=float).tolist() == [1.0, 2.0, 3.0]
+    fig7, ax7 = plt.subplots()
+    plt.ecdfplot(data={"A": [1.0, 2.0], "B": [2.0, 3.0]}, ax=ax7)
+    assert len(ax7.lines) == 2 and ax7.get_legend() is not None
+    fig.savefig(format="png")
+    with pytest.raises(ValueError, match="needs data, x or y"):
+        plt.ecdfplot()
+    with pytest.raises(ValueError, match="unsupported stat"):
+        plt.ecdfplot(x=[1.0, 2.0], stat="density")
+    with pytest.raises(ValueError, match="x must be numeric"):
+        plt.ecdfplot(x=["a", "b"])
+    with pytest.raises(ValueError, match="weights must match"):
+        plt.ecdfplot(x=[1.0, 2.0], weights=[1.0, 2.0, 3.0])
+
+
 def test_regplot_drops_non_finite_pairs_and_validates():
     x = np.array([0.0, 1.0, np.nan, 2.0, 3.0])
     y = np.array([1.0, 3.0, 5.0, np.nan, 7.0])

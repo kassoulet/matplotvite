@@ -269,7 +269,7 @@
 - [x] Point estimates with error bars (`pointplot`, `barplot`) — `barplot` draws estimator bars with bootstrap CI/`sd`/`se` error bars, hue dodging, palette/color saturation, horizontal orientation and `err_kws`; `pointplot` joins category estimates with markers and capped error bars, with hue lines, dodging and orientation
 
 ### Distribution and composition (~16 examples)
-- [ ] Histogram and ECDF statistics (`stat=count/density/probability`) with stacked and `multiple=dodge/fill` bars
+- [x] Histogram and ECDF statistics (`stat=count/density/probability`) with stacked and `multiple=dodge/fill` bars — `histplot` supports count/density/probability/percent/frequency stats, weighted and wide-form samples, `multiple=layer/stack/dodge/fill`, cumulative bins, horizontal orientation and hue legends; `ecdfplot` draws cumulative step curves with proportion/count/percent stats, complementary curves, weights, hue groups and wide-form data
 - [x] Annotated matrices for `heatmap` — `pcolormesh` with per-cell text and diverging colour maps. `heatmap` draws the grid over `imshow`, writes per-cell `annot` text with adaptive contrast, masks cells, draws cell borders and a colour bar, centres a diverging scale with `center=`, and reads tick labels from DataFrames
 - [x] KDE curves on arbitrary axes (`kdeplot`) including bivariate contours — univariate density or cumulative curves with `fill=`, and bivariate density contours with `levels=`/`thresh=`; `hue=` draws one coloured, labelled group per level with a palette from a colormap name or colour list
 

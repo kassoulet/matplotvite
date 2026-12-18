@@ -1273,6 +1273,314 @@ def pointplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
     return ax
 
 
+def _distribution_input(x: Any, y: Any, data: Any, hue: Any, orient: Any,
+                        weights: Any, name: str) -> tuple[Any, Any, Any, Any, bool, bool]:
+    """Resolve numeric samples, group keys, weights, orientation and grouping."""
+    horizontal = False
+    grouped = False
+    if x is None and y is None:
+        if data is None:
+            raise ValueError(f"{name} needs data, x or y")
+        if hasattr(data, "keys") and callable(data.keys):
+            keys = list(data.keys())
+            arrays = [_as_f64(data[key]) for key in keys]
+            if not arrays:
+                raise ValueError(f"{name} needs at least one dataset")
+            if len({arr.size for arr in arrays}) != 1:
+                raise ValueError("all data columns must have the same length")
+            vals = np.concatenate(arrays)
+            group_keys = np.concatenate([
+                np.full(arr.size, key, dtype=object)
+                for key, arr in zip(keys, arrays)])
+            grouped = len(keys) > 1
+        else:
+            arr = np.asarray(data, dtype=float)
+            if arr.ndim == 1:
+                vals = arr.astype(float)
+                group_keys = np.zeros(vals.size, dtype=object)
+            elif arr.ndim == 2:
+                vals = arr.reshape(-1).astype(float)
+                group_keys = np.repeat(
+                    np.arange(arr.shape[1], dtype=object), arr.shape[0])
+                grouped = arr.shape[1] > 1
+            else:
+                raise ValueError(
+                    f"{name} data must be one or two dimensional")
+    else:
+        raw_x = _resolve_raw(x, data, "x") if x is not None else None
+        raw_y = _resolve_raw(y, data, "y") if y is not None else None
+        if raw_x is not None and raw_y is not None:
+            raise ValueError(f"{name} takes one numeric variable, not both x and y")
+        if raw_x is not None:
+            is_num, vals = _numeric_column(raw_x)
+            if not is_num:
+                raise ValueError("x must be numeric")
+        else:
+            is_num, vals = _numeric_column(raw_y)
+            if not is_num:
+                raise ValueError("y must be numeric")
+            horizontal = True
+        if orient is not None:
+            option = str(orient).lower()
+            if option in ("h", "horizontal"):
+                horizontal = True
+            elif option in ("v", "vertical"):
+                horizontal = False
+            else:
+                raise ValueError(f"unsupported orient: {orient!r}")
+        if hue is not None:
+            raw_hue = _resolve_raw(hue, data, "hue")
+            if raw_hue.size != vals.size:
+                raise ValueError("hue must have one value per data point")
+            group_keys = np.empty(vals.size, dtype=object)
+            for index, value in enumerate(raw_hue):
+                group_keys[index] = _hue_key(value)
+            grouped = True
+        else:
+            group_keys = np.zeros(vals.size, dtype=object)
+    w = None
+    if weights is not None:
+        if isinstance(weights, str) and data is not None:
+            weights = data[weights]
+        w = _as_f64(weights)
+        if w.size != vals.size:
+            raise ValueError("weights must match the sample size")
+    keep = np.isfinite(vals)
+    keep &= np.asarray([key is not None for key in group_keys], dtype=bool)
+    if w is not None:
+        keep &= np.isfinite(w)
+    if not keep.any():
+        raise ValueError(f"{name} needs at least one finite value")
+    return (vals[keep], group_keys[keep],
+            None if w is None else w[keep], horizontal, grouped,
+            hue is not None)
+
+
+def _hist_stat(counts: Any, widths: Any, total: float, stat: Any) -> Any:
+    """Scale raw bin counts to the requested histogram statistic."""
+    name = str(stat).lower()
+    if name == "count":
+        return counts
+    if name == "frequency":
+        return counts / widths if np.all(widths > 0.0) else counts
+    safe_total = total if total != 0.0 else 1.0
+    if name == "density":
+        return counts / (safe_total * widths)
+    if name in ("probability", "proportion"):
+        return counts / safe_total
+    if name == "percent":
+        return 100.0 * counts / safe_total
+    raise ValueError(f"unsupported stat: {stat!r}")
+
+
+def histplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+             *, hue: Any = None, hue_order: Any = None, weights: Any = None,
+             stat: Any = "count", bins: Any = "auto", binwidth: Any = None,
+             binrange: Any = None, cumulative: Any = False,
+             common_norm: Any = True, multiple: Any = "layer",
+             element: Any = "bars", shrink: Any = 1.0, color: Any = None,
+             palette: Any = None, alpha: Any = None, edgecolor: Any = None,
+             linewidth: Any = None, orient: Any = None, legend: Any = True,
+             label: Any = None, **kwargs: Any) -> Any:
+    """Draw a seaborn-style histogram with selectable statistics.
+
+    `x` (or `y`, for horizontal bars) is the numeric sample; column names are
+    read from `data`. Wide-form `data` (a mapping or 2-D array) draws one
+    histogram per column. `stat` picks the bin values: `"count"` (default),
+    `"density"` (integrates to 1), `"probability"`/`"proportion"` (sums to 1),
+    `"percent"` or `"frequency"` (counts per unit width). `bins`,
+    `binwidth`, `binrange` and `cumulative` control the binning, and
+    `common_norm=True` normalizes density/probability across all hue groups.
+
+    `hue` splits the sample into coloured, labelled groups. `multiple`
+    places them as `"layer"` (default), `"stack"`, `"dodge"` side by side or
+    `"fill"` stacked to unit height per bin. `element` accepts `"bars"`,
+    `shrink`, `alpha`, `edgecolor`, `linewidth`, `palette` and `color` style
+    the bars. The drawing axes defaults to the current axes when `ax` is
+    None.
+    """
+    if element != "bars":
+        raise ValueError(f"unsupported element: {element!r}")
+    if multiple not in ("layer", "stack", "dodge", "fill"):
+        raise ValueError(f"unsupported multiple: {multiple!r}")
+    if not 0.0 < float(shrink) <= 1.0:
+        raise ValueError("shrink must be in (0, 1]")
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    vals, group_keys, w, horizontal, grouped, has_hue = _distribution_input(
+        x, y, data, hue, orient, weights, "histplot")
+    groups = _ordered_groups(group_keys, hue_order)
+    if not groups:
+        raise ValueError("histplot needs at least one group")
+    masks = _masks(group_keys, groups)
+    if binrange is not None:
+        if len(binrange) != 2 or float(binrange[0]) >= float(binrange[1]):
+            raise ValueError("binrange must be (low, high) with low < high")
+        lo, hi = float(binrange[0]), float(binrange[1])
+    else:
+        lo, hi = float(vals.min()), float(vals.max())
+    if binwidth is not None:
+        step = float(binwidth)
+        if step <= 0.0:
+            raise ValueError("binwidth must be positive")
+        if hi <= lo:
+            lo, hi = lo - step / 2.0, hi + step / 2.0
+        count = max(int(np.ceil((hi - lo) / step - 1e-12)), 1)
+        edges = lo + step * np.arange(count + 1)
+    else:
+        edges = np.histogram_bin_edges(vals, bins=bins,
+                                       range=(lo, hi) if binrange is not None else None)
+    widths = np.diff(edges)
+    centres = (edges[:-1] + edges[1:]) / 2.0
+    counts = []
+    totals = []
+    for mask in masks:
+        group_weights = None if w is None else w[mask]
+        count, _ = np.histogram(vals[mask], bins=edges,
+                                weights=group_weights)
+        counts.append(np.asarray(count, dtype=float))
+        totals.append(float(count.sum()))
+    global_total = float(np.sum(totals)) if common_norm else None
+    heights = []
+    for count, total in zip(counts, totals):
+        norm_total = global_total if global_total is not None else total
+        heights.append(_hist_stat(count, widths, norm_total, stat))
+    if multiple == "fill":
+        column_totals = np.sum(heights, axis=0)
+        column_totals = np.where(column_totals == 0.0, 1.0, column_totals)
+        heights = [values / column_totals for values in heights]
+    if cumulative:
+        if str(stat).lower() == "density":
+            heights = [np.cumsum(count) / (total if total else 1.0)
+                       for count, total in zip(counts, totals)]
+        else:
+            heights = [np.cumsum(values) for values in heights]
+    colours = _kde_colours(ax, groups, palette, color)
+    group_count = len(groups)
+    if multiple == "dodge":
+        width = widths * float(shrink) / group_count
+    else:
+        width = widths * float(shrink)
+    if alpha is None and multiple == "layer" and grouped:
+        alpha = 0.5
+    running = np.zeros(len(centres), dtype=float)
+    for g in range(group_count):
+        values = heights[g]
+        colour = colours[g]
+        group_label = _group_name(groups[g]) if grouped else label
+        bar_options = dict(kwargs)
+        if alpha is not None:
+            bar_options["alpha"] = alpha
+        if edgecolor is not None:
+            bar_options["edgecolor"] = edgecolor
+        if linewidth is not None:
+            bar_options["linewidth"] = linewidth
+        if group_label is not None and group_label != "":
+            bar_options["label"] = group_label
+        if multiple == "dodge":
+            offset = (g - (group_count - 1) / 2.0) * width
+            positions = centres + offset
+        else:
+            positions = centres
+        bottom = running if multiple in ("stack", "fill") else None
+        if horizontal:
+            ax.barh(positions, values, height=width, left=bottom,
+                    color=colour, **bar_options)
+        else:
+            ax.bar(positions, values, width=width, bottom=bottom,
+                   color=colour, **bar_options)
+        if multiple in ("stack", "fill"):
+            running = running + values
+    axis_label = {"count": "Count", "frequency": "Frequency",
+                  "density": "Density", "probability": "Probability",
+                  "proportion": "Proportion", "percent": "Percent"}
+    label_text = ("Proportion" if multiple == "fill"
+                  else axis_label.get(str(stat).lower()))
+    if label_text is not None:
+        if horizontal:
+            ax.set_xlabel(label_text)
+        else:
+            ax.set_ylabel(label_text)
+    if has_hue and legend is not False:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    elif grouped and legend is not False:
+        ax.legend()
+    return ax
+
+
+def ecdfplot(x: Any = None, y: Any = None, data: Any = None, ax: Any = None,
+             *, hue: Any = None, hue_order: Any = None, weights: Any = None,
+             stat: Any = "proportion", complementary: Any = False,
+             orient: Any = None, color: Any = None, palette: Any = None,
+             legend: Any = True, label: Any = None, **kwargs: Any) -> Any:
+    """Draw an empirical cumulative distribution step curve.
+
+    `x` (or `y`, for horizontal orientation) is the numeric sample, and
+    column names are read from `data`; wide-form `data` draws one curve per
+    column. `stat` selects the cumulative value: `"proportion"` (default,
+    also accepted as `"probability"`), `"count"` or `"percent"`.
+    `complementary=True` draws the survival function (one minus the ECDF),
+    and `weights` gives one weight per observation. `hue` splits the sample
+    into coloured, labelled curves. The drawing axes defaults to the current
+    axes when `ax` is None.
+    """
+    name = str(stat).lower()
+    if name == "probability":
+        name = "proportion"
+    if name not in ("proportion", "count", "percent"):
+        raise ValueError(f"unsupported stat: {stat!r}")
+    if ax is None:
+        from ._pyplot import gca
+        ax = gca()
+    vals, group_keys, w, horizontal, grouped, has_hue = _distribution_input(
+        x, y, data, hue, orient, weights, "ecdfplot")
+    groups = _ordered_groups(group_keys, hue_order)
+    if not groups:
+        raise ValueError("ecdfplot needs at least one group")
+    masks = _masks(group_keys, groups)
+    colours = _kde_colours(ax, groups, palette, color)
+    for g, (group, mask) in enumerate(zip(groups, masks)):
+        group_values = vals[mask]
+        order = np.argsort(group_values, kind="stable")
+        xs = group_values[order]
+        if w is not None:
+            cumulative = np.cumsum(w[mask][order])
+        else:
+            cumulative = np.arange(1, xs.size + 1, dtype=float)
+        total = float(cumulative[-1]) if cumulative[-1] != 0.0 else 1.0
+        if name == "proportion":
+            ys = cumulative / total
+        elif name == "percent":
+            ys = 100.0 * cumulative / total
+        else:
+            ys = cumulative
+        if complementary:
+            ys = ys[-1] - ys
+        group_label = _group_name(group) if grouped else label
+        line_options = dict(kwargs)
+        line_options["color"] = colours[g]
+        if group_label is not None and group_label != "":
+            line_options["label"] = group_label
+        if horizontal:
+            ax.step(ys, xs, where="post", **line_options)
+        else:
+            ax.step(xs, ys, where="post", **line_options)
+    if has_hue and legend is not False:
+        title = hue if isinstance(hue, str) else None
+        if title is not None:
+            ax.legend(title=title)
+        else:
+            ax.legend()
+    elif grouped and legend is not False:
+        ax.legend()
+    return ax
+
+
 def _heatmap_labels(data: Any, labels: Any, count: int, attr: str,
                      name: str) -> list[Any]:
     """Tick labels for one heatmap axis: names from data, `True` or a list."""

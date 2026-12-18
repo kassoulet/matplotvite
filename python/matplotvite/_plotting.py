@@ -561,7 +561,9 @@ from ._facets import (
 
 from ._families import (
     barplot,
+    ecdfplot,
     heatmap,
+    histplot,
     kdeplot,
     lineplot,
     pointplot,
