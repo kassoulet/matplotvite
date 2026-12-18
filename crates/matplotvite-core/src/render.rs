@@ -464,6 +464,44 @@ mod tests {
 
     #[cfg(feature = "ruviz")]
     #[test]
+    fn ruviz_dense_scatter_constant_arrays_match_one_element() {
+        let n = 5_000;
+        let make = |sizes: Vec<f64>, colors: Vec<Color>| {
+            let mut panel = smoke_panel();
+            panel.series.clear();
+            panel.x.lim = Some((0.0, 1.0));
+            panel.y.lim = Some((0.0, 1.0));
+            panel.scatter.push(Scatter {
+                x: (0..n)
+                    .map(|i| i as f64 / n as f64)
+                    .collect::<Vec<_>>()
+                    .into(),
+                y: (0..n)
+                    .map(|i| (i % 97) as f64 / 97.0)
+                    .collect::<Vec<_>>()
+                    .into(),
+                sizes: sizes.into(),
+                values: None,
+                cmap: Cmap::parse("viridis"),
+                clim: None,
+                colors,
+                marker: Marker::Circle,
+                alpha: 0.6,
+                label: String::new(),
+                key: 0,
+            });
+            render_figure((200, 150), (1, 1), &[panel], smoke_options("png"))
+                .expect("ruviz dense scatter renders")
+        };
+        let full = make(vec![36.0; n], vec![Color::parse("blue"); n]);
+        let single = make(vec![36.0], vec![Color::parse("blue")]);
+        let empty = make(Vec::new(), Vec::new());
+        assert_eq!(full, single);
+        assert_ne!(empty, single);
+    }
+
+    #[cfg(feature = "ruviz")]
+    #[test]
     fn ruviz_hidden_line_draws_markers_only() {
         let mut panel = smoke_panel();
         panel.series.clear();

@@ -803,6 +803,18 @@ pub(super) fn dense_scatter_svg(
     };
     let x_log = p.x.log;
     let y_log = p.y.log;
+    // Linear axes need no per-point scale transform: map the data value with
+    // the same affine steps as `map_x`/`map_y` directly in the loop.
+    let linear =
+        |spec: &crate::model::AxisSpec| !spec.log && !spec.symlog && !spec.logit && !spec.asinh;
+    let linear_x = linear(&p.x);
+    let linear_y = linear(&p.y);
+    let x_span = axes.x.chart.1 - axes.x.chart.0;
+    let y_span = axes.y.chart.1 - axes.y.chart.0;
+    let x_affine = x_span.abs() > f64::EPSILON;
+    let y_affine = y_span.abs() > f64::EPSILON;
+    let (x_low, x_width) = (axes.x.chart.0, area.width);
+    let (y_low, y_height, y_bottom) = (axes.y.chart.0, area.height, area.bottom());
     for sc in &p.scatter {
         let xs = sc.x.as_array();
         let ys = sc.y.as_array();
@@ -822,17 +834,36 @@ pub(super) fn dense_scatter_svg(
         let circle = matches!(sc.marker, Marker::None | Marker::Circle);
         let radius_of = |size: f64| (size.max(0.0).sqrt() * 0.5 * dpi / 72.0).max(0.5);
         // Most scatters use one marker size and one colour: compute them once
-        // instead of once per point (a million points is not unusual).
+        // instead of once per point (a million points is not unusual). The
+        // Python layer expands a scalar `s` to a full constant array, so check
+        // for equal values as well as a one-element array.
         let fixed_radius = match sizes.len() {
             0 => Some(radius_of(36.0)),
             1 => Some(radius_of(sizes[0])),
-            _ => None,
+            _ => {
+                let first = sizes[0];
+                sizes
+                    .iter()
+                    .all(|&size| size == first)
+                    .then(|| radius_of(first))
+            }
         };
-        let fixed_color = if sc.colors.is_empty() && values.is_none() {
-            Some(RGBAColor(31, 119, 180, 1.0).mix(alpha))
+        let fixed_base = if values.is_none() {
+            match sc.colors.len() {
+                0 => Some(RGBAColor(31, 119, 180, 1.0)),
+                1 => Some(sc.colors[0].rgba()),
+                _ => {
+                    let first = sc.colors[0].rgba();
+                    sc.colors
+                        .iter()
+                        .all(|color| color.rgba() == first)
+                        .then_some(first)
+                }
+            }
         } else {
             None
         };
+        let fixed_color = fixed_base.map(|base| base.mix(alpha));
         for i in 0..n {
             let (xv, yv) = (xs[i], ys[i]);
             if !xv.is_finite() || !yv.is_finite() || (x_log && xv <= 0.0) || (y_log && yv <= 0.0) {
@@ -870,7 +901,13 @@ pub(super) fn dense_scatter_svg(
                     radius_of(size)
                 }
             };
-            let (px, py) = map(xv, yv);
+            let (px, py) = if linear_x && linear_y {
+                let tx = if x_affine { (xv - x_low) / x_span } else { 0.5 };
+                let ty = if y_affine { (yv - y_low) / y_span } else { 0.5 };
+                (area.left + tx * x_width, y_bottom - ty * y_height)
+            } else {
+                map(xv, yv)
+            };
             if !px.is_finite() || !py.is_finite() {
                 continue;
             }
