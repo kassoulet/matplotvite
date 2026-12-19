@@ -756,6 +756,12 @@ pub(crate) fn svg_bounds(svg: &str, (w, h): (u32, u32)) -> Option<Bbox> {
     Some((x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
+/// One clipped group, in document order, and whether its clip can be kept.
+struct ClipPlan {
+    id: String,
+    drop_it: bool,
+}
+
 /// Rasterise an SVG string via resvg + tiny-skia.
 /// Fonts embedded in `build_fontdb()` are used — no system fonts needed.
 pub fn rasterize(
@@ -767,6 +773,13 @@ pub fn rasterize(
     let tree = {
         let _stage = crate::profile::scope("svg_parse");
         parse_svg(svg)?
+    };
+    let tree = match unclip_covered_groups(svg, &tree) {
+        Some(unclipped) => {
+            let _stage = crate::profile::scope("svg_parse");
+            parse_svg(&unclipped)?
+        }
+        None => tree,
     };
     let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("failed to allocate pixmap")?;
     if !transparent {
@@ -781,6 +794,113 @@ pub fn rasterize(
         );
     }
     Ok(pixmap)
+}
+
+/// Remove `clip-path` from groups whose content already sits inside the clip.
+///
+/// resvg renders every group with a clip path into its own layer and applies
+/// the clip as a full-frame mask, even when the clip removes nothing. That
+/// costs a few milliseconds per panel on a 640x480 canvas. When a group's
+/// stroked extent lies at least a pixel inside a rectangular clip path, the
+/// same pixels come out without the clip, so drop that attribute and return
+/// the edited SVG. Returns `None` when nothing can be dropped, or when the
+/// SVG text does not match the parsed tree.
+fn unclip_covered_groups(svg: &str, tree: &usvg::Tree) -> Option<String> {
+    let mut plan = Vec::new();
+    collect_clip_plan(svg, tree.root(), &mut plan);
+    if !plan.iter().any(|entry| entry.drop_it) {
+        return None;
+    }
+    const PREFIX: &str = " clip-path=\"url(#";
+    let mut out = String::with_capacity(svg.len());
+    let mut cursor = 0usize;
+    let mut index = 0usize;
+    while let Some(rel) = svg[cursor..].find(PREFIX) {
+        let start = cursor + rel;
+        let id_start = start + PREFIX.len();
+        let id_end = id_start + svg[id_start..].find(')')?;
+        let end = id_end + 2;
+        if svg.get(id_end..end)? != ")\"" {
+            return None;
+        }
+        let entry = plan.get(index)?;
+        if entry.id != svg[id_start..id_end] {
+            return None;
+        }
+        out.push_str(&svg[cursor..start]);
+        if !entry.drop_it {
+            out.push_str(&svg[start..end]);
+        }
+        cursor = end;
+        index += 1;
+    }
+    if index != plan.len() {
+        return None;
+    }
+    out.push_str(&svg[cursor..]);
+    Some(out)
+}
+
+/// Record `group`'s own clip (if any) and then its children, in document order.
+fn collect_clip_plan(svg: &str, group: &usvg::Group, plan: &mut Vec<ClipPlan>) {
+    if let Some(clip) = group.clip_path() {
+        plan.push(ClipPlan {
+            id: clip.id().to_string(),
+            drop_it: clip_is_covered(svg, group, clip),
+        });
+    }
+    for node in group.children() {
+        if let usvg::Node::Group(child) = node {
+            collect_clip_plan(svg, child, plan);
+        }
+    }
+}
+
+/// Whether `group` clips to nothing: a plain rectangular clip path, in the
+/// group's own axes, with every stroked pixel at least a pixel inside it.
+fn clip_is_covered(svg: &str, group: &usvg::Group, clip: &usvg::ClipPath) -> bool {
+    if !group.filters().is_empty()
+        || group.mask().is_some()
+        || clip.clip_path().is_some()
+        || !clip.transform().is_identity()
+    {
+        return false;
+    }
+    let Some((x, y, width, height)) = clip_rect(svg, clip.id()) else {
+        return false;
+    };
+    let Some(content) = group.stroke_bounding_box() else {
+        return false;
+    };
+    const MARGIN: f32 = 1.0;
+    content.left() >= x + MARGIN
+        && content.top() >= y + MARGIN
+        && content.right() <= x + width - MARGIN
+        && content.bottom() <= y + height - MARGIN
+}
+
+/// The rectangle of `<clipPath id="id"><rect x y width height/></clipPath>`.
+/// Returns `None` for any other shape, so a non-rectangular clip is never
+/// dropped.
+fn clip_rect(svg: &str, id: &str) -> Option<(f32, f32, f32, f32)> {
+    let open_tag = format!("<clipPath id=\"{id}\">");
+    let start = svg.find(&open_tag)?;
+    let rest = &svg[start + open_tag.len()..];
+    let rest = rest.strip_prefix("<rect ")?;
+    let end = rest.find("/>")?;
+    let (mut x, mut y, mut width, mut height) = (None, None, None, None);
+    for attr in rest[..end].split_whitespace() {
+        let (name, value) = attr.split_once("=")?;
+        let value: f32 = value.trim_matches('"').parse().ok()?;
+        match name {
+            "x" => x = Some(value),
+            "y" => y = Some(value),
+            "width" => width = Some(value),
+            "height" => height = Some(value),
+            _ => return None,
+        }
+    }
+    Some((x?, y?, width?, height?))
 }
 
 /// Encode a pixmap as PNG. This matches `tiny_skia::Pixmap::encode_png`
@@ -1020,5 +1140,45 @@ mod tests {
             "<text>__matplotvite_gid_c_6126623c22__</text>"
         );
         assert_eq!(apply_gid_groups(body), "<g id=\"a&amp;b&lt;&quot;\"></g>");
+    }
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    const CLIP_HEAD: &str = r##"<svg width="20" height="20" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="c"><rect x="2" y="2" width="16" height="16"/></clipPath></defs>"##;
+
+    #[test]
+    fn covered_clip_is_dropped_and_pixels_match() {
+        let group = r##"<g clip-path="url(#c)"><rect x="6" y="6" width="5" height="5" fill="#FF0000"/></g>"##;
+        let clipped = format!("{CLIP_HEAD}{group}</svg>");
+        let plain = format!(
+            "{CLIP_HEAD}{}</svg>",
+            r##"<g><rect x="6" y="6" width="5" height="5" fill="#FF0000"/></g>"##
+        );
+        let tree = parse_svg(&clipped).unwrap();
+        let trimmed = unclip_covered_groups(&clipped, &tree).expect("clip is inside");
+        assert!(!trimmed.contains("clip-path"));
+        let a = rasterize(&clipped, 20, 20, false).unwrap();
+        let b = rasterize(&plain, 20, 20, false).unwrap();
+        assert_eq!(a.data(), b.data());
+    }
+
+    #[test]
+    fn clip_that_cuts_content_is_kept() {
+        let clipped = format!(
+            "{CLIP_HEAD}{}</svg>",
+            r##"<g clip-path="url(#c)"><rect x="0" y="0" width="12" height="12" fill="#FF0000"/></g>"##
+        );
+        let plain = format!(
+            "{CLIP_HEAD}{}</svg>",
+            r##"<g><rect x="0" y="0" width="12" height="12" fill="#FF0000"/></g>"##
+        );
+        let tree = parse_svg(&clipped).unwrap();
+        assert!(unclip_covered_groups(&clipped, &tree).is_none());
+        let a = rasterize(&clipped, 20, 20, false).unwrap();
+        let b = rasterize(&plain, 20, 20, false).unwrap();
+        assert_ne!(a.data(), b.data());
     }
 }

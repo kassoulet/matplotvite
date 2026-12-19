@@ -89,6 +89,20 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
+- A clipped SVG group no longer paints through a rasterisation layer when
+  its content already sits at least a pixel inside the clip. resvg renders
+  every group with a `clip-path` into its own layer and applies the clip as a
+  full-frame mask, which cost about 3 ms of every 640x480 save even when the
+  clip removed nothing. The clip is dropped only for a plain rectangular
+  clip path whose stroked content fits inside it; a group that reaches or
+  crosses the clip keeps it. A 1,000-point line save drops from about 5.5 ms
+  to about 2.7 ms, and a 2x2 subplot grid from about 8.0 ms to 6.6 ms. Plots
+  whose content fills the plot area (images, filled contours, dense scatter
+  markers) keep their clip and their time. Antialiased edges can round
+  slightly differently without the layer: 9 of the 12 profiled PNG cases are
+  byte-identical, the noisy line differs by at most 1 level on 1,488 pixels
+  (RMS 0.05), hexbin by 3 levels on 9,111 pixels (RMS 0.16) and a subplot
+  grid by 16 levels on 2 pixels.
 - Dense scatter layers (65,536 points or more) paint their markers on
   several threads. Each thread fills its own transparent layer and the layers
   composite in chunk order, so the drawing order is the same as one pass. A
