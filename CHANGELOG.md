@@ -189,6 +189,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- A colormap now accepts an integer array as look-up-table indices, as
+  Matplotlib does. `viridis(np.arange(16))` and the `from_levels_and_colors`
+  colour tables in the Matplotlib corpus used to raise `TypeError: type
+  mismatch: from=int64, to=float64`; out-of-range indices clip to the first or
+  last table entry, booleans use entries 0 and 1, and `bytes=True` keeps
+  working. Float input still maps 0-1 as before. The corpus cases
+  `test_axes/test_pcolormesh_alpha` and
+  `test_colorbar/test_colorbar_extend_drawedges` now render instead of failing.
 - Custom dash patterns now render. `linestyle=(offset, (on, off, ...))` is accepted by `plot`, `hlines`/`vlines`, reference lines, `Line2D.set_linestyle`/`set_dashes` and `grid(...)`; the pattern is scaled by line width like Matplotlib and drawn by both backends, including legend swatches. Nonzero offsets raise `NotImplementedError`.
 - Scalar `scatter(s=...)` keeps one marker size instead of expanding it to one value per point, so `get_sizes()` returns a one-element array like Matplotlib and a 1M-point scatter no longer creates, hashes or copies an 8 MB size array (panel payload build about 35.6 → 20.6 ms, plot setup 4.8 → 0.4 ms).
 - `imshow` interpolation now follows Matplotlib: `rcParams["image.interpolation"]` defaults to `auto`, the `classic` style uses `bilinear`, and `matshow`, `pcolormesh`, `hist2d` and `heatmap` stay `nearest`. The ruviz backend resolves `auto`/`antialiased` to nearest for images upsampled more than 3x and filters other images through the raster path, so small interpolated images are no longer flat cells.

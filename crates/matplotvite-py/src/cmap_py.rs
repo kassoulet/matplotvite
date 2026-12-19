@@ -114,6 +114,26 @@ mod py {
             self.rgb[index]
         }
 
+        /// Turn an integer array into sample values that land on those exact
+        /// look-up-table entries, which is how Matplotlib reads integer input.
+        fn lut_index_array<'py>(
+            &self,
+            value: &Bound<'py, PyAny>,
+        ) -> PyResult<PyReadonlyArrayDyn<'py, f64>> {
+            let n = self.rgb.len();
+            if n == 0 {
+                let floats = value.call_method1("astype", ("float64",))?;
+                return floats.extract::<PyReadonlyArrayDyn<'py, f64>>();
+            }
+            // Half a step into the entry, so the later multiply rounds back onto it.
+            let samples = value
+                .call_method1("clip", (0i64, n as i64 - 1))?
+                .call_method1("astype", ("float64",))?
+                .call_method1("__add__", (0.5,))?
+                .call_method1("__truediv__", (n as f64,))?;
+            samples.extract::<PyReadonlyArrayDyn<'py, f64>>()
+        }
+
         fn alpha_at(&self, input: f64, alpha: Option<f64>) -> f64 {
             if input.is_finite() {
                 alpha.unwrap_or(1.0) * self.alpha.unwrap_or(1.0)
@@ -205,7 +225,21 @@ mod py {
 
             let numpy = py.import("numpy")?;
             let converted = numpy.getattr("asarray")?.call1((value,))?;
-            let values: PyReadonlyArrayDyn<'py, f64> = converted.extract()?;
+            let values: PyReadonlyArrayDyn<'py, f64> =
+                match converted.extract::<PyReadonlyArrayDyn<'py, f64>>() {
+                    Ok(values) => values,
+                    Err(error) => {
+                        match converted
+                            .getattr("dtype")?
+                            .getattr("kind")?
+                            .extract::<String>()?
+                            .as_str()
+                        {
+                            "i" | "u" | "b" => self.lut_index_array(&converted)?,
+                            _ => return Err(error),
+                        }
+                    }
+                };
             let shape = values.shape().to_vec();
             let view = values.as_array();
             let alpha_array: Option<PyReadonlyArrayDyn<'py, f64>> = match alpha {

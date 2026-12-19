@@ -122,8 +122,12 @@ class _ListedColormap:
         self._over = _norm_color(color)
 
     def __call__(self, X: Any, alpha: Any = None, bytes: Any = False) -> np.ndarray:
-        arr = np.asarray(X, dtype=float)
-        index = np.clip((arr * self.N).astype(int), 0, self.N - 1)
+        arr = np.asarray(X)
+        if arr.dtype.kind in "iub":
+            # Integer input indexes the table directly, as in Matplotlib.
+            index = np.clip(arr.astype(np.int64), 0, self.N - 1)
+        else:
+            index = np.clip((arr.astype(float) * self.N).astype(int), 0, self.N - 1)
         rgb = np.asarray([[int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)]
                           for c in self.colors], dtype=float) / 255.0
         out = rgb[index]

@@ -1243,6 +1243,21 @@ def test_quiver_broadcasts_coordinate_axes(tmp_path):
     assert p.stat().st_size > 0
 
 
+def test_colormap_integer_input_indexes_the_table():
+    """An integer array selects table rows, as in Matplotlib; floats map 0-1."""
+    cmap = plt.colormaps["viridis"].resampled(16)
+    table = cmap(np.linspace(0.0, 1.0, 16))
+    assert np.allclose(cmap(np.arange(16)), table)
+    assert np.allclose(cmap(np.array([-5, 16, 100])), table[[0, 15, 15]])
+    assert np.allclose(cmap(np.array([True, False])), table[[1, 0]])
+    as_bytes = cmap(np.arange(3), bytes=True)
+    assert as_bytes.dtype == np.uint8 and as_bytes.shape == (3, 4)
+
+    listed = plt.colors.ListedColormap(["red", "green", "blue"])
+    assert listed(np.array([0, 2])).tolist() == [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    assert np.allclose(listed(np.array([0.0, 1.0])), listed(np.array([0, 2])))
+
+
 def test_colormap_registry_and_spine_selections():
     names = plt.colormaps()
     assert "viridis" in names
