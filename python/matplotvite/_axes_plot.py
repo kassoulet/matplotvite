@@ -943,11 +943,15 @@ class _PlotAxes(_AxesMixinBase):
         """One short line per event position, one row per positions array."""
         data = kwargs.pop("data", None)
         if data is not None:
-            positions = data[positions] if isinstance(positions, str) else positions
-            colors = data[colors] if isinstance(colors, str) else colors
-            lineoffsets = data[lineoffsets] if isinstance(lineoffsets, str) else lineoffsets
-            linelengths = data[linelengths] if isinstance(linelengths, str) else linelengths
-            linestyles = data[linestyles] if isinstance(linestyles, str) else linestyles
+            # A string names a column only when the key exists; otherwise it is
+            # a plain value or a style name such as 'solid'.
+            def column(value: Any) -> Any:
+                return data[value] if isinstance(value, str) and value in data else value
+            positions = column(positions)
+            colors = column(colors)
+            lineoffsets = column(lineoffsets)
+            linelengths = column(linelengths)
+            linestyles = column(linestyles)
         rows = positions
         if isinstance(rows, np.ndarray) and rows.ndim == 2:
             rows = list(rows)

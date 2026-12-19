@@ -189,6 +189,10 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `eventplot(..., data=...)` reads a string argument as a column of `data` only
+  when the key exists. The default `linestyles='solid'` and any other plain
+  style name are kept as values, so the Matplotlib corpus case
+  `test_axes/test_eventplot` no longer raises `KeyError: 'solid'`.
 - A colormap now accepts an integer array as look-up-table indices, as
   Matplotlib does. `viridis(np.arange(16))` and the `from_levels_and_colors`
   colour tables in the Matplotlib corpus used to raise `TypeError: type

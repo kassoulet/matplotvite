@@ -1222,6 +1222,20 @@ def test_eventplot_accepts_a_2d_array_and_stackplot_dict_values():
     assert len(ax.bands) == 2
 
 
+def test_eventplot_reads_labeled_data_and_keeps_plain_style_names():
+    plt.rcdefaults()
+    data = {"pos": [[1.0, 2.0], [3.0]],
+            "c": ["red", "green"],
+            "lo": [0.0, 1.0]}
+    fig, ax = plt.subplots()
+    # The default linestyle is the string 'solid', not a key of `data`.
+    collections = ax.eventplot("pos", colors="c", lineoffsets="lo", data=data)
+    assert len(collections) == 2
+    assert len(ax.lines) == 3
+    assert ax.lines[0]["color"] in {"red", "#ff0000"}
+    assert ax.lines[2]["color"] in {"green", "#008000"}
+
+
 def test_scatter_accepts_a_norm():
     plt.rcdefaults()
     plt.figure()
