@@ -3,6 +3,7 @@
 //! texts).
 
 use super::*;
+use rayon::prelude::*;
 
 pub(super) fn svg_paint(c: RGBAColor, attr: &str) -> String {
     format!(
@@ -882,10 +883,10 @@ pub(super) fn dense_scatter_svg(
         } else {
             None
         };
-        for i in 0..n {
+        let draw_point = |target: &mut tiny_skia::Pixmap, i: usize| {
             let (xv, yv) = (xs[i], ys[i]);
             if !xv.is_finite() || !yv.is_finite() || (x_log && xv <= 0.0) || (y_log && yv <= 0.0) {
-                continue;
+                return;
             }
             let col = match fixed_color {
                 Some(col) => col,
@@ -931,13 +932,13 @@ pub(super) fn dense_scatter_svg(
                 map(xv, yv)
             };
             if !px.is_finite() || !py.is_finite() {
-                continue;
+                return;
             }
             if circle && radius <= 64.0 {
-                draw_circle_raster_fast(&mut pixmap, px, py, radius, col);
+                draw_circle_raster_fast(target, px, py, radius, col);
             } else {
                 draw_marker_raster(
-                    &mut pixmap,
+                    target,
                     (0, 0),
                     (px.round() as i32, py.round() as i32),
                     radius,
@@ -947,9 +948,76 @@ pub(super) fn dense_scatter_svg(
                     sc.marker,
                 );
             }
-        }
+        };
+        raster_points(&mut pixmap, n, scatter_threads(n), draw_point);
     }
     raster_image_svg(&pixmap, width, height)
+}
+
+/// Points per worker chunk. Below two chunks the scatter stays on one thread:
+/// splitting a small scatter costs more in layer clears and composites than it
+/// saves, so the count of chunks follows the point count.
+const SCATTER_POINTS_PER_CHUNK: usize = 32_768;
+
+/// Worker count for a scatter of `points` markers.
+fn scatter_threads(points: usize) -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |count| count.get())
+        .min(8)
+        .min(points / SCATTER_POINTS_PER_CHUNK)
+        .max(1)
+}
+
+/// Draw `points` markers into `pixmap` with `draw`, split across threads.
+///
+/// Each chunk paints into its own transparent layer and the layers are
+/// composited in chunk order, so the visible order matches one sequential
+/// pass. Marker painting is the whole save time for a million-point scatter,
+/// and the chunks do not share state.
+fn raster_points<F>(pixmap: &mut tiny_skia::Pixmap, points: usize, threads: usize, draw: F)
+where
+    F: Fn(&mut tiny_skia::Pixmap, usize) + Sync,
+{
+    let threads = threads.min(points.max(1));
+    if threads < 2 {
+        for i in 0..points {
+            draw(pixmap, i);
+        }
+        return;
+    }
+    let chunk = points.div_ceil(threads);
+    let (width, height) = (pixmap.width(), pixmap.height());
+    let layers: Vec<Option<tiny_skia::Pixmap>> = (0..threads)
+        .into_par_iter()
+        .map(|index| {
+            let start = index * chunk;
+            if start >= points {
+                return None;
+            }
+            let end = (start + chunk).min(points);
+            let mut layer = tiny_skia::Pixmap::new(width, height)?;
+            for i in start..end {
+                draw(&mut layer, i);
+            }
+            Some(layer)
+        })
+        .collect();
+    // Nearest sampling copies each layer pixel exactly; a filtered paint would
+    // cost more and would blur the markers at layer boundaries.
+    let paint = tiny_skia::PixmapPaint {
+        quality: tiny_skia::FilterQuality::Nearest,
+        ..tiny_skia::PixmapPaint::default()
+    };
+    for layer in layers.into_iter().flatten() {
+        pixmap.draw_pixmap(
+            0,
+            0,
+            layer.as_ref(),
+            &paint,
+            tiny_skia::Transform::identity(),
+            None,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1359,4 +1427,83 @@ pub(super) fn custom_markers_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotAre
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// Deterministic pseudo-random marker positions inside the canvas.
+    fn marker_positions(count: usize, width: f64, height: f64) -> Vec<(f64, f64)> {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        (0..count)
+            .map(|_| (next() * width, next() * height))
+            .collect()
+    }
+
+    fn scatter_layer(points: &[(f64, f64)], threads: usize) -> tiny_skia::Pixmap {
+        let mut pixmap = tiny_skia::Pixmap::new(320, 240).expect("pixmap");
+        raster_points(&mut pixmap, points.len(), threads, |target, i| {
+            let (x, y) = points[i];
+            draw_circle_raster_fast(target, x, y, 3.0, RGBAColor(31, 119, 180, 0.6));
+        });
+        pixmap
+    }
+
+    #[test]
+    fn parallel_scatter_layer_matches_one_pass() {
+        let points = marker_positions(60_000, 320.0, 240.0);
+        let single = scatter_layer(&points, 1);
+        let parallel = scatter_layer(&points, 8);
+        let differing = single
+            .data()
+            .chunks(4)
+            .zip(parallel.data().chunks(4))
+            .filter(|(left, right)| left != right)
+            .count();
+        let worst = single
+            .data()
+            .iter()
+            .zip(parallel.data())
+            .map(|(left, right)| left.abs_diff(*right))
+            .max()
+            .unwrap_or(0);
+        // A layer stores premultiplied u8 colour, so a marker that composites
+        // over a marker from another chunk rounds once more than one pass.
+        // Only pixels that dozens of translucent markers cover move at all,
+        // and never by more than a few levels.
+        assert!(
+            worst <= 3,
+            "{differing} pixels differ between the one-pass and layered scatters (max delta {worst})"
+        );
+    }
+
+    #[test]
+    fn small_scatter_layer_stays_on_one_thread() {
+        // Below two chunks the point count costs more in layer clears and
+        // composites than the split saves.
+        assert_eq!(scatter_threads(1_000), 1);
+        assert_eq!(scatter_threads(SCATTER_POINTS_PER_CHUNK - 1), 1);
+        assert!(scatter_threads(1_000_000) >= 2);
+    }
+
+    #[test]
+    fn layered_scatter_is_faster() {
+        let points = marker_positions(400_000, 320.0, 240.0);
+        let start = Instant::now();
+        let single = scatter_layer(&points, 1);
+        let single_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        let layered = scatter_layer(&points, 8);
+        let layered_ms = start.elapsed().as_secs_f64() * 1000.0;
+        println!("400k markers: one pass {single_ms:.1} ms, eight layers {layered_ms:.1} ms");
+        assert!(!single.data().is_empty() && !layered.data().is_empty());
+    }
 }

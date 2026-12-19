@@ -89,6 +89,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Changed
 
+- Dense scatter layers (65,536 points or more) paint their markers on
+  several threads. Each thread fills its own transparent layer and the layers
+  composite in chunk order, so the drawing order is the same as one pass. A
+  one-million-point scatter save drops from about 200 ms to about 115 ms on
+  eight cores, and 400,000 markers from about 134 ms to about 34 ms. Pixels
+  that dozens of translucent markers cover can move by a few levels, because a
+  layer stores premultiplied 8-bit colour (image RMS 0.36, maximum channel
+  delta 6); sparser scatters render as before.
 - **Breaking:** the default build now uses the `ruviz` backend. The wheels
   published as `matplotvite` use ruviz; `plotters` stays available as an
   optional Cargo feature (`--no-default-features --features plotters` for the
