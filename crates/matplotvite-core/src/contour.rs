@@ -26,6 +26,9 @@ pub(crate) fn contour_segments(
     for i in 0..rows - 1 {
         for j in 0..cols - 1 {
             let (z00, z01, z11, z10) = (at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
+            if !cell_is_finite(z00, z01, z11, z10) {
+                continue;
+            }
             let idx = (z00 > level) as u8
                 | ((z01 > level) as u8) << 1
                 | ((z11 > level) as u8) << 2
@@ -58,6 +61,12 @@ pub(crate) fn contour_segments(
         }
     }
     out
+}
+
+/// A contour cell is drawn only when all four corners are finite, so masked
+/// or NaN cells are skipped instead of producing NaN segment endpoints.
+pub(crate) fn cell_is_finite(z00: f64, z01: f64, z11: f64, z10: f64) -> bool {
+    z00.is_finite() && z01.is_finite() && z11.is_finite() && z10.is_finite()
 }
 
 /// Join marching-squares segments that share an endpoint into polylines.

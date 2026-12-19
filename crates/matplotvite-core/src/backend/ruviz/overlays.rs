@@ -492,6 +492,9 @@ pub(super) fn contour_fill_polygons<F>(
                 let z01 = zs[i * cols + j + 1];
                 let z10 = zs[(i + 1) * cols + j];
                 let z11 = zs[(i + 1) * cols + j + 1];
+                if !crate::contour::cell_is_finite(z00, z01, z11, z10) {
+                    continue;
+                }
                 let zmin = z00.min(z01).min(z10).min(z11);
                 let zmax = z00.max(z01).max(z10).max(z11);
                 if zmin > hi || zmax < lo {

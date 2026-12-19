@@ -1,7 +1,7 @@
 //! Marching-squares contours and filled-band clipping.
 
 use super::*;
-use crate::contour::{clip_band, contour_polylines, contour_segments};
+use crate::contour::{cell_is_finite, clip_band, contour_polylines, contour_segments};
 
 /// Draw filled contour bands beneath the line series.
 pub(super) fn draw_filled_contours<DB, FX, FY>(
@@ -55,6 +55,10 @@ where
                     while j + 1 < cols {
                         let (z00, z01) = (row[j], row[j + 1]);
                         let (z10, z11) = (next[j], next[j + 1]);
+                        if !cell_is_finite(z00, z01, z11, z10) {
+                            j += 1;
+                            continue;
+                        }
                         let zmin = z00.min(z01).min(z10).min(z11);
                         let zmax = z00.max(z01).max(z10).max(z11);
                         if zmin > hi || zmax < lo {

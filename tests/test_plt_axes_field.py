@@ -132,6 +132,24 @@ def test_contour_lines(tmp_path):
     assert 3 <= s.count("<polyline") < 30 and "</svg>" in s
 
 
+def test_contour_skips_cells_with_nan_corners(tmp_path):
+    # A masked or NaN grid corner used to reach the renderer as a NaN segment
+    # endpoint, which failed the save with "NaN value found in data".
+    x = np.linspace(0.0, 1.0, 5)
+    z = np.add.outer(x, x)
+    z[1, 1] = np.nan
+    for filled, name in ((False, "lines"), (True, "fills")):
+        plt.figure((4, 3))
+        if filled:
+            plt.contourf(x, x, z, levels=[0.0, 0.5, 1.0, 1.5, 2.0])
+        else:
+            plt.contour(x, x, z, levels=[0.5, 1.5])
+        p = tmp_path / f"nan_{name}.svg"
+        plt.savefig(p)
+        text = p.read_text(encoding="utf-8")
+        assert "NaN" not in text and "</svg>" in text
+
+
 def test_contourf_fills(tmp_path):
     z = np.add.outer(np.arange(20.0), np.arange(20.0))
     plt.figure((4, 3))

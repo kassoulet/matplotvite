@@ -189,6 +189,13 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- Contours skip any grid cell with a NaN or non-finite corner instead of
+  drawing it. A masked triangular grid, `tricontour`, `tricontourf` and a NaN
+  value in a `contour` grid used to reach the renderer as a NaN segment
+  endpoint, and the save failed with `NaN value found in data`. The Matplotlib
+  corpus cases `test_axes/test_use_colorizer_keyword`,
+  `test_triangulation/test_tri_smooth_contouring` and
+  `test_triangulation/test_tri_smooth_gradient` now render.
 - `eventplot(..., data=...)` reads a string argument as a column of `data` only
   when the key exists. The default `linestyles='solid'` and any other plain
   style name are kept as values, so the Matplotlib corpus case
