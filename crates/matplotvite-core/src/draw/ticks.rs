@@ -131,6 +131,7 @@ where
                     grid_col.mix(grid_alpha),
                     grid_w,
                     pattern,
+                    0.0,
                 )?;
             } else {
                 area.draw(&PathElement::new(vec![(px, top), (px, bottom)], grid_style))?;
@@ -148,6 +149,7 @@ where
                     grid_col.mix(grid_alpha),
                     grid_w,
                     pattern,
+                    0.0,
                 )?;
             } else {
                 area.draw(&PathElement::new(vec![(left, py), (right, py)], grid_style))?;

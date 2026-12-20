@@ -68,9 +68,28 @@ mod tests {
         assert_eq!(LineStyle::parse("bogus"), None);
         assert_eq!(
             LineStyle::parse("custom:0:3,3"),
-            Some(LineStyle::Custom(vec![3.0, 3.0]))
+            Some(LineStyle::Custom {
+                offset: 0.0,
+                pattern: vec![3.0, 3.0],
+                scale_by_linewidth: true,
+            })
         );
-        assert_eq!(LineStyle::parse("custom:1:3,3"), None);
+        assert_eq!(
+            LineStyle::parse("custom:1:3,3"),
+            Some(LineStyle::Custom {
+                offset: 1.0,
+                pattern: vec![3.0, 3.0],
+                scale_by_linewidth: true,
+            })
+        );
+        assert_eq!(
+            LineStyle::parse("custom:1:3,3:fixed"),
+            Some(LineStyle::Custom {
+                offset: 1.0,
+                pattern: vec![3.0, 3.0],
+                scale_by_linewidth: false,
+            })
+        );
         assert_eq!(LineStyle::parse("custom:0:0,0"), None);
         assert_eq!(LineStyle::parse("custom:0:3,-1"), None);
     }

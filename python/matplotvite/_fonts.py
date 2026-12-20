@@ -370,6 +370,7 @@ _STYLE_PRESETS = {
         "axes.labelcolor": "#000000", "xtick.color": "#000000",
         "ytick.color": "#000000", "grid.color": "#b0b0b0",
         "image.interpolation": "bilinear",
+        "lines.scale_dashes": False,
         "axes.prop_cycle": ["#0000ff", "#00ff00", "#ff0000", "#00ffff",
                             "#ff00ff", "#ffff00", "#000000"],
     },

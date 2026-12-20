@@ -552,6 +552,7 @@ where
         &mut entries,
         raster_scatter,
         overlays,
+        dpi,
     )?;
     contour::draw_line_contours(area, &chart, p, &tx, &ty)?;
     quiver::draw_quiver_section(area, &chart, p, &tx, &ty, x0, x1, y0, y1, dpi)?;

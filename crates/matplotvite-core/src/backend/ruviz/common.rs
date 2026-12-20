@@ -184,9 +184,11 @@ pub(super) fn line_style(style: &crate::model::LineStyle, line_width: f64) -> Ru
         crate::model::LineStyle::Hidden => RuvizLineStyle::Solid,
         // ruviz dash lengths are logical pixels at 100 DPI: convert the
         // Matplotlib point lengths scaled by line width to that unit.
-        crate::model::LineStyle::Custom(pattern) => {
-            let scale = line_width.max(0.1) * 100.0 / 72.0;
-            RuvizLineStyle::Custom(pattern.iter().map(|value| (value * scale) as f32).collect())
+        // ruviz dash patterns have no start offset, so only the lengths go on.
+        crate::model::LineStyle::Custom { .. } => {
+            let scale = 100.0 / 72.0;
+            let values = style.scaled_dash(line_width.max(0.1)).unwrap_or_default();
+            RuvizLineStyle::Custom(values.iter().map(|value| (value * scale) as f32).collect())
         }
     }
 }

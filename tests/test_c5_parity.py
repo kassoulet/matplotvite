@@ -28,8 +28,8 @@ def test_plot_accepts_custom_dash_tuple():
         ax.plot([0, 1], linestyle=(0, ()))
     with pytest.raises(ValueError, match="not a valid value for ls"):
         ax.plot([0, 1], linestyle=(0, (2, -1)))
-    with pytest.raises(NotImplementedError, match="nonzero dash offset"):
-        ax.plot([0, 1], linestyle=(1, (3, 3)))
+    offset_line, = ax.plot([0, 1], linestyle=(5, (3, 3)))
+    assert offset_line.get_linestyle() == "custom:5:3.0,3.0"
     plt.close(fig)
 
 

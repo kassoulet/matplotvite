@@ -401,7 +401,7 @@ where
 {
     let end = [(x as i32, y as i32), ((x + 20.0) as i32, y as i32)];
     match dash {
-        Some(pattern) => super::polyline::draw_dashed(area, &end, c, width, pattern),
+        Some(pattern) => super::polyline::draw_dashed(area, &end, c, width, pattern, 0.0),
         None => {
             area.draw(&PathElement::new(end.to_vec(), c.stroke_width(width)))?;
             Ok(())

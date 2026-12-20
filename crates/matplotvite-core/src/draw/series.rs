@@ -18,6 +18,7 @@ pub(super) fn draw_series_section<'a, DB, FX, FY>(
     entries: &mut Vec<LegendEntry>,
     raster_scatter: bool,
     overlays: &mut Vec<String>,
+    dpi: f64,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     DB: DrawingBackend + 'a,
@@ -95,10 +96,16 @@ where
         } else if s.linestyle.is_dashed() {
             let lw = s.linewidth.max(1.0);
             // Matplotlib scales its dash sequences by line width.
-            let dash_pattern = s
+            // Dash lengths are in points: convert them to pixels like Matplotlib.
+            let px_per_pt = dpi / 72.0;
+            let dash_pattern: Vec<f64> = s
                 .linestyle
                 .scaled_dash(lw)
-                .unwrap_or_else(|| vec![lw * 3.7, lw * 1.6]);
+                .unwrap_or_else(|| vec![lw * 3.7, lw * 1.6])
+                .into_iter()
+                .map(|value| value * px_per_pt)
+                .collect();
+            let dash_offset = s.linestyle.scaled_dash_offset(lw) * px_per_pt;
             let (px, clip) = {
                 let chart_area = chart.plotting_area();
                 let (xr, yr) = chart_area.get_pixel_range();
@@ -120,7 +127,7 @@ where
                 )
             };
             for run in clip_polyline(&px, clip) {
-                draw_dashed(area, &run, col, width, &dash_pattern)?;
+                draw_dashed(area, &run, col, width, &dash_pattern, dash_offset)?;
             }
             if !s.label.is_empty() {
                 entries.push(LegendEntry {

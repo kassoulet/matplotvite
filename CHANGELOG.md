@@ -189,6 +189,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- Line-style tuples keep their dash offset. `linestyle=(20, (10, 10))` used to
+  raise `NotImplementedError: nonzero dash offsets are not supported`; the
+  offset now reaches the renderer and the plotters backend starts the pattern
+  that far into the line. Dash lengths are now converted from points to pixels
+  with the save dpi, and `rcParams["lines.scale_dashes"]` (added to the
+  defaults and `False` for the `classic` style) decides whether the line width
+  multiplies the pattern. The ruviz backend keeps the lengths but has no dash
+  offset, so its dashes all start at the beginning of the path.
 - `Axes.quiverkey` accepts `coordinates='figure'`. The key used to raise
   `ValueError: unsupported quiverkey coordinates: 'figure'`. The anchor is now
   read as a figure fraction and converted through the axes box. Matplotlib

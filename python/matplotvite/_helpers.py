@@ -1689,7 +1689,7 @@ def _validate_linestyle(style: Any) -> Any:
     """Normalize a line-style string or Matplotlib `(offset, pattern)` tuple.
 
     Custom dash tuples are encoded as `custom:<offset>:<on>,<off>,...` for the
-    Rust model. Nonzero dash offsets are not supported yet.
+    Rust model. The offset shifts where the dash pattern starts.
     """
     if isinstance(style, tuple):
         if len(style) != 2:
@@ -1703,8 +1703,6 @@ def _validate_linestyle(style: Any) -> Any:
             raise ValueError(f"{style!r} is not a valid value for ls.") from None
         if not _math.isfinite(offset_value):
             raise ValueError(f"{style!r} is not a valid value for ls.")
-        if offset_value != 0.0:
-            raise NotImplementedError("nonzero dash offsets are not supported")
         if seq is None or isinstance(seq, (str, bytes)):
             raise ValueError(f"{style!r} is not a valid value for ls.")
         try:
@@ -1716,7 +1714,10 @@ def _validate_linestyle(style: Any) -> Any:
             raise ValueError(f"{style!r} is not a valid value for ls.")
         if len(values) % 2:
             values += values
-        return "custom:0:" + ",".join(repr(value) for value in values)
+        from ._config import rcParams
+        fixed = "" if rcParams.get("lines.scale_dashes", True) else ":fixed"
+        return (f"custom:{offset_value:g}:"
+                + ",".join(repr(value) for value in values) + fixed)
     if not isinstance(style, str):
         raise ValueError(f"{style!r} is not a valid value for ls.")
     text = style.strip()

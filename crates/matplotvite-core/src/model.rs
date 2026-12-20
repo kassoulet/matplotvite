@@ -196,17 +196,26 @@ pub enum LineStyle {
     Dotted,
     DashDot,
     Hidden,
-    /// Matplotlib custom dashes: on/off lengths in points, scaled by line width.
-    Custom(Vec<f64>),
+    /// Matplotlib custom dashes: a start offset and on/off lengths in points.
+    /// They scale with the line width unless `lines.scale_dashes` is off.
+    Custom {
+        offset: f64,
+        pattern: Vec<f64>,
+        scale_by_linewidth: bool,
+    },
 }
 
 impl LineStyle {
     pub fn parse(value: &str) -> Option<Self> {
         let text = value.trim();
         if let Some(rest) = text.strip_prefix("custom:") {
-            let (offset, sequence) = rest.split_once(':')?;
+            let (offset, rest) = rest.split_once(':')?;
+            // A trailing `:fixed` marks a pattern that keeps its point lengths
+            // when `lines.scale_dashes` is off.
+            let (sequence, flags) = rest.split_once(':').unwrap_or((rest, ""));
+            let scale_by_linewidth = !flags.trim().eq_ignore_ascii_case("fixed");
             let offset = offset.trim().parse::<f64>().ok()?;
-            if !offset.is_finite() || offset != 0.0 {
+            if !offset.is_finite() {
                 return None;
             }
             let mut pattern: Vec<f64> = sequence
@@ -225,7 +234,11 @@ impl LineStyle {
                 let repeated = pattern.clone();
                 pattern.extend(repeated);
             }
-            return Some(Self::Custom(pattern));
+            return Some(Self::Custom {
+                offset,
+                pattern,
+                scale_by_linewidth,
+            });
         }
         match text.to_ascii_lowercase().as_str() {
             "-" | "solid" => Some(Self::Solid),
@@ -244,7 +257,7 @@ impl LineStyle {
     pub fn is_dashed(&self) -> bool {
         matches!(
             self,
-            Self::Dashed | Self::Dotted | Self::DashDot | Self::Custom(_)
+            Self::Dashed | Self::Dotted | Self::DashDot | Self::Custom { .. }
         )
     }
 
@@ -263,15 +276,34 @@ impl LineStyle {
             Self::Dashed => Some(vec![3.7, 1.6]),
             Self::Dotted => Some(vec![1.0, 1.65]),
             Self::DashDot => Some(vec![6.4, 1.6]),
-            Self::Custom(pattern) => Some(pattern.clone()),
+            Self::Custom { pattern, .. } => Some(pattern.clone()),
             Self::Solid | Self::Hidden => None,
         }
     }
 
-    /// Dash pattern scaled by `line_width`.
+    /// Dash pattern scaled by `line_width`, unless the style keeps its points.
     pub fn scaled_dash(&self, line_width: f64) -> Option<Vec<f64>> {
+        let scale = self.dash_scale(line_width);
         self.dash_array()
-            .map(|values| values.into_iter().map(|value| value * line_width).collect())
+            .map(|values| values.into_iter().map(|value| value * scale).collect())
+    }
+
+    /// Dash start offset, scaled like `scaled_dash`.
+    pub fn scaled_dash_offset(&self, line_width: f64) -> f64 {
+        match self {
+            Self::Custom { offset, .. } => offset * self.dash_scale(line_width),
+            _ => 0.0,
+        }
+    }
+
+    fn dash_scale(&self, line_width: f64) -> f64 {
+        match self {
+            Self::Custom {
+                scale_by_linewidth: false,
+                ..
+            } => 1.0,
+            _ => line_width,
+        }
     }
 }
 

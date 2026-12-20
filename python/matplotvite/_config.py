@@ -8,6 +8,7 @@ rcParams = {
     "figure.dpi": 100.0,
     "lines.linewidth": 1.5,
     "lines.markersize": 6.0,
+    "lines.scale_dashes": True,
     "font.size": 10.0,
     "axes.labelsize": 10.0,
     "axes.titlesize": 12.0,

@@ -200,6 +200,32 @@ where
     stroke_run(area, &mut run, col, width)
 }
 
+/// Where the dash pattern starts: which entry, how much of it is left, and
+/// whether that entry is a dash. `offset` skips that far into the pattern.
+fn dash_start(pattern: &[f64], offset: f64) -> (usize, f64, bool) {
+    let total: f64 = pattern.iter().sum();
+    if total <= 0.0 {
+        return (0, 0.0, false);
+    }
+    let mut phase = if offset.is_finite() {
+        offset.rem_euclid(total)
+    } else {
+        0.0
+    };
+    let mut index = 0usize;
+    loop {
+        if pattern[index] <= 0.0 {
+            index = (index + 1) % pattern.len();
+        } else if phase >= pattern[index] {
+            phase -= pattern[index];
+            index = (index + 1) % pattern.len();
+        } else {
+            break;
+        }
+    }
+    (index, pattern[index] - phase, index.is_multiple_of(2))
+}
+
 /// Stroke a polyline with a repeating on/off dash pattern, in panel-local pixels.
 pub(super) fn draw_dashed<DB: DrawingBackend, C: Color>(
     area: &DrawingArea<DB, plotters::coord::Shift>,
@@ -207,6 +233,7 @@ pub(super) fn draw_dashed<DB: DrawingBackend, C: Color>(
     col: C,
     width: u32,
     pattern: &[f64],
+    offset: f64,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
     DB::ErrorType: 'static,
@@ -224,12 +251,7 @@ where
             }
         }
     };
-    let mut index = 0usize;
-    let mut left = pattern[0];
-    while left <= 0.0 {
-        advance(&mut index, &mut left);
-    }
-    let mut on = index.is_multiple_of(2);
+    let (mut index, mut left, mut on) = dash_start(pattern, offset);
     for pair in pts.windows(2) {
         let (x0, y0) = (pair[0].0 as f64, pair[0].1 as f64);
         let (x1, y1) = (pair[1].0 as f64, pair[1].1 as f64);
@@ -406,5 +428,26 @@ mod clip_tests {
                 prop_assert!(out.len() <= columns.len() * 4);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dash_start;
+
+    #[test]
+    fn dash_start_honours_the_offset() {
+        let pattern = [10.0, 10.0];
+        assert_eq!(dash_start(&pattern, 0.0), (0, 10.0, true));
+        assert_eq!(dash_start(&pattern, 15.0), (1, 5.0, false));
+        assert_eq!(dash_start(&pattern, 25.0), (0, 5.0, true));
+        assert_eq!(dash_start(&pattern, 20.0), (0, 10.0, true));
+        // A negative offset moves the pattern back the same way.
+        assert_eq!(dash_start(&pattern, -5.0), (1, 5.0, false));
+        // Uneven patterns keep the on/off parity over the whole array.
+        let uneven = [4.0, 2.0, 2.0, 2.0];
+        assert_eq!(dash_start(&uneven, 5.0), (1, 1.0, false));
+        assert_eq!(dash_start(&uneven, 8.0), (3, 2.0, false));
+        assert_eq!(dash_start(&uneven, 9.0), (3, 1.0, false));
     }
 }

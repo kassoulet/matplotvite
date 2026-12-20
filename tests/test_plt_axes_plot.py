@@ -371,6 +371,16 @@ def test_custom_dash_patterns_render(tmp_path):
     plt.close(fig)
 
 
+def test_dash_offset_pattern_renders(tmp_path):
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [1, 1], linestyle=(5, (3, 3)), lw=2)
+    assert ax.lines[0]["linestyle"] == "custom:5:3.0,3.0"
+    p = tmp_path / "offset.svg"
+    fig.savefig(p)
+    assert "stroke-dasharray" in p.read_text(encoding="utf-8")
+    plt.close(fig)
+
+
 def test_plot_markers_and_colors(tmp_path):
     plt.figure((4, 3))
     plt.plot([0, 1], [0, 1], marker="o", markersize=10, markerfacecolor="red")
