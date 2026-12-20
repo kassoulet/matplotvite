@@ -26,7 +26,7 @@ ndarray = { workspace = true }
 png = "0.18"
 plotters = { version = "0.3", optional = true, default-features = false, features = ["bitmap_backend", "svg_backend", "line_series", "ab_glyph"] }
 plotters-backend = { version = "0.3", optional = true }
-ruviz = { version = "0.15.2", optional = true, default-features = false }
+ruviz = { version = "0.16.0", optional = true, default-features = false }
 resvg = "0.51.0"
 usvg = "0.51.0"
 tiny-skia = "0.12.0"
