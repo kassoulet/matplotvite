@@ -452,20 +452,21 @@ class _FieldAxes(_AxesMixinBase):
         """Draw a labelled reference arrow for a quiver, as `Axes.quiverkey`.
 
         `(X, Y)` and `U` follow Matplotlib's axes-fraction placement and arrow
-        scaling; `labelpos` places the label to the east, west, north or south
-        of the arrow. `fontproperties` and artist kwargs are accepted and
-        ignored.
+        scaling, or the figure fractions when `coordinates='figure'`; `labelpos`
+        places the label to the east, west, north or south of the arrow.
+        `fontproperties` and artist kwargs are accepted and ignored.
         """
         entry = getattr(Q, "_e", None)
         if entry is None:
             raise TypeError("quiverkey needs the handle returned by quiver")
-        if coordinates != "axes":
+        if coordinates not in ("axes", "figure"):
             raise ValueError(f"unsupported quiverkey coordinates: {coordinates!r}")
         if labelpos not in ("E", "W", "N", "S"):
             raise ValueError(f"unsupported quiverkey labelpos: {labelpos!r}")
         xlo, xhi = self.get_xlim()
         ylo, yhi = self.get_ylim()
         span_x = xhi - xlo
+        span_y = yhi - ylo
         if span_x == 0.0:
             return None
         scale = entry.get("scale")
@@ -476,9 +477,18 @@ class _FieldAxes(_AxesMixinBase):
             scale = 1.8 * mean * sn if mean > 0.0 else 1.0
         length = float(U) * span_x / float(scale)
         theta = _math.radians(float(angle))
-        x0 = xlo + float(X) * span_x
-        y0 = ylo + float(Y) * (yhi - ylo)
-        y_ratio = (yhi - ylo) / span_x
+        y_ratio = span_y / span_x
+        if coordinates == "figure":
+            # Matplotlib places the anchor in figure fractions but sizes the
+            # arrow with the quiver's own data-unit scale.
+            box = self.get_position()
+            width = box.width if box.width else 1.0
+            height = box.height if box.height else 1.0
+            x0 = xlo + (float(X) - box.x0) / width * span_x
+            y0 = ylo + (float(Y) - box.y0) / height * span_y
+        else:
+            x0 = xlo + float(X) * span_x
+            y0 = ylo + float(Y) * span_y
         dx = length * _math.cos(theta)
         dy = length * _math.sin(theta) * y_ratio
         arrow_color = _norm_color(color) if color is not None else entry["colors"][0]

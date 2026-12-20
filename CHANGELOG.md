@@ -189,6 +189,10 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `Axes.quiverkey` accepts `coordinates='figure'`. The key used to raise
+  `ValueError: unsupported quiverkey coordinates: 'figure'`. The anchor is now
+  read as a figure fraction and converted through the axes box. Matplotlib
+  corpus case `test_quiver/test_quiver_with_key` renders.
 - Contours skip any grid cell with a NaN or non-finite corner instead of
   drawing it. A masked triangular grid, `tricontour`, `tricontourf` and a NaN
   value in a `contour` grid used to reach the renderer as a NaN segment

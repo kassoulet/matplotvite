@@ -717,6 +717,22 @@ def test_axes_quiverkey_draws_an_arrow_and_label():
     plt.close(fig)
 
 
+def test_axes_quiverkey_reads_figure_coordinates(tmp_path):
+    fig, ax = plt.subplots()
+    quiver = ax.quiver([0.0, 1.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0])
+    box = ax.get_position()
+    (xlo, xhi), (ylo, yhi) = ax.get_xlim(), ax.get_ylim()
+    ax.quiverkey(quiver, 0.5, 0.95, 1.0, "1 m/s", angle=-10,
+                 coordinates="figure", labelpos="W")
+    arrow = ax.patches[-1]
+    assert arrow.x == pytest.approx(xlo + (0.5 - box.x0) / box.width * (xhi - xlo))
+    assert arrow.y == pytest.approx(ylo + (0.95 - box.y0) / box.height * (yhi - ylo))
+    assert arrow.dx > 0.0 and arrow.dy < 0.0
+    assert [text.get_text() for text in ax.texts] == ["1 m/s"]
+    fig.savefig(tmp_path / "key.svg")
+    plt.close(fig)
+
+
 def test_axes_get_cursor_data_reads_images():
     fig, ax = plt.subplots()
     ax.imshow(np.arange(12).reshape(3, 4))
