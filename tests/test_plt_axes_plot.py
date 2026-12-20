@@ -1,6 +1,7 @@
 """Axes plot families: lines, bars, histograms, errors and fills."""
 
 import datetime
+import io
 import re
 
 import matplotvite as plt
@@ -776,6 +777,12 @@ def test_stairs_patch_keywords_baseline_and_nan_runs():
     fig3, ax3 = plt.subplots()
     ax3.stairs([1.0, np.nan, 2.0], [0.0, 1.0, 2.0, 3.0], fill=True)
     assert len(ax3.bands) == 2
+    # A filled `stairs` without `color=` takes the next patch colour, so the
+    # band always has one; a missing colour fails the renderer's extraction.
+    fig4, ax4 = plt.subplots()
+    ax4.stairs([1.0, 2.0], [0.0, 1.0, 2.0], fill=True)
+    assert ax4.bands[0]["color"] and ax4.bands[0]["color"] != "none"
+    fig4.savefig(io.BytesIO(), format="png")
     assert fig is not None and fig2 is not None and fig3 is not None
 
 

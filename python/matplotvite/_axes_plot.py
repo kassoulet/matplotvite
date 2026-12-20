@@ -26,6 +26,7 @@ from ._helpers import (
     _as_list,
     _check_kwargs,
     _cmap_name,
+    _ignored,
     _looks_like_categories,
     _TextLabel,
     _validate_bins,
@@ -1230,7 +1231,16 @@ class _PlotAxes(_AxesMixinBase):
         # A `stairs` is a StepPatch, so it takes patch properties such as
         # `hatch`. The line renderer draws the same staircase but cannot hatch
         # it, so only the keys it knows reach it; the rest stay ignored.
-        _check_kwargs(kwargs, "stairs", _PATCH_KWARGS | frozenset(["data"]))
+        allowed = _PATCH_KWARGS | frozenset(["data"])
+        unexpected = sorted(key for key in kwargs if key not in allowed)
+        if unexpected:
+            raise TypeError(
+                f"stairs() got an unexpected keyword argument {unexpected[0]!r}")
+        honoured = _LINE2D_KWARGS if not fill else frozenset(
+            ["alpha", "ec", "edgecolor", "fc", "facecolor", "linewidth", "lw"])
+        for key in kwargs:
+            if key not in honoured:
+                _ignored(f"stairs({key}=...)")
         base = None if baseline is None else _as_f64(baseline)
         if base is not None:
             # Matplotlib pins the baseline to the axis edge, so autoscaling
@@ -1258,6 +1268,8 @@ class _PlotAxes(_AxesMixinBase):
         alpha = kwargs.get("alpha")
         linewidth = kwargs.get("linewidth", kwargs.get("lw"))
         face = kwargs.get("facecolor", kwargs.get("fc")) or color
+        if face is None:
+            face = self._next_color(patch=True)
         for index, (xs, ys) in enumerate(outlines):
             ring_x = np.concatenate([xs, xs[:1]])
             ring_y = np.concatenate([ys, ys[:1]])
