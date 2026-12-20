@@ -189,6 +189,12 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `stairs` draws a real `StepPatch`. Patch properties such as `hatch=` are
+  accepted instead of raising `TypeError: plot() got an unexpected keyword
+  argument 'hatch'`. A NaN value or baseline now breaks the staircase into
+  several closed runs instead of filling across the gap, the outline starts and
+  ends on the baseline, and the baseline is pinned to the axis edge so
+  autoscaling adds no margin below it. An array baseline keeps its own shape.
 - Log axes handle nonpositive data. `set_xscale("log", nonpositive=...)`, `set_yscale(...)`, `semilogx`, `semilogy` and `loglog` accept `nonpositive="clip"` (the default) and `"mask"`. With `"clip"` the line keeps the point and dives to the frame; with `"mask"` the line breaks at the nonpositive sample and the other points still draw. The axis lower limit now climbs to the smallest positive sample, as Matplotlib does, instead of stretching to the full data range when the data crosses zero.
 - Line-style tuples keep their dash offset. `linestyle=(20, (10, 10))` used to
   raise `NotImplementedError: nonzero dash offsets are not supported`; the

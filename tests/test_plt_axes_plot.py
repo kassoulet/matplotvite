@@ -760,6 +760,25 @@ def test_step_and_stairs(tmp_path):
         ax.stairs([1, 2], edges=[0, 1])
 
 
+def test_stairs_patch_keywords_baseline_and_nan_runs():
+    # A `stairs` is a StepPatch, so patch properties such as `hatch` are
+    # accepted; the renderer has no hatching, so they draw nothing.
+    fig, ax = plt.subplots()
+    ax.stairs([1.0, 2.0, 1.0], [0.0, 1.0, 2.0, 3.0], hatch="//", baseline=1.0)
+    # Matplotlib pins the baseline, so autoscaling adds no margin below it.
+    assert ax.get_ylim()[0] == 1.0
+    # The outline starts and ends on the baseline, as Matplotlib's path does.
+    assert ax.lines[0]["y"][0] == 1.0 and ax.lines[0]["y"][0] == ax.lines[0]["y"][-1]
+    # A NaN value breaks the staircase into one run per finite stretch.
+    fig2, ax2 = plt.subplots()
+    ax2.stairs([1.0, np.nan, 2.0], [0.0, 1.0, 2.0, 3.0])
+    assert len(ax2.lines) == 2
+    fig3, ax3 = plt.subplots()
+    ax3.stairs([1.0, np.nan, 2.0], [0.0, 1.0, 2.0, 3.0], fill=True)
+    assert len(ax3.bands) == 2
+    assert fig is not None and fig2 is not None and fig3 is not None
+
+
 def test_pyplot_registry_allocates_unique_numbers_from_threads():
     from concurrent.futures import ThreadPoolExecutor
 

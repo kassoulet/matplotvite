@@ -21,6 +21,7 @@ from ._helpers import (
     _FMT_COLORS,
     _HIST_KWARGS,
     _LINE2D_KWARGS,
+    _PATCH_KWARGS,
     _SCATTER_KWARGS,
     _as_list,
     _check_kwargs,
@@ -1226,33 +1227,88 @@ class _PlotAxes(_AxesMixinBase):
                 raise ValueError("edges must have len(values) + 1 entries")
         if orientation not in ("vertical", "horizontal"):
             raise ValueError(f"unsupported orientation: {orientation!r}")
-        first = np.empty(2 * v.size)
-        second = np.empty(2 * v.size)
-        first[0::2] = e[:-1]
-        first[1::2] = e[1:]
-        second[0::2] = v
-        second[1::2] = v
-        xs, ys = ((first, second) if orientation == "vertical"
-                  else (second, first))
+        # A `stairs` is a StepPatch, so it takes patch properties such as
+        # `hatch`. The line renderer draws the same staircase but cannot hatch
+        # it, so only the keys it knows reach it; the rest stay ignored.
+        _check_kwargs(kwargs, "stairs", _PATCH_KWARGS | frozenset(["data"]))
+        base = None if baseline is None else _as_f64(baseline)
+        if base is not None:
+            # Matplotlib pins the baseline to the axis edge, so autoscaling
+            # adds no margin beyond it.
+            sticky = self._sticky_y if orientation == "vertical" else self._sticky_x
+            sticky.append(float(np.min(base)))
+        runs = _stairs_runs(v, base)
+        outlines = [(xs, ys) for xs, ys in (_stairs_outline(e, v, base, i0, i1, orientation)
+                                            for i0, i1 in runs)]
+        edge = kwargs.get("edgecolor", kwargs.get("ec"))
         if not fill:
-            return self.plot(xs, ys, color=color, label=label, **kwargs)
+            stroke = edge if edge is not None else color
+            if stroke is None:
+                stroke = self._next_color()
+            handles = []
+            for index, (xs, ys) in enumerate(outlines):
+                handles.extend(self.plot(
+                    xs, ys, color=stroke,
+                    label=label if index == 0 else "",
+                    **{key: value for key, value in kwargs.items()
+                       if key in _LINE2D_KWARGS}))
+            return handles
         # A filled `stairs` is one StepPatch: `color` fills it, `alpha` applies to
         # the whole patch, and no edge is drawn unless one is asked for.
-        alpha = kwargs.pop("alpha", None)
-        edge = kwargs.pop("edgecolor", kwargs.pop("ec", None))
-        linewidth = kwargs.pop("linewidth", kwargs.pop("lw", None))
-        face = kwargs.pop("facecolor", kwargs.pop("fc", None)) or color
-        base = baseline
-        if not np.isscalar(baseline):
-            base = np.repeat(_as_f64(baseline), 2)
-        if orientation == "vertical":
-            self.fill_between(xs, ys, base, color=face, alpha=alpha, label=label)
-        else:
-            self.fill_betweenx(ys, xs, base, color=face, alpha=alpha, label=label)
+        alpha = kwargs.get("alpha")
+        linewidth = kwargs.get("linewidth", kwargs.get("lw"))
+        face = kwargs.get("facecolor", kwargs.get("fc")) or color
+        for index, (xs, ys) in enumerate(outlines):
+            ring_x = np.concatenate([xs, xs[:1]])
+            ring_y = np.concatenate([ys, ys[:1]])
+            self._append_band(_band(np.ascontiguousarray(ring_x),
+                                    np.ascontiguousarray(ring_y), face,
+                                    None if alpha is None else float(alpha),
+                                    label if index == 0 else ""))
         if edge is not None:
-            self.plot(xs, ys, color=edge, alpha=alpha, label="",
-                      linewidth=linewidth if linewidth is not None else 1.0)
+            for xs, ys in outlines:
+                self.plot(xs, ys, color=edge, alpha=alpha, label="",
+                          linewidth=linewidth if linewidth is not None else 1.0)
         return None
+
+
+def _stairs_runs(values: Any, base: Any) -> list[tuple[int, int]]:
+    """Index ranges of the steps that have a place on the plot.
+
+    Matplotlib's StepPatch breaks the staircase at a NaN value or baseline, so
+    each run of finite steps is drawn on its own.
+    """
+    finite = np.isfinite(values)
+    if base is not None:
+        finite = finite & np.isfinite(base)
+    runs, start = [], None
+    for index, ok in enumerate(finite):
+        if ok and start is None:
+            start = index
+        elif not ok and start is not None:
+            runs.append((start, index))
+            start = None
+    if start is not None:
+        runs.append((start, finite.size))
+    return runs
+
+
+def _stairs_outline(edges: Any, values: Any, base: Any, start: int, stop: int,
+                    orientation: Any) -> Any:
+    """The StepPatch path of one run, as `(x, y)` in plot coordinates."""
+    along = np.repeat(edges[start:stop + 1], 2)
+    steps = np.repeat(values[start:stop], 2)
+    if base is None:
+        across = np.concatenate([steps[:1], steps, steps[-1:]])
+    elif np.asarray(base).size == 1:
+        across = np.concatenate([[float(base[0])], steps, [float(base[0])]])
+    else:
+        under = np.repeat(base[start:stop], 2)[::-1]
+        across = np.concatenate([[under[-1]], steps, under[:1], under[:1],
+                                 under, under[-1:]])
+        along = np.concatenate([along, along[::-1]])
+    return ((along, across) if orientation == "vertical"
+            else (across, along))
 
 
 def _hist_datasets(x: Any) -> Any:
