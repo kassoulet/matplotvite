@@ -348,18 +348,23 @@ def _parse_fmt(fmt: Any) -> Any:
     return color, style, mark
 
 
-def _log_bounds(lo: Any, hi: Any, scale: Any, extent: Any) -> Any:
+def _log_bounds(lo: Any, hi: Any, scale: Any, minpos: Any) -> Any:
     """Log axes can only cover positive data; the lower bound climbs to the
     smallest positive sample when the data crosses zero.
 
-    Avoids evaluating extent if scale is not 'log'.
+    `minpos` is that sample, or a callable that returns it. It is only
+    evaluated when the scale is 'log'.
     """
     lo, hi = float(lo), float(hi)
     if scale != "log":
         return (lo, hi)
-    extent_vals = extent() if callable(extent) else extent
-    positive = [float(v) for v in extent_vals if v > 0]
-    lo = max(lo, min(positive)) if positive else 1e-10
+    smallest = minpos() if callable(minpos) else minpos
+    # An axis without a positive sample keeps Matplotlib's placeholder lower
+    # limit of one decade times the smallest positive number.
+    smallest = float(smallest) if smallest is not None else 1.0
+    if not np.isfinite(smallest):
+        smallest = 1.0
+    lo = max(lo, smallest)
     if hi <= lo:
         hi = lo * 10.0
     return (lo, hi)

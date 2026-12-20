@@ -70,6 +70,38 @@ from ._helpers import (
     _update_extent,
 )
 
+# Matplotlib places a nonpositive sample of a clipped log axis at -1000 in log
+# space. That value is not a finite float, so the drawing data uses the
+# smallest positive float instead: far below any normal sample, and the line
+# reaches the frame at practically the same pixel.
+_LOG_CLIP_VALUE = 5e-324
+
+
+def _extent_only(ext: Any, values: Any) -> Any:
+    """Extent update that does not track the smallest positive sample."""
+    return _update_extent(ext, values)
+
+
+class _MinPositive:
+    """Running extent plus the smallest positive finite sample.
+
+    A log axis needs that value for its lower limit, because zero and negative
+    samples cannot be drawn on a log scale.
+    """
+
+    def __init__(self) -> None:
+        self.value = float("inf")
+
+    def take(self, ext: Any, values: Any) -> Any:
+        ext = _update_extent(ext, values)
+        if values is None:
+            return ext
+        arr = np.asarray(values, dtype=float).ravel()
+        positive = arr[np.isfinite(arr) & (arr > 0)]
+        if positive.size:
+            self.value = min(self.value, float(positive.min()))
+        return ext
+
 
 class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     """Matplotlib-style axes: plotting calls and axis configuration for one panel."""
@@ -108,6 +140,9 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.label, self.zorder = "", 0
         self.facecolor, self.alpha = None, None
         self.xscale = self.yscale = "linear"
+        # `nonpositive="mask"` breaks a log line at values <= 0 instead of
+        # clipping them to the smallest positive number.
+        self._nonpositive_x = self._nonpositive_y = "clip"
         self.log_base = 10.0
         self.symlog_linthresh_x = self.symlog_linthresh_y = 1.0
         self.asinh_linear_width_x = self.asinh_linear_width_y = 1.0
@@ -500,102 +535,132 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                         ys += pts[:, 1].tolist()
         return xs, ys
 
-    def _extent_x(self) -> Any:
+    def _extent_x(self, minpos: Any = False) -> Any:
         # Accumulate extent iteratively across primitives to avoid creating
         # giant Python lists and converting millions of elements.
         ext = (float("inf"), float("-inf"))
+        lowest = _MinPositive()
+        take = lowest.take if minpos else _extent_only
+
+        def start(values: Any) -> None:
+            nonlocal ext
+            ext = take(ext, values)
         for entry in self.lines:
-            ext = _update_extent(ext, entry["x"])
+            start(entry["x"])
         for im in self.images:
-            ext = _update_extent(ext, im._e["extent"][0])
-            ext = _update_extent(ext, im._e["extent"][1])
+            start(im._e["extent"][0])
+            start(im._e["extent"][1])
         for c in self.contours:
-            ext = _update_extent(ext, float(c["x"][0]))
-            ext = _update_extent(ext, float(c["x"][-1]))
+            start(float(c["x"][0]))
+            start(float(c["x"][-1]))
         for sc in self.scatter_pts:
-            ext = _update_extent(ext, sc["x"])
+            start(sc["x"])
         for a in self.arrows:
             # Matplotlib autoscales quiver on the tails, not the arrow tips.
-            ext = _update_extent(ext, a["x"])
+            start(a["x"])
         for bars in self.bars:
-            ext = _update_extent(ext, bars["left"])
-            ext = _update_extent(ext, bars["left"] + bars["width"])
+            start(bars["left"])
+            start(bars["left"] + bars["width"])
         for band in self.bands:
-            ext = _update_extent(ext, band["x"])
+            start(band["x"])
         for e in self.errors:
-            ext = _update_extent(ext, e[0] - e[4])
-            ext = _update_extent(ext, e[0] + e[5])
-        ext = _update_extent(ext, self._artist_extents()[0])
-        return _span_extent(ext)
+            start(e[0] - e[4])
+            start(e[0] + e[5])
+        start(self._artist_extents()[0])
+        span = _span_extent(ext)
+        return (*span, lowest.value) if minpos else span
 
-    def _extent_y(self) -> Any:
+    def _extent_y(self, minpos: Any = False) -> Any:
         ext = (float("inf"), float("-inf"))
+        lowest = _MinPositive()
+        take = lowest.take if minpos else _extent_only
+
+        def start(values: Any) -> None:
+            nonlocal ext
+            ext = take(ext, values)
         for entry in self.lines:
-            ext = _update_extent(ext, entry["y"])
+            start(entry["y"])
         for im in self.images:
-            ext = _update_extent(ext, im._e["extent"][2])
-            ext = _update_extent(ext, im._e["extent"][3])
+            start(im._e["extent"][2])
+            start(im._e["extent"][3])
         for c in self.contours:
-            ext = _update_extent(ext, float(c["y"][0]))
-            ext = _update_extent(ext, float(c["y"][-1]))
+            start(float(c["y"][0]))
+            start(float(c["y"][-1]))
         for sc in self.scatter_pts:
-            ext = _update_extent(ext, sc["y"])
+            start(sc["y"])
         for a in self.arrows:
-            ext = _update_extent(ext, a["y"])
+            start(a["y"])
         for bars in self.bars:
-            ext = _update_extent(ext, bars["bottom"])
-            ext = _update_extent(ext, bars["bottom"] + bars["height"])
+            start(bars["bottom"])
+            start(bars["bottom"] + bars["height"])
         for band in self.bands:
-            ext = _update_extent(ext, band["y"])
+            start(band["y"])
         for e in self.errors:
-            ext = _update_extent(ext, e[1] - e[2])
-            ext = _update_extent(ext, e[1] + e[3])
-        ext = _update_extent(ext, self._artist_extents()[1])
-        return _span_extent(ext)
+            start(e[1] - e[2])
+            start(e[1] + e[3])
+        start(self._artist_extents()[1])
+        span = _span_extent(ext)
+        return (*span, lowest.value) if minpos else span
 
     def get_xlim(self) -> Any:
+        lo, hi, minpos = (None, None, None)
         group = self._share_x
         explicit = group.limits if group is not None else self.xlim
-        extent = None
         if explicit is not None:
             lo, hi = explicit
         elif group is not None:
             lo, hi = group.union("x")
+        elif self.xscale == "log":
+            lo, hi, minpos = self._extent_x(True)
         else:
-            lo, hi = extent = self._extent_x()
+            lo, hi = self._extent_x()
         lo, hi = _log_bounds(
             lo, hi, self.xscale,
-            (lambda: extent) if extent is not None else (lambda: self._extent_x()))
+            minpos if minpos is not None
+            else (lambda: self._extent_x(True)[2]))
+        data_bounds = (lo, hi)
         bounds = (lo, hi) if explicit is not None else _margin(
             lo, hi, self.xscale,
             [e for im in self.images for e in (im._e["extent"][0], im._e["extent"][1])]
             + self._sticky_x + [float(c["x"][k]) for c in self.contours for k in (0, -1)],
             fraction=0.0 if self._tight_x else self._xmargin,
         )
+        if explicit is None and self.xscale == "log" and bounds[0] <= 0:
+            # An extreme range pushes the margin below the smallest positive
+            # float; Matplotlib ignores such a limit and keeps the data bounds.
+            bounds = data_bounds
         if self._xscale_obj is not None:
             lo, hi = self._xscale_obj.limit_range_for_scale(bounds[0], bounds[1], 0.0)
             bounds = (float(lo), float(hi))
         return (bounds[1], bounds[0]) if self._inverted[0] else bounds
 
     def get_ylim(self) -> Any:
+        lo, hi, minpos = (None, None, None)
         group = self._share_y
         explicit = group.limits if group is not None else self.ylim
-        extent = None
         if explicit is not None:
             lo, hi = explicit
         elif group is not None:
             lo, hi = group.union("y")
+        elif self.yscale == "log":
+            lo, hi, minpos = self._extent_y(True)
         else:
-            lo, hi = extent = self._extent_y()
+            lo, hi = self._extent_y()
         lo, hi = _log_bounds(
             lo, hi, self.yscale,
-            (lambda: extent) if extent is not None else (lambda: self._extent_y()))
+            minpos if minpos is not None
+            else (lambda: self._extent_y(True)[2]))
+        data_bounds = (lo, hi)
         bounds = (lo, hi) if explicit is not None else _margin(
             lo, hi, self.yscale,
             [e for im in self.images for e in (im._e["extent"][2], im._e["extent"][3])]
             + self._sticky_y + [float(c["y"][k]) for c in self.contours for k in (0, -1)],
             fraction=0.0 if self._tight_y else self._ymargin,
         )
+        if explicit is None and self.yscale == "log" and bounds[0] <= 0:
+            # An extreme range pushes the margin below the smallest positive
+            # float; Matplotlib ignores such a limit and keeps the data bounds.
+            bounds = data_bounds
         if self._yscale_obj is not None:
             lo, hi = self._yscale_obj.limit_range_for_scale(bounds[0], bounds[1], 0.0)
             bounds = (float(lo), float(hi))
@@ -1498,6 +1563,11 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         elif name == "log":
             setattr(self, scale_attr, "log")
             self.log_base = float(base)
+            nonpositive = kwargs.get("nonpositive", "clip")
+            if nonpositive not in ("clip", "mask"):
+                raise ValueError(
+                    f"nonpositive must be 'clip' or 'mask', got {nonpositive!r}")
+            setattr(self, f"_nonpositive_{axis}", nonpositive)
         elif name == "symlog":
             setattr(self, scale_attr, "symlog")
             setattr(self, f"symlog_linthresh_{axis}", self._symlog_linthresh(kwargs))
@@ -1554,18 +1624,24 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
 
     def semilogx(self, *args: Any, **kwargs: Any) -> Any:
         base = kwargs.pop("base", 10)
-        self.set_xscale("log", base=base)
+        kwargs.pop("subs", None)
+        nonpositive = kwargs.pop("nonpositive", "clip")
+        self.set_xscale("log", base=base, nonpositive=nonpositive)
         return self.plot(*args, **kwargs)
 
     def semilogy(self, *args: Any, **kwargs: Any) -> Any:
         base = kwargs.pop("base", 10)
-        self.set_yscale("log", base=base)
+        kwargs.pop("subs", None)
+        nonpositive = kwargs.pop("nonpositive", "clip")
+        self.set_yscale("log", base=base, nonpositive=nonpositive)
         return self.plot(*args, **kwargs)
 
     def loglog(self, *args: Any, **kwargs: Any) -> Any:
         base = kwargs.pop("base", 10)
-        self.set_xscale("log", base=base)
-        self.set_yscale("log", base=base)
+        kwargs.pop("subs", None)
+        nonpositive = kwargs.pop("nonpositive", "clip")
+        self.set_xscale("log", base=base, nonpositive=nonpositive)
+        self.set_yscale("log", base=base, nonpositive=nonpositive)
         return self.plot(*args, **kwargs)
 
     def get_subplotspec(self) -> Any:
@@ -1865,6 +1941,55 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                 float(entry.get("extendfrac", 0.05)),
                 bool(entry.get("hide_tick_labels", False)))
 
+    def _mask_nonpositive(self, series: Any) -> Any:
+        """Give log lines Matplotlib's `nonpositive` treatment.
+
+        `"clip"` (the default) keeps the point in the line and places it far
+        below the axis, so the line dives to the frame. The renderer breaks a
+        line at a value it cannot place, so a tiny positive number stands in
+        for Matplotlib's `-1000` in log space. `"mask"` drops the point and
+        splits the line into the runs between the dropped points.
+        """
+        mask_x = self.xscale == "log" and getattr(self, "_nonpositive_x", "clip") == "mask"
+        mask_y = self.yscale == "log" and getattr(self, "_nonpositive_y", "clip") == "mask"
+        clip_x = self.xscale == "log" and not mask_x
+        clip_y = self.yscale == "log" and not mask_y
+        if not (mask_x or mask_y or clip_x or clip_y):
+            return series
+        out = []
+        for s in series:
+            xs, ys = np.asarray(s["x"], dtype=float), np.asarray(s["y"], dtype=float)
+            n = min(xs.size, ys.size)
+            xs, ys = xs[:n], ys[:n]
+            changed = False
+            if clip_x and n and (xs <= 0).any():
+                xs = np.where(xs > 0, xs, _LOG_CLIP_VALUE)
+                changed = True
+            if clip_y and n and (ys <= 0).any():
+                ys = np.where(ys > 0, ys, _LOG_CLIP_VALUE)
+                changed = True
+            valid = np.ones(n, dtype=bool)
+            if mask_x:
+                valid &= xs > 0
+            if mask_y:
+                valid &= ys > 0
+            if valid.all():
+                out.append(dict(s, x=xs, y=ys) if changed else s)
+                continue
+            runs, start = [], None
+            for i, ok in enumerate(valid):
+                if ok and start is None:
+                    start = i
+                elif not ok and start is not None:
+                    runs.append((start, i))
+                    start = None
+            if start is not None:
+                runs.append((start, n))
+            for pos, (lo, hi) in enumerate(runs):
+                out.append(dict(s, x=xs[lo:hi], y=ys[lo:hi],
+                                label=s["label"] if pos == 0 else ""))
+        return out
+
     def _panel_series(self, x0: Any, x1: Any, y0: Any, y1: Any) -> Any:
         """Resolve reference lines, spans, bands and polar geometry."""
         dx, dy = x1 - x0, y1 - y0
@@ -1915,6 +2040,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                              height=np.array([(s["ymax"] - s["ymin"]) * dy]),
                              colors=[s["color"] or "0.5"], edgecolor=None, alpha=s["alpha"],
                              label="", vertical=True))
+        series = self._mask_nonpositive(series)
         series = [dict(s, color=_norm_color(s["color"]), mfc=_norm_color(s["mfc"]),
                        mec=_norm_color(s["mec"])) for s in series]
         bars = [dict(b, colors=[_norm_color(c) for c in b["colors"]],                              edgecolor=b["edgecolor"]) for b in bars]

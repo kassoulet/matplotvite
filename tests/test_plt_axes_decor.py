@@ -183,6 +183,25 @@ def test_auto_ticks_use_the_rust_locator():
     assert np.allclose(ax.get_xticks(), [1.0, 2.0, 4.0, 8.0])
 
 
+def test_log_nonpositive_clips_or_breaks_the_line():
+    fig, ax = plt.subplots()
+    ax.loglog([1.0, 2.0, 3.0, 4.0], [1.0, 10.0, -1.0, 100.0])
+    # The lower limit climbs to the smallest positive sample.
+    assert ax.get_ylim()[0] == pytest.approx(10 ** -0.1)
+    # The default "clip" keeps the line and places the point far below.
+    series = ax._panel()["series"]
+    assert [len(s["x"]) for s in series] == [4]
+    assert series[0]["y"][2] > 0 and series[0]["y"][2] < 1e-100
+    ax.set_yscale("log", nonpositive="mask")
+    series = ax._panel()["series"]
+    assert [len(s["x"]) for s in series] == [2, 1]
+    assert series[1]["y"].tolist() == [100.0]
+    with pytest.raises(ValueError):
+        ax.set_yscale("log", nonpositive="bogus")
+    ax.semilogx([1, 2], [1, -2], nonpositive="mask")
+    assert ax.get_xscale() == "log"
+
+
 def test_set_aspect_tracks_adjustable():
     plt.figure((4, 3))
     ax = plt.gca()
