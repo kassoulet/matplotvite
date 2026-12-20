@@ -959,3 +959,20 @@ def test_panel_cache_reuses_fragment_and_invalidates_on_change():
         assert "cache-first" not in fresh
     finally:
         plt.close(fig)
+
+
+def test_large_title_in_a_small_panel_is_drawn_in_the_svg():
+    # A 24-point title does not fit the space above a small subplot with a
+    # colorbar. The panel is drawn again without the native title and the
+    # title goes into the SVG, instead of stopping with
+    # "Cannot fit plot title".
+    fig, axs = plt.subplots(2, 2, layout="constrained", figsize=(6.4, 4.8), dpi=100)
+    try:
+        for ax in axs.flat:
+            pcm = ax.pcolormesh([[0.0, 1.0], [1.0, 0.0]], cmap="RdBu_r")
+            ax.set_title("Title", fontsize=24)
+            fig.colorbar(pcm, ax=ax, pad=0.02)
+        svg = fig.savefig(format="svg").decode()
+    finally:
+        plt.close(fig)
+    assert svg.count(">Title<") == 4

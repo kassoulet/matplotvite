@@ -9,6 +9,7 @@ pub(super) fn base_plot(
     figure_size: (u32, u32),
     manual: Option<&ManualAxes>,
     render_size: (u32, u32),
+    draw_title: bool,
 ) -> Plot {
     let fg = p.foreground.map(|c| rgba(c.rgba())).unwrap_or(Color::BLACK);
     let grid_color = p
@@ -61,7 +62,7 @@ pub(super) fn base_plot(
         .ticks(!p.axis_off)
         .font_family(panel_family)
         .font_size(base_size);
-    if !p.title.is_empty() && !uses_exact_plot(p) {
+    if draw_title && !p.title.is_empty() && !uses_exact_plot(p) {
         plot = plot.title(p.title.clone());
     }
     if !p.axis_off && p.twin.is_empty() {

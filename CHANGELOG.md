@@ -189,6 +189,11 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- A large title in a small panel no longer stops the save. The ruviz renderer
+  refused a title taller than the space above the frame with `RuntimeError:
+  Cannot fit plot title`. The panel is now drawn again without the native title
+  and the title goes into the SVG above the frame, so it can extend over the
+  panel above, as in Matplotlib.
 - `stairs` draws a real `StepPatch`. Patch properties such as `hatch=` are
   accepted instead of raising `TypeError: plot() got an unexpected keyword
   argument 'hatch'`. A NaN value or baseline now breaks the staircase into

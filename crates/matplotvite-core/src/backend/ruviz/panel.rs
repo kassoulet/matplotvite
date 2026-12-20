@@ -550,27 +550,53 @@ pub(super) fn render_panel_svg(
         None
     };
     let render_size = panel_render_size(p, width, height);
-    let mut plot = base_plot(p, width, height, figure_size, manual, render_size);
-    if !p.bands.is_empty() || !p.contours.is_empty() || dense_scatter(p) {
-        let (xlo, xhi) = axes.x.limits;
-        if xlo.is_finite() && xhi.is_finite() && xlo != xhi {
-            plot = plot.xlim(xlo, xhi);
+    let build = |draw_title: bool| -> Result<Plot, String> {
+        let mut plot = base_plot(
+            p,
+            width,
+            height,
+            figure_size,
+            manual,
+            render_size,
+            draw_title,
+        );
+        if !p.bands.is_empty() || !p.contours.is_empty() || dense_scatter(p) {
+            let (xlo, xhi) = axes.x.limits;
+            if xlo.is_finite() && xhi.is_finite() && xlo != xhi {
+                plot = plot.xlim(xlo, xhi);
+            }
+            let (ylo, yhi) = axes.y.limits;
+            if ylo.is_finite() && yhi.is_finite() && ylo != yhi {
+                plot = plot.ylim(ylo, yhi);
+            }
         }
-        let (ylo, yhi) = axes.y.limits;
-        if ylo.is_finite() && yhi.is_finite() && ylo != yhi {
-            plot = plot.ylim(ylo, yhi);
+        let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
+        plot = add_images(plot, p, figure_size, (width, height))?;
+        plot = add_bars(plot, p);
+        plot = add_patches_and_collections(plot, p, strip_count);
+        plot = add_series(plot, p, render_size.0 as usize);
+        plot = add_errors(plot, p);
+        plot = add_scatter(plot, p);
+        plot = add_contours(plot, p);
+        Ok(add_annotations(plot, p))
+    };
+    // ruviz refuses a title that is taller than the space above the frame, as
+    // small panels with large titles hit. When that happens, draw the panel
+    // again without the native title and place it in the SVG instead.
+    let (svg, title_in_svg) = match build(true)?.render_to_svg() {
+        Ok(svg) => (svg, false),
+        Err(error)
+            if !p.title.is_empty()
+                && !uses_exact_plot(p)
+                && error.to_string().contains("Cannot fit plot title") =>
+        {
+            (
+                build(false)?.render_to_svg().map_err(|e| e.to_string())?,
+                true,
+            )
         }
-    }
-    let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
-    plot = add_images(plot, p, figure_size, (width, height))?;
-    plot = add_bars(plot, p);
-    plot = add_patches_and_collections(plot, p, strip_count);
-    plot = add_series(plot, p, render_size.0 as usize);
-    plot = add_errors(plot, p);
-    plot = add_scatter(plot, p);
-    plot = add_contours(plot, p);
-    plot = add_annotations(plot, p);
-    let svg = plot.render_to_svg().map_err(|e| e.to_string())?;
+        Err(error) => return Err(error.to_string()),
+    };
     let body = strip_canvas_background(svg_body_unprefixed(&svg));
     let body = normalize_panel_background(&body, p);
     let mut body = if p.axis_off {
@@ -615,7 +641,7 @@ pub(super) fn render_panel_svg(
         text_color,
     );
     let area = svg_plot_area(&body);
-    if uses_exact_plot(p) && !p.title.is_empty() {
+    if (uses_exact_plot(p) || title_in_svg) && !p.title.is_empty() {
         if let Some(area) = &area {
             body.push_str(&manual_title_svg(p, area, dpi));
         }
