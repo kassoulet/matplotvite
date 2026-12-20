@@ -189,6 +189,18 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- A norm can be subclassed in Python. `mcolors.Norm` and `mcolors.Normalize`
+  pointed at the Rust `Normalize` class, which could not be a base type, so
+  `class MyNorm(mcolors.Norm)` raised `TypeError: type
+  'matplotvite._core.Normalize' is not an acceptable base type`. The class now
+  accepts subclasses, and a subclass that replaces `vmin`, `vmax`, `clip`,
+  `__call__` and `inverse` is used as written. `pcolor`/`pcolormesh` and
+  `contour`/`contourf` now take `colorizer=` and `norm=`: a band takes the
+  colour of the middle of its two levels in norm space and a line the colour of
+  its own level, as Matplotlib does, while the levels keep their data values.
+  Matplotlib corpus case `test_colors/test_norm_abc` renders instead of
+  failing, and `test_axes/test_use_colorizer_keyword` drops from 40.6% to 27.2%
+  mismatched pixels.
 - A large title in a small panel no longer stops the save. The ruviz renderer
   refused a title taller than the space above the frame with `RuntimeError:
   Cannot fit plot title`. The panel is now drawn again without the native title

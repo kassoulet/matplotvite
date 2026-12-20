@@ -398,6 +398,51 @@ def test_colorizer_and_contour_linestyle_shims():
     assert fig is not None
 
 
+def test_a_custom_norm_can_be_subclassed_and_colours_contours(tmp_path):
+    class HalfNorm(plt.colors.Norm):
+        """Matplotlib's test case: every norm method replaced in Python."""
+
+        def __init__(self):
+            super().__init__()
+
+        @property
+        def vmin(self):
+            return 0.0
+
+        @property
+        def vmax(self):
+            return 1.0
+
+        @property
+        def clip(self):
+            return False
+
+        def __call__(self, value, clip=None):
+            return np.asarray(value, dtype=float) / 2.0
+
+        def inverse(self, value):
+            return 2.0 * np.asarray(value, dtype=float)
+
+        def autoscale(self, A):
+            pass
+
+        def autoscale_None(self, A):
+            pass
+
+    norm = HalfNorm()
+    assert np.asarray(norm(2.0)) == 1.0
+    colorizer = plt.colorizer.Colorizer(norm=norm, cmap="viridis")
+    fig, ax = plt.subplots()
+    z = np.linspace(-1.0, 3.0, 36).reshape(6, 6)
+    ax.pcolor(z, colorizer=colorizer)
+    assert ax.images[-1].get_clim() == (0.0, 1.0)
+    ax.contour(z, levels=[0.0, 2.0], colorizer=colorizer)
+    # A line takes the colour of the norm of its level, not of the level
+    # stretched over the level range.
+    assert ax.contours[-1]["colors"] == ["#440154", "#fde725"]
+    fig.savefig(f"{tmp_path}/half_norm.png")
+
+
 def test_colorbar_exposes_formatted_tick_labels():
     fig, ax = plt.subplots()
     image = ax.imshow(np.arange(12.0).reshape(3, 4))

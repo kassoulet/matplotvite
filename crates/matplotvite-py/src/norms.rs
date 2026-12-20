@@ -137,7 +137,10 @@ mod py {
     }
 
     /// A linear normalization that maps data values into the 0-1 range.
-    #[pyclass(module = "matplotvite._core")]
+    ///
+    /// It can be subclassed in Python, as Matplotlib's `Norm` can, so a user
+    /// norm that overrides `__call__` is accepted wherever `Normalize` is.
+    #[pyclass(module = "matplotvite._core", subclass)]
     #[derive(Default)]
     pub(crate) struct Normalize {
         #[pyo3(get, set)]

@@ -161,11 +161,17 @@ class _FieldAxes(_AxesMixinBase):
 
     def pcolormesh(self, *args: Any, cmap: Any = None, vmin: Any = None,
                    vmax: Any = None, shading: Any = None, alpha: Any = None,
-                   norm: Any = None, **kwargs: Any) -> Any:
+                   norm: Any = None, colorizer: Any = None, **kwargs: Any) -> Any:
         """Quad mesh: each Z cell is filled through `cmap` via the image path.
 
         `X`/`Y` may be cell edges (one longer than Z's axis) or cell centres.
         """
+        if colorizer is not None:
+            cmap = colorizer.cmap if colorizer.cmap is not None else cmap
+            if colorizer.norm is not None:
+                norm = colorizer.norm
+                vmin = getattr(norm, "vmin", vmin)
+                vmax = getattr(norm, "vmax", vmax)
         if len(args) == 3 and _looks_like_dates(args[0]):
             args = (self._xdate(args[0]), args[1], args[2])
         x, y, z, edges = _mesh_args(args)
@@ -513,18 +519,22 @@ class _FieldAxes(_AxesMixinBase):
 
     def contour(self, *args: Any, levels: Any = None, colors: Any = None,
                 cmap: Any = None, linewidths: Any = None, alpha: Any = None,
-                locator: Any = None, **kwargs: Any) -> Any:
+                locator: Any = None, norm: Any = None, colorizer: Any = None,
+                **kwargs: Any) -> Any:
         """Iso-lines of a 2-D array: `contour(Z)` or `contour(X, Y, Z)`, optionally
         followed by `levels`. Matplotlib contour kwargs are accepted."""
+        cmap, norm = _colorizer_cmap_norm(colorizer, cmap, norm)
         return self._add_contour(args, levels, colors, cmap, False, linewidths,
-                                 alpha, locator)
+                                 alpha, locator, norm)
 
     def contourf(self, *args: Any, levels: Any = None, colors: Any = None,
                  cmap: Any = None, linewidths: Any = None, alpha: Any = None,
-                 locator: Any = None, **kwargs: Any) -> Any:
+                 locator: Any = None, norm: Any = None, colorizer: Any = None,
+                 **kwargs: Any) -> Any:
         """Filled iso-bands of a 2-D array; takes the same forms as `contour`."""
+        cmap, norm = _colorizer_cmap_norm(colorizer, cmap, norm)
         return self._add_contour(args, levels, colors, cmap, True, linewidths,
-                                 alpha, locator)
+                                 alpha, locator, norm)
 
     def triplot(self, *args: Any, **kwargs: Any) -> Any:
         """Draw the edges of an unstructured triangular grid.
@@ -593,9 +603,22 @@ class _FieldAxes(_AxesMixinBase):
 
     def _add_contour(self, args: Any, levels: Any, colors: Any, cmap: Any,
                      filled: Any, linewidths: Any = None, alpha: Any = None,
-                     locator: Any = None) -> Any:
+                     locator: Any = None, norm: Any = None) -> Any:
         x, y, z, levels = _contour_args(args, levels)
         levels = _levels(z, levels, allow_single=not filled, locator=locator)
+        values = np.asarray(levels, dtype=float)
+        if norm is not None and not isinstance(norm, str):
+            autoscale = getattr(norm, "autoscale_None", None)
+            if autoscale is not None:
+                autoscale(values)
+            if colors is None or np.size(colors) == 0:
+                # Matplotlib colours a line by the norm of its level and a band
+                # by the middle of its two levels in norm space. The renderer
+                # only maps levels linearly, so pick the colours here and let
+                # the levels keep their data values.
+                mapped = np.asarray(norm(values), dtype=float)
+                targets = (0.5 * (mapped[1:] + mapped[:-1]) if filled else mapped)
+                colors = _cmap_colors(_cmap_name(cmap), targets)
         if linewidths is None:
             widths = []
         elif np.isscalar(linewidths):
@@ -613,6 +636,17 @@ class _FieldAxes(_AxesMixinBase):
                      alpha=float(np.clip(opacity, 0.0, 1.0)))
         self.contours.append(entry)
         return ContourSet(entry, axes=self)
+
+
+def _colorizer_cmap_norm(colorizer: Any, cmap: Any, norm: Any) -> tuple[Any, Any]:
+    """Take the cmap and norm out of a `Colorizer`, as Matplotlib does."""
+    if colorizer is None:
+        return cmap, norm
+    if colorizer.cmap is not None:
+        cmap = colorizer.cmap
+    if colorizer.norm is not None:
+        norm = colorizer.norm
+    return cmap, norm
 
 
 def _hexbin_grid(gridsize: Any, extent: Any, x: Any, y: Any
