@@ -189,6 +189,7 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- The subplot grid now reads `rcParams["figure.subplot.*"]`. A new figure takes its margins and spacing from `figure.subplot.left`/`right`/`bottom`/`top`/`wspace`/`hspace` instead of hardcoded values, so `plt.style.use("classic")` moves the plot area to Matplotlib's pre-2.0 box (`top=0.9`, `bottom=0.1`) and `fivethirtyeight` narrows the left margin (`left=0.08`, `right=0.95`, `bottom=0.07`). A `GridSpec` made without a figure reads the same keys. Corpus: 90 of the 495 rendered cases get closer and 7 get worse (worst +1.5 pp), mean −1.74 pp over the cases that moved by at least 0.05 pp; `test_axes/test_hexbin_empty` drops 3.7% → 1.5%, `test_image/test_image_composite_alpha` 24.6% → 1.2% and `test_backend_svg/test_noscale` 8.1% → 1.2%. No case changed status: **495 rendered, 5 blank, 0 failed, 26 unsupported**.
 - `hexbin` with empty data now draws what Matplotlib draws. It used to return
   an empty collection and leave the axes at their previous view. Matplotlib
   bins empty data over the unit square, so every lattice cell has count 0 and

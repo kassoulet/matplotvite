@@ -494,6 +494,28 @@ def test_subplots_adjust_moves_the_grid_and_spacing():
     assert fig.subplotpars.right == pytest.approx(0.95)
 
 
+def test_subplot_layout_reads_the_figure_subplot_params():
+    """A new figure takes its grid margins from `figure.subplot.*`."""
+    old = {key: plt.rcParams[key] for key in plt.rcParams if key.startswith("figure.subplot.")}
+    try:
+        plt.rcdefaults()
+        fig, ax = plt.subplots()
+        assert ax.get_position().bounds == pytest.approx((0.125, 0.11, 0.775, 0.77))
+        plt.style.use("classic")
+        fig, ax = plt.subplots()
+        assert ax.get_position().bounds == pytest.approx((0.125, 0.1, 0.775, 0.8))
+        plt.rcdefaults()
+        plt.rcParams["figure.subplot.left"] = 0.3
+        plt.rcParams["figure.subplot.top"] = 0.7
+        fig, ax = plt.subplots()
+        assert ax.get_position().bounds == pytest.approx((0.3, 0.11, 0.6, 0.59))
+        assert fig.subplotpars.left == pytest.approx(0.3)
+        assert fig.subplotpars.top == pytest.approx(0.7)
+    finally:
+        plt.rcdefaults()
+        plt.rcParams.update(old)
+
+
 def test_pyplot_subplots_adjust_changes_the_render():
     plt.figure(figsize=(3.2, 2.4))
     plt.plot([0.0, 1.0], [0.0, 1.0])

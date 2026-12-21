@@ -1584,9 +1584,12 @@ class _Canvas:
 
 
 class _SubplotPars:
+    """The grid margins and spacing; a new figure takes them from rcParams."""
+
     def __init__(self) -> None:
-        self.left, self.right, self.bottom, self.top = 0.125, 0.9, 0.11, 0.88
-        self.wspace, self.hspace = 0.2, 0.2
+        for name, default in (("left", 0.125), ("right", 0.9), ("bottom", 0.11),
+                              ("top", 0.88), ("wspace", 0.2), ("hspace", 0.2)):
+            setattr(self, name, float(rcParams.get(f"figure.subplot.{name}", default)))
 
     def update(self, **kwargs: Any) -> Any:
         for key, value in kwargs.items():

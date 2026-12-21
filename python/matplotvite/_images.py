@@ -509,12 +509,13 @@ class GridSpec:
         self.figure = figure
         # Unset edges take the figure's subplot margins, like Matplotlib.
         pars = getattr(figure, "subplotpars", None)
-        self.left = float(pars.left if pars is not None else 0.125) if left is None else float(left)
-        self.right = float(pars.right if pars is not None else 0.9) if right is None else float(right)
-        self.bottom = float(pars.bottom if pars is not None else 0.11) if bottom is None else float(bottom)
-        self.top = float(pars.top if pars is not None else 0.88) if top is None else float(top)
-        self.wspace = float(pars.wspace if pars is not None else 0.2) if wspace is None else float(wspace)
-        self.hspace = float(pars.hspace if pars is not None else 0.2) if hspace is None else float(hspace)
+        for name, value, default in (("left", left, 0.125), ("right", right, 0.9),
+                                     ("bottom", bottom, 0.11), ("top", top, 0.88),
+                                     ("wspace", wspace, 0.2), ("hspace", hspace, 0.2)):
+            if value is None:
+                value = (getattr(pars, name) if pars is not None
+                         else rcParams.get(f"figure.subplot.{name}", default))
+            setattr(self, name, float(value))
         self.width_ratios = ([1.0] * self.ncols if width_ratios is None
                              else [float(v) for v in width_ratios])
         self.height_ratios = ([1.0] * self.nrows if height_ratios is None

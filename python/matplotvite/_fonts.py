@@ -348,6 +348,8 @@ _STYLE_PRESETS = {
         "axes.labelcolor": "#262626", "xtick.color": "#262626",
         "ytick.color": "#262626", "grid.color": "#cbcbcb",
         "axes.prop_cycle": ["#008fd5", "#fc4f30", "#e5ae38", "#6d904f", "#8b8b8b"],
+        "figure.subplot.left": 0.08, "figure.subplot.right": 0.95,
+        "figure.subplot.bottom": 0.07,
     },
     "grayscale": {
         "figure.facecolor": "#ffffff", "axes.facecolor": "#ffffff",
@@ -373,6 +375,7 @@ _STYLE_PRESETS = {
         "axes.labelcolor": "#000000", "xtick.color": "#000000",
         "ytick.color": "#000000",
         "figure.figsize": (8.0, 6.0), "figure.dpi": 80.0,
+        "figure.subplot.top": 0.9, "figure.subplot.bottom": 0.1,
         "font.size": 12.0,
         "axes.labelsize": "medium", "axes.titlesize": "large",
         "figure.titlesize": "medium", "legend.fontsize": "large",
