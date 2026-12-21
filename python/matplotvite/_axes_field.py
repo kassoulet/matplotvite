@@ -229,10 +229,6 @@ class _FieldAxes(_AxesMixinBase):
         x = _as_f64(x)
         y = _as_f64(y)
         _check_same_length(x, y)
-        if x.size == 0:
-            handle = Collection(colors=[])
-            self.add_collection(handle)
-            return handle
         nx, ny, ex0, ex1, ey0, ey1 = _hexbin_grid(gridsize, extent, x, y)
         centers, cell, valid, total, sx, sy = _hexbin_cells(
             x, y, nx, ny, ex0, ex1, ey0, ey1)
@@ -245,11 +241,20 @@ class _FieldAxes(_AxesMixinBase):
                 raise ValueError("C must have one value per point")
             sums = np.bincount(cell, weights=weights[valid], minlength=total)
             values = np.divide(sums, counts, out=np.zeros(total), where=counts > 0)
+            if mincnt is None:
+                mincnt = 1
         keep = (np.ones(total, dtype=bool) if mincnt is None
                 else counts >= float(mincnt))
         if not keep.any():
             keep = counts > 0
         shown = np.flatnonzero(keep)
+        cmap = _cmap_name(cmap)
+        if shown.size == 0:
+            # Matplotlib still fixes the view on the grid extent when no cell
+            # survives, so an empty hexbin sets the axes limits.
+            self._sticky_x += [ex0, ex1]
+            self._sticky_y += [ey0, ey1]
+            return _HexbinHandle(np.zeros(0), np.zeros((0, 2)), [], cmap)
         if vmin is None:
             vmin = float(values[shown].min())
         if vmax is None:
@@ -257,7 +262,6 @@ class _FieldAxes(_AxesMixinBase):
         if not vmax > vmin:
             vmax = vmin + 1.0
         t = np.clip((values[shown] - float(vmin)) / (float(vmax) - float(vmin)), 0.0, 1.0)
-        cmap = _cmap_name(cmap)
         colors = _cmap_colors(cmap, t)
         polygon = np.array([
             [0.5, -0.5], [0.5, 0.5], [0.0, 1.0],
@@ -659,7 +663,12 @@ def _hexbin_grid(gridsize: Any, extent: Any, x: Any, y: Any
         nx = max(int(gridsize), 1)
         ny = None
     if extent is None:
-        extent = (float(x.min()), float(x.max()), float(y.min()), float(y.max()))
+        if x.size == 0:
+            # Matplotlib bins empty data over the unit square.
+            extent = (0.0, 1.0, 0.0, 1.0)
+        else:
+            extent = (float(x.min()), float(x.max()),
+                      float(y.min()), float(y.max()))
     ex0, ex1, ey0, ey1 = (float(v) for v in extent)
     if ex1 <= ex0:
         ex0, ex1 = ex0 - 0.5, ex1 + 0.5

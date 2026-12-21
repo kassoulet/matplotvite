@@ -189,6 +189,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `hexbin` with empty data now draws what Matplotlib draws. It used to return
+  an empty collection and leave the axes at their previous view. Matplotlib
+  bins empty data over the unit square, so every lattice cell has count 0 and
+  the whole plot area fills with the lowest colour of the colormap, and the
+  axes limits become that square. `hexbin` now does the same. When `C` is
+  given, `mincnt` defaults to 1 as in Matplotlib, so no cell draws and the
+  view still covers the square. The Matplotlib corpus case
+  `test_hexbin_empty` drops from 62.7% to 3.7% mismatched pixels.
 - `plt.style.use("classic")` now carries Matplotlib's pre-2.0 defaults for the
   settings the renderer reads. The preset only listed colours and the property
   cycle, so a classic figure still drew with the modern values: a viridis

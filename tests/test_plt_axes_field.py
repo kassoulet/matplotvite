@@ -1079,6 +1079,25 @@ def test_hexbin_cells_and_mincnt(tmp_path):
         ax.hexbin([1, 2], [1, 2], C=[1])
 
 
+def test_hexbin_empty_data_fills_the_unit_square():
+    plt.figure()
+    ax = plt.gca()
+    coll = ax.hexbin([], [])
+    # Matplotlib bins empty data over (0, 1) and draws every cell at count 0.
+    assert coll.get_array().size > 1000
+    assert np.all(coll.get_array() == 0)
+    # The view holds the unit square, plus the default margins.
+    for lo, hi in (ax.get_xlim(), ax.get_ylim()):
+        assert lo < 0.0 and hi > 1.0 and abs(hi - lo) < 1.3
+    # With C given, mincnt defaults to 1, so no cell has data and none draws.
+    plt.figure()
+    other = plt.gca()
+    empty = other.hexbin([], [], C=[], reduce_C_function=np.max)
+    assert empty.get_array().size == 0
+    lo, hi = other.get_xlim()
+    assert lo <= 0.0 and hi >= 1.0 and abs(hi - lo) < 1.3
+
+
 def test_hexbin_default_keeps_empty_cells_and_pyplot_shims(tmp_path):
     rng = np.random.default_rng(7)
     x, y = rng.random(30), rng.random(30)
