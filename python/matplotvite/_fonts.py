@@ -364,13 +364,25 @@ _STYLE_PRESETS = {
         "axes.prop_cycle": ["#268bd2", "#2aa198", "#859900", "#b58900", "#cb4b16",
                             "#dc322f", "#d33682", "#6c71c4"],
     },
+    # Matplotlib's pre-2.0 defaults, for `plt.style.use('classic')`. Only the keys
+    # the renderer reads are listed; tick sizes and directions are fixed in the
+    # drawing layer and take no part.
     "classic": {
         "figure.facecolor": "#ffffff", "axes.facecolor": "#ffffff",
         "axes.edgecolor": "#000000", "text.color": "#000000",
         "axes.labelcolor": "#000000", "xtick.color": "#000000",
-        "ytick.color": "#000000", "grid.color": "#b0b0b0",
-        "image.interpolation": "bilinear",
+        "ytick.color": "#000000",
+        "figure.figsize": (8.0, 6.0), "figure.dpi": 80.0,
+        "font.size": 12.0,
+        "axes.labelsize": "medium", "axes.titlesize": "large",
+        "figure.titlesize": "medium", "legend.fontsize": "large",
+        "xtick.labelsize": "medium", "ytick.labelsize": "medium",
+        "image.cmap": "jet", "image.interpolation": "bilinear",
+        "lines.linewidth": 1.0, "lines.markeredgewidth": 0.5,
         "lines.scale_dashes": False,
+        "axes.xmargin": 0.0, "axes.ymargin": 0.0,
+        "axes.axisbelow": False,
+        "grid.color": "#000000", "grid.linewidth": 0.5, "grid.linestyle": ":",
         "axes.prop_cycle": ["#0000ff", "#00ff00", "#ff0000", "#00ffff",
                             "#ff00ff", "#ffff00", "#000000"],
     },

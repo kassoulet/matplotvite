@@ -898,6 +898,32 @@ def test_grid_draws_and_toggles(tmp_path):
             > major.read_text(encoding="utf-8").upper().count("#B0B0B0"))
 
 
+def test_grid_style_defaults_come_from_rcparams(tmp_path):
+    old = {key: plt.rcParams[key] for key in ("grid.color", "grid.linewidth", "grid.linestyle")}
+    try:
+        plt.rcdefaults()
+        plt.rcParams.update({"grid.color": "#ff0000", "grid.linewidth": 2.0,
+                             "grid.linestyle": ":"})
+        fig, ax = plt.subplots(figsize=(4, 3))
+        ax.plot([0, 1], [0, 1])
+        ax.grid(True)
+        panel = ax._panel()["grid"]
+        assert panel["color"] == "#ff0000"
+        assert panel["linewidth"] == 2.0
+        assert panel["linestyle"] == ":"
+        out = tmp_path / "rc-grid.svg"
+        fig.savefig(out)
+        assert "#FF0000" in out.read_text(encoding="utf-8").upper()
+        # An explicit keyword still wins over the rc default.
+        ax.grid(True, color="#00ff00", linewidth=0.25, linestyle="-")
+        panel = ax._panel()["grid"]
+        assert panel["color"] == "#00ff00" and panel["linewidth"] == 0.25
+        assert panel["linestyle"] == "-"
+    finally:
+        plt.rcdefaults()
+        plt.rcParams.update(old)
+
+
 def test_tick_params_and_axline(tmp_path):
     plt.figure()
     ax = plt.gca()

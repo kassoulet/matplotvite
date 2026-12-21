@@ -301,7 +301,7 @@ class _PlotAxes(_AxesMixinBase):
                 marker=gmarker or "",
                 markersize=markersize if markersize is not None else (ms if ms is not None else rcParams.get("lines.markersize", 6.0)),
                 mfc=(markerfacecolor if markerfacecolor is not None else mfc), mec=edge,
-                mew=markeredgewidth if markeredgewidth is not None else (mew if mew is not None else rcParams.get("lines.markerlinewidth", 1.0)),
+                mew=markeredgewidth if markeredgewidth is not None else (mew if mew is not None else rcParams.get("lines.markeredgewidth", 1.0)),
                 alpha=alpha, drawstyle=series_style, gid=gid)
             self._append_series(handle)
             handles.append(Line2D(handle))

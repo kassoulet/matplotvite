@@ -219,11 +219,16 @@ class _DecorAxes(_AxesMixinBase):
             if "alpha" in kwargs:
                 setattr(self, f"{prefix}alpha", float(kwargs["alpha"]))
             if active:
-                # Matplotlib's default grid is light grey and thin.
+                # Matplotlib's grid style defaults come from `rcParams`.
                 if getattr(self, f"{prefix}color") is None:
-                    setattr(self, f"{prefix}color", "#b0b0b0")
+                    setattr(self, f"{prefix}color",
+                            _norm_color(rcParams.get("grid.color", "#b0b0b0")))
                 if getattr(self, f"{prefix}linewidth") is None:
-                    setattr(self, f"{prefix}linewidth", 0.8)
+                    setattr(self, f"{prefix}linewidth",
+                            float(rcParams.get("grid.linewidth", 0.8)))  # type: ignore[arg-type]
+                if getattr(self, f"{prefix}linestyle", None) is None:
+                    setattr(self, f"{prefix}linestyle",
+                            _linestyle_string(rcParams.get("grid.linestyle", "-")))
                 if getattr(self, f"{prefix}alpha") is None:
                     setattr(self, f"{prefix}alpha", 1.0)
         return None

@@ -189,6 +189,19 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- `plt.style.use("classic")` now carries Matplotlib's pre-2.0 defaults for the
+  settings the renderer reads. The preset only listed colours and the property
+  cycle, so a classic figure still drew with the modern values: a viridis
+  colormap, 10 pt text, 1.5 pt lines, a light grey dotted grid and a 5% data
+  margin. It now sets `image.cmap="jet"`, `font.size=12`, the named size
+  entries (`axes.titlesize="large"`, `legend.fontsize="large"`, and the rest),
+  `lines.linewidth=1.0`, `figure.figsize=(8, 6)`, `figure.dpi=80`,
+  `axes.xmargin`/`axes.ymargin=0` and the classic black dotted grid. The grid
+  style defaults now come from `rcParams["grid.color"]`,
+  `rcParams["grid.linewidth"]` and `rcParams["grid.linestyle"]` instead of
+  hardcoded values, and `plot` reads the real `lines.markeredgewidth` key.
+  The Matplotlib corpus case `test_hexbin_extent` drops from 62.7% to 4.8%
+  mismatched pixels.
 - Small images no longer show a pale seam between cells. The ruviz backend
   draws a small `imshow`, `pcolormesh` or `heatmap` as one SVG rectangle per
   pixel. Those rectangles were anti-aliased, so two cells that share an edge

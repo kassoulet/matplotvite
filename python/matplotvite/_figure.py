@@ -563,7 +563,8 @@ class Figure:
                  "artists whose label start with an underscore are ignored "
                  "when legend() is called with no argument.", stacklevel=2)
         default_size = rcParams.get("legend.fontsize", rcParams.get("font.size", 10.0))
-        size = float(default_size) if fontsize is None else _font_size(fontsize, default_size)
+        size = (_font_size(default_size, default_size) if fontsize is None
+                else _font_size(fontsize, default_size))
         title_size = size * 1.1 if title_fontsize is None else _font_size(title_fontsize, 11.0)
         plan = dict(show=True, loc="best", ncol=1, frameon=True,
                     fontsize=size, family=_font_family(),

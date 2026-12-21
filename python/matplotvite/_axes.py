@@ -2164,7 +2164,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                     for c in self.contours]
         font = float(rcParams.get("font.size", 10.0))  # type: ignore[arg-type]
         legend_font = (float(self.legend_fontsize) if self.legend_fontsize is not None
-                       else float(rcParams.get("legend.fontsize", font)))  # type: ignore[arg-type]
+                       else _font_size(rcParams.get("legend.fontsize"), font))
         legend_title = (float(self.legend_title_fontsize)
                         if self.legend_title_fontsize is not None else legend_font * 1.1)
         legend_order, legend_labels = self._legend_plan()

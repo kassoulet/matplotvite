@@ -1283,6 +1283,16 @@ def test_default_image_interpolation_and_classic_style():
         assert plt.rcParams["image.interpolation"] == "auto"
         plt.style.use("classic")
         assert plt.rcParams["image.interpolation"] == "bilinear"
+        # The classic preset carries Matplotlib's pre-2.0 defaults.
+        assert plt.rcParams["image.cmap"] == "jet"
+        assert plt.rcParams["font.size"] == 12.0
+        assert tuple(plt.rcParams["figure.figsize"]) == (8.0, 6.0)
+        assert plt.rcParams["figure.dpi"] == 80.0
+        assert plt.rcParams["lines.linewidth"] == 1.0
+        assert plt.rcParams["axes.xmargin"] == 0.0
+        assert plt.rcParams["axes.titlesize"] == "large"
+        assert plt.rcParams["grid.color"] == "#000000"
+        assert plt.rcParams["grid.linestyle"] == ":"
         plt.rcdefaults()
         plt.figure()
         ax = plt.gca()
