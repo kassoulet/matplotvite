@@ -310,6 +310,123 @@ pub(super) fn add_images(
     Ok(plot)
 }
 
+/// Sample a colour table the way ruviz's `ColorMap::sample` does.
+///
+/// The two lookup rules differ: this crate takes the table entry at
+/// `t * n`, ruviz interpolates between `floor(t * (n - 1))` and the next
+/// entry. Cells are drawn by ruviz, so its rule is the one that names the
+/// colours written into the SVG.
+fn ruviz_colormap_sample(table: &[[u8; 3]], t: f64) -> [u8; 3] {
+    let n = table.len();
+    if n == 0 {
+        return [0, 0, 0];
+    }
+    if t >= 1.0 {
+        return table[n - 1];
+    }
+    let scaled = t.clamp(0.0, 1.0) * (n - 1) as f64;
+    let index = (scaled.floor() as usize).min(n - 1);
+    let frac = scaled - index as f64;
+    let first = table[index];
+    let second = table[(index + 1).min(n - 1)];
+    let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * frac) as u8;
+    [
+        mix(first[0], second[0]),
+        mix(first[1], second[1]),
+        mix(first[2], second[2]),
+    ]
+}
+
+/// Every `fill` an image cell can carry, in the form ruviz writes it.
+///
+/// Only 2-D images small enough to become one `<rect>` per cell reach this
+/// list, and only their exact colours are collected, so a cell is recognised
+/// by the colour ruviz sampled for it.
+fn image_cell_fills(panels: &[Panel]) -> std::collections::HashSet<String> {
+    let mut fills = std::collections::HashSet::new();
+    for p in panels {
+        for item in &p.images {
+            let (data, cmap, vmin, vmax, _extent, _origin, opacity, _interpolation) = item;
+            let arr = data.as_array();
+            let [height, width] = *arr.shape() else {
+                continue;
+            };
+            if height.saturating_mul(width) > MAX_SVG_HEATMAP_CELLS {
+                continue;
+            }
+            let table = cmap.rgb_table();
+            if table.is_empty() {
+                continue;
+            }
+            let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
+            let span = if hi > lo { hi - lo } else { 0.0 };
+            // ruviz stores the opacity in the colour's 8-bit alpha channel.
+            let alpha = (opacity.clamp(0.0, 1.0) as f32 * 255.0) as u8;
+            for value in arr.iter().copied() {
+                if !value.is_finite() {
+                    continue;
+                }
+                let t = if span > 0.0 { (value - lo) / span } else { 0.5 };
+                let rgb = ruviz_colormap_sample(&table, t);
+                let fill = if alpha == 255 {
+                    format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
+                } else {
+                    format!(
+                        "rgba({},{},{},{:.3})",
+                        rgb[0],
+                        rgb[1],
+                        rgb[2],
+                        f32::from(alpha) / 255.0
+                    )
+                };
+                fills.insert(fill);
+            }
+        }
+    }
+    fills
+}
+
+/// Turn off anti-aliasing on the image cells of a finished SVG.
+///
+/// ruviz writes one anti-aliased `<rect>` per image cell. Two cells that share
+/// an edge each cover half of the boundary pixel, so the background blends
+/// through and every cell boundary shows as a pale seam. With
+/// `shape-rendering="crispEdges"` the shared edge falls on whole pixels and the
+/// seam disappears, which is how Matplotlib's raster images look. Only plain
+/// filled rectangles drawn in a cell colour are touched, so stroked and
+/// translucent overlays keep their anti-aliasing.
+pub(super) fn seamless_image_cells(svg: &str, panels: &[Panel]) -> String {
+    let fills = image_cell_fills(panels);
+    if fills.is_empty() {
+        return svg.to_string();
+    }
+    let mut out = String::with_capacity(svg.len() + fills.len() * 32);
+    let mut rest = svg;
+    while let Some(pos) = rest.find("<rect ") {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        let Some(end) = tail.find("/>") else {
+            out.push_str(tail);
+            return out;
+        };
+        let tag = &tail[..end];
+        let fill = tag
+            .split_once("fill=\"")
+            .map(|(_, value)| value.split('"').next().unwrap_or_default());
+        let mark = fill.is_some_and(|value| fills.contains(value))
+            && !tag.contains("stroke=")
+            && !tag.contains("shape-rendering=")
+            && !tag.contains("opacity=");
+        out.push_str(tag);
+        if mark {
+            out.push_str(" shape-rendering=\"crispEdges\"");
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub(super) fn is_pie(p: &Panel) -> bool {
     p.axis_off && p.aspect == Some(1.0)
 }

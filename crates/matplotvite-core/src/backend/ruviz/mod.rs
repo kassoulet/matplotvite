@@ -167,7 +167,8 @@ pub(crate) fn render_svg(
     }
     let svg = {
         let _stage = profile::scope("svg_post");
-        hex_svg_colors(&svg)
+        let svg = hex_svg_colors(&svg);
+        seamless_image_cells(&svg, panels)
     };
     Ok((svg, bounds))
 }

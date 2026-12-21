@@ -511,6 +511,47 @@ def test_heatmap_threshold_uses_cells_up_to_128_by_128():
     assert len(re.findall(r"<rect[^>]*>", above_threshold)) < 20
 
 
+def test_small_imshow_cells_do_not_leave_a_seam():
+    if plt.backend_name() != "ruviz":
+        return
+
+    fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+    try:
+        ax.imshow(np.array([[0.0, 1.0]]), cmap="gray", interpolation="nearest")
+        svg = fig.savefig(format="svg").decode()
+        png = fig.savefig(format="png")
+    finally:
+        plt.close(fig)
+
+    # Each cell must switch off anti-aliasing, or the half-covered boundary
+    # pixel shows the white background as a pale line.
+    cells = [
+        tag
+        for tag in re.findall(r"<rect[^>]*>", svg)
+        if 'fill="#' in tag and "opacity=" not in tag and "stroke=" not in tag
+    ]
+    assert len(cells) == 2, cells
+    for tag in cells:
+        assert 'shape-rendering="crispEdges"' in tag, tag
+
+    clip = re.search(
+        r'<clipPath[^>]*>\s*<rect x="([0-9.]+)" y="([0-9.]+)" '
+        r'width="([0-9.]+)" height="([0-9.]+)"',
+        svg,
+    )
+    assert clip, svg[:400]
+    left, _, area_width, _ = (float(value) for value in clip.groups())
+
+    width, height, rows = decode_png_rgba(png)
+    middle = rows[height // 2]
+    blended = []
+    for x in range(int(left) + 2, int(left + area_width) - 2):
+        r, g, b, _alpha = middle[4 * x:4 * x + 4]
+        if 0 < r < 255:
+            blended.append((x, r, g, b))
+    assert not blended, blended[:5]
+
+
 def test_contour_color_and_linewidth_overrides():
     coords = np.linspace(0.0, 1.0, 5)
     z = np.array([

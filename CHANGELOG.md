@@ -189,6 +189,14 @@ Before 1.0, a minor release may contain a breaking change; see
 
 ### Fixed
 
+- Small images no longer show a pale seam between cells. The ruviz backend
+  draws a small `imshow`, `pcolormesh` or `heatmap` as one SVG rectangle per
+  pixel. Those rectangles were anti-aliased, so two cells that share an edge
+  each covered half of the boundary pixel and the background blended through,
+  which left a thin light line across the image in every output format. The
+  image cells now turn off anti-aliasing (`shape-rendering="crispEdges"`), so
+  the shared edge falls on whole pixels. Matplotlib corpus case
+  `test_axes/test_imshow` drops from 17.7% to 1.3% mismatched pixels.
 - A norm can be subclassed in Python. `mcolors.Norm` and `mcolors.Normalize`
   pointed at the Rust `Normalize` class, which could not be a base type, so
   `class MyNorm(mcolors.Norm)` raised `TypeError: type
