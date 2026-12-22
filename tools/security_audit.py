@@ -17,6 +17,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Advisories pip-audit reports that have no fixed release yet. Each entry
+# records why the finding does not apply; remove it when the fix ships.
+_IGNORED_VULNS = {
+    # Pillow is a corpus-tooling dependency (baseline image comparison); the
+    # package never decodes untrusted TIFFs or runs ImageMath. Fixed in 13.1.0,
+    # which is not on PyPI yet, so the pin cannot move.
+    "CVE-2026-137940",
+}
+
 # Git exports these to hooks. cargo audit clones and updates the RustSec
 # advisory database with git, and an inherited GIT_INDEX_FILE makes that
 # write the database's file list into this repository's index, which breaks
@@ -80,10 +89,12 @@ def main() -> int:
     if not requirements:
         print("no pinned requirements found in .github/requirements", file=sys.stderr)
         return 1
+    ignored = [arg for vuln in sorted(_IGNORED_VULNS) for arg in ("--ignore-vuln", vuln)]
     for requirement in requirements:
         run([
             sys.executable, "-m", "pip_audit", "-r",
             str(requirement.relative_to(ROOT)), "--no-deps", "--disable-pip",
+            *ignored,
         ])
     return 0
 
