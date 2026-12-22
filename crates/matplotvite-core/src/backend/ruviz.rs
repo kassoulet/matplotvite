@@ -1718,10 +1718,12 @@ fn colorbar_svg(p: &Panel, area: &SvgPlotArea, width: u32, height: u32, dpi: f64
     out
 }
 
-fn contour_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
+/// Filled polygon with no outline.
+fn filled_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
     polygon_svg(points, col, false)
 }
 
+/// Filled polygon with a thin stroke that hides seams between tiles.
 fn seam_polygon_svg(points: &[(f64, f64)], col: RGBAColor) -> String {
     polygon_svg(points, col, true)
 }
@@ -1730,26 +1732,23 @@ fn polygon_svg(points: &[(f64, f64)], col: RGBAColor, seam_stroke: bool) -> Stri
     if points.len() < 3 || col.3 <= 0.0 {
         return String::new();
     }
-    let points: Vec<String> = points
-        .iter()
-        .map(|&(x, y)| format!("{x:.2},{y:.2}"))
-        .collect();
+    let opacity = col.3.clamp(0.0, 1.0);
+    let rgb = svg_rgb(col);
     let stroke = if seam_stroke {
         format!(
-            " stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"0.5\" \
-             stroke-linejoin=\"round\"",
-            svg_rgb(col),
-            col.3.clamp(0.0, 1.0)
+            " stroke=\"{rgb}\" stroke-opacity=\"{opacity:.3}\" stroke-width=\"0.5\" \
+             stroke-linejoin=\"round\""
         )
     } else {
         String::new()
     };
+    let points: Vec<String> = points
+        .iter()
+        .map(|&(x, y)| format!("{x:.2},{y:.2}"))
+        .collect();
     format!(
-        "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"{:.3}\"{}/>\n",
-        points.join(" "),
-        svg_rgb(col),
-        col.3.clamp(0.0, 1.0),
-        stroke
+        "<polygon points=\"{}\" fill=\"{rgb}\" fill-opacity=\"{opacity:.3}\"{stroke}/>\n",
+        points.join(" ")
     )
 }
 
@@ -2025,7 +2024,7 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
             .filter(|&(x, y)| valid_point(x, y, p))
             .map(|(x, y)| map(x, y))
             .collect();
-        out.push_str(&contour_polygon_svg(&pts, col));
+        out.push_str(&filled_polygon_svg(&pts, col));
     }
     for patch in &p.patches {
         if patch.kind == "rect" {
@@ -2067,7 +2066,7 @@ fn translucent_fills_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> St
                 .map(|(x, y)| map(x, y))
                 .collect()
         };
-        out.push_str(&contour_polygon_svg(&pts, col));
+        out.push_str(&filled_polygon_svg(&pts, col));
     }
     out
 }
@@ -2477,7 +2476,7 @@ fn pie_wedges_svg(p: &Panel, axes: &ManualAxes, area: &SvgPlotArea) -> String {
             })
             .collect();
         let col = band.color.rgba().mix(band.alpha.unwrap_or(1.0));
-        out.push_str(&contour_polygon_svg(&pts, col));
+        out.push_str(&filled_polygon_svg(&pts, col));
     }
     out
 }
