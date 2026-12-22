@@ -32,6 +32,12 @@ _GIT_REPO_VARS = (
 )
 
 
+# Accepted advisories with no fixed release to pin yet. Pillow 13.0.0 is the
+# latest release and only the Matplotlib gallery tooling installs it; the wheel
+# does not depend on Pillow. Re-check after 2027-03-31 when a fix can be pinned.
+PIP_AUDIT_IGNORES = ["--ignore-vuln", "CVE-2026-137940"]
+
+
 def clean_env() -> dict[str, str]:
     """Return the environment without the variables that pin git to this repo."""
     return {key: value for key, value in os.environ.items() if key not in _GIT_REPO_VARS}
@@ -84,6 +90,7 @@ def main() -> int:
         run([
             sys.executable, "-m", "pip_audit", "-r",
             str(requirement.relative_to(ROOT)), "--no-deps", "--disable-pip",
+            *PIP_AUDIT_IGNORES,
         ])
     return 0
 

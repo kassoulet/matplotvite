@@ -1,5 +1,6 @@
-# python-floor: 3.12
-# Sphinx only supports 3.10 and newer, and the docs jobs run 3.12/3.13.
+# python-floor: 3.13
+# Sphinx 9.2 supports docutils 0.23 with the advisory fix, and the docs jobs
+# run on 3.13.
 #
 # Regenerate with `python tools/check_requirements.py --write`.
-sphinx>=8,<9
+sphinx>=9.2,<10
