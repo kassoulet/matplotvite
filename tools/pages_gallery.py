@@ -459,7 +459,7 @@ def generate_galleries_html(out_dir: Path) -> str:
     """Build the landing page for the CI-generated comparison galleries."""
     cards = []
     svg_variants = []
-    for directory, backend, page_name, label in SVG_COMPARISON_PAGES:
+    for directory, _backend, page_name, label in SVG_COMPARISON_PAGES:
         metrics_path = out_dir / directory / "metrics.json"
         if not metrics_path.exists():
             continue
