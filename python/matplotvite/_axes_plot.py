@@ -311,31 +311,123 @@ class _PlotAxes(_AxesMixinBase):
                  noverlap: Any = None, cmap: Any = None, xextent: Any = None, pad_to: Any = None, sides: Any = None,
                  scale_by_freq: Any = None, mode: Any = None, scale: Any = None, vmin: Any = None, vmax: Any = None,
                  **kwargs: Any) -> Any:
-        """Windowed FFT magnitude, drawn as an image; returns (Pxx, freqs, bins, image)."""
-        NFFT = 256 if NFFT is None else NFFT
-        Fs = 2 if Fs is None else Fs
-        Fc = 0 if Fc is None else Fc
-        data = _as_f64(x)
+        """Windowed FFT of `x` drawn as an image; returns (Pxx, freqs, t, image).
+
+        The window, the one-sided bandwidth scaling, `pad_to`, `sides`, the
+        modes (`psd`, `magnitude`, `angle`, `phase`) and the `linear`/`dB`
+        scale all follow Matplotlib's `mlab.specgram`.
+        """
+        nfft = 256 if NFFT is None else int(NFFT)
         fs = 2.0 if Fs is None else float(Fs)
-        nfft = max(int(NFFT), 2)
-        step = nfft - (nfft // 2 if noverlap is None else int(noverlap))
-        if step <= 0:
-            raise ValueError("noverlap must be smaller than NFFT")
+        fc = 0.0 if Fc is None else float(Fc)
+        overlap = 128 if noverlap is None else int(noverlap)
+        n_pad = nfft if pad_to is None else int(pad_to)
+        if nfft < 2:
+            raise ValueError("NFFT must be at least 2")
+        if not 0 <= overlap < nfft:
+            raise ValueError("noverlap must be less than NFFT")
+        if not fs > 0.0:
+            raise ValueError("Fs must be positive")
+        which = "psd" if mode is None or mode == "default" else str(mode).lower()
+        if which not in ("psd", "magnitude", "angle", "phase"):
+            raise ValueError(f"unsupported specgram mode: {mode!r}")
+        if scale is None or scale == "default":
+            scale = "linear" if which in ("angle", "phase") else "dB"
+        elif which in ("angle", "phase") and scale == "dB":
+            raise ValueError("Cannot use dB scale with angle or phase mode")
+        elif scale not in ("linear", "dB"):
+            raise ValueError(f"unknown scale {scale!r}")
+        data = _as_f64(x)
         if data.size < nfft:
-            raise ValueError("specgram needs at least NFFT samples")
-        taper = np.hanning(nfft) if window is None or window is np.hanning else np.asarray(window)
-        frames = np.stack([data[i:i + nfft] * taper
-                           for i in range(0, data.size - nfft + 1, step)])
-        spectrum = np.abs(np.fft.rfft(frames, n=nfft, axis=1)) ** 2
-        pxx = spectrum.T / max(fs, 1e-12)
-        freqs = np.fft.rfftfreq(nfft, d=1.0 / fs) + float(Fc)
-        bins = np.arange(frames.shape[0]) * step / fs
-        decibels = 10.0 * np.log10(np.maximum(pxx, 1e-20))
-        image = self.imshow(decibels, aspect="auto", origin="lower", cmap=cmap,
-                            vmin=vmin, vmax=vmax,
-                            extent=(float(bins[0]), float(bins[-1]),
+            data = np.concatenate([data, np.zeros(nfft - data.size)])
+        kind = str(sides).lower() if sides is not None else "default"
+        if kind == "default":
+            kind = "onesided"
+        if kind not in ("onesided", "twosided"):
+            raise ValueError(f"unsupported sides: {sides!r}")
+        # The window: `None` is Matplotlib's Hann window, and a callable is
+        # called with a length-NFFT block of ones.
+        if window is None:
+            taper = np.hanning(nfft)
+        elif callable(window):
+            taper = np.asarray(window(np.ones(nfft)), dtype=float)
+        else:
+            taper = np.asarray(window, dtype=float)
+        if taper.size != nfft:
+            raise ValueError("the window length must match NFFT")
+        detrend_kind = "none" if detrend is None else str(detrend).lower()
+        if detrend_kind not in ("none", "mean", "constant", "linear"):
+            raise ValueError(f"unsupported detrend: {detrend!r}")
+        step = nfft - overlap
+        block = np.stack([data[i:i + nfft]
+                          for i in range(0, data.size - nfft + 1, step)]).T
+        if detrend_kind in ("mean", "constant"):
+            block = block - block.mean(axis=0, keepdims=True)
+        elif detrend_kind == "linear":
+            block = block - block.mean(axis=0, keepdims=True)
+            line = np.arange(nfft, dtype=float)
+            line -= line.mean()
+            block = block - ((line[:, None] * block).sum(axis=0)
+                             / (line ** 2).sum()) * line[:, None]
+        block = block * taper[:, None]
+        spectrum = np.fft.fft(block, n=n_pad, axis=0)
+        if kind == "twosided":
+            num_freqs = n_pad
+            scaling = 1.0
+        else:
+            num_freqs = (n_pad + 1) // 2 if n_pad % 2 else n_pad // 2 + 1
+            scaling = 2.0
+        spectrum = spectrum[:num_freqs]
+        if which == "psd":
+            spectrum = (np.conj(spectrum) * spectrum).real
+            # The DC term and (for an even NFFT) the Nyquist term are not doubled.
+            spectrum[slice(1, -1) if nfft % 2 == 0 else slice(1, None)] *= scaling
+            if scale_by_freq is None or scale_by_freq:
+                spectrum = spectrum / fs / (taper ** 2).sum()
+            else:
+                spectrum = spectrum / taper.sum() ** 2
+        elif which == "magnitude":
+            spectrum = np.abs(spectrum) / taper.sum()
+        else:
+            spectrum = np.angle(spectrum)
+        freqs = np.fft.fftfreq(n_pad, 1.0 / fs)[:num_freqs]
+        if kind == "twosided":
+            center = (n_pad - 1) // 2 + 1 if n_pad % 2 else n_pad // 2
+            freqs = np.roll(freqs, -center)
+            spectrum = np.roll(spectrum, -center, axis=0)
+        elif n_pad % 2 == 0:
+            freqs[-1] *= -1.0
+        bins = np.arange(nfft / 2, data.size - nfft / 2 + 1, step) / fs
+        if which == "phase":
+            spectrum = np.unwrap(spectrum, axis=0)
+        with np.errstate(divide="ignore"):
+            if scale == "linear":
+                shown = spectrum
+            elif which == "psd":
+                shown = 10.0 * np.log10(spectrum)
+            else:
+                shown = 20.0 * np.log10(spectrum)
+        finite = shown[np.isfinite(shown)]
+        if vmin is None and finite.size:
+            vmin = float(finite.min())
+        if vmax is None and finite.size:
+            vmax = float(finite.max())
+        if not np.all(np.isfinite(shown)):
+            # Matplotlib masks a non-finite cell; the renderer has no mask, so
+            # draw it as the bottom of the colour range.
+            shown = np.nan_to_num(shown, nan=vmin, posinf=vmax, neginf=vmin)
+        if xextent is None:
+            edge = step / fs / 2.0
+            xextent = (float(bins.min()) - edge, float(bins.max()) + edge)
+        if "origin" in kwargs:
+            raise TypeError("specgram() got an unexpected keyword argument 'origin'")
+        freqs = freqs + fc
+        kwargs.setdefault("aspect", "auto")
+        image = self.imshow(shown, cmap=cmap, vmin=vmin, vmax=vmax,
+                            origin="upper",
+                            extent=(float(xextent[0]), float(xextent[1]),
                                     float(freqs[0]), float(freqs[-1])), **kwargs)
-        return pxx, freqs, bins, image
+        return spectrum, freqs, bins, image
 
     def psd(self, x: Any, NFFT: Any = None, Fs: Any = None, Fc: Any = None, detrend: Any = None, window: Any = None,
             noverlap: Any = None, pad_to: Any = None, sides: Any = None, scale_by_freq: Any = None,

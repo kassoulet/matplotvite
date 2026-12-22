@@ -1120,12 +1120,47 @@ def test_stem_and_specgram_return_matplotlib_containers(tmp_path):
     assert stemlines[0].get_linewidth() == 3.0
     fig, ax = plt.subplots()
     ax.plot(np.sin(np.linspace(0, 20, 512)))
-    pxx, freqs, bins, image = ax.specgram(range(512), NFFT=64, Fs=100)
+    pxx, freqs, bins, image = ax.specgram(range(512), NFFT=64, noverlap=32, Fs=100)
     assert pxx.shape == (33, 15) and freqs.shape == (33,) and bins.shape == (15,)
+    # Matplotlib rejects an overlap that is not smaller than NFFT.
+    with pytest.raises(ValueError):
+        ax.specgram(range(512), NFFT=64, Fs=100)
     assert image is not None
     p = tmp_path / "specgram.png"
     plt.savefig(p)
     assert p.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_specgram_follows_mlab_defaults():
+    """The window, `pad_to`, `sides` and the time bins follow `mlab.specgram`."""
+    plt.rcdefaults()
+    Fs = 100.0
+    x = np.cos(2 * np.pi * 10 * np.arange(512) / Fs)
+    fig, ax = plt.subplots()
+    spectrum, freqs, bins, image = ax.specgram(
+        x, NFFT=64, Fs=Fs, noverlap=32, pad_to=128,
+        mode="magnitude", scale="linear")
+    # One-sided rows of a 129-point FFT, times at the centre of each window.
+    assert spectrum.shape == (65, 15)
+    assert freqs[0] == 0.0 and freqs[-1] == pytest.approx(50.0)
+    assert bins[:3] == pytest.approx([0.32, 0.64, 0.96])
+    # The Hann window's one-sided amplitude scale puts a unit cosine at 0.5.
+    peak = int(np.argmax(spectrum[:, 0]))
+    assert freqs[peak] == pytest.approx(10.15625)
+    assert spectrum[peak, 0] == pytest.approx(0.49690252, abs=1e-6)
+    # The default dB scale shows 20*log10 of a magnitude spectrum.
+    _, _, _, db_image = ax.specgram(
+        x, NFFT=64, Fs=Fs, noverlap=32, pad_to=128, mode="magnitude")
+    db = np.asarray(db_image._e["data"])
+    assert db.shape == (65, 15)
+    assert db[peak, 0] == pytest.approx(20 * np.log10(0.49690252), abs=1e-4)
+    # `sides="twosided"` keeps the whole 129-point spectrum, centred on zero.
+    two, two_freqs, _, _ = ax.specgram(
+        x, NFFT=64, Fs=Fs, noverlap=32, pad_to=128, sides="twosided")
+    assert two.shape == (128, 15) and two_freqs[0] < 0.0 < two_freqs[-1]
+    # `noverlap` must be smaller than NFFT, as in Matplotlib.
+    with pytest.raises(ValueError):
+        ax.specgram(x, NFFT=64, Fs=Fs)
 
 
 def test_fill_between_returns_a_collection(tmp_path):
