@@ -56,8 +56,9 @@ test = [
     "pandas==2.2.3; python_version < '3.12'",
     "pandas==3.1.1; python_version >= '3.12'",
 ]
-# Sphinx 8.2.3 needs Python 3.11, and the docs jobs run 3.12+ anyway.
-docs = ["sphinx==8.2.3; python_version >= '3.11'"]
+# Sphinx 9.2 needs Python 3.13 and is the first release that allows the
+# docutils 0.23.1 security fix, so both docs jobs run 3.13.
+docs = ["sphinx==9.2.0; python_version >= '3.13'"]
 
 [project.urls]
 Homepage = "https://kassoulet.github.io/matplotvite/"

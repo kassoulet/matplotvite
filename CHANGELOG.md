@@ -186,6 +186,9 @@ Before 1.0, a minor release may contain a breaking change; see
   overflow when parsing untrusted input).
 - Updated `pin-project-lite` to 0.2.19, the first release that fixes the
   unsound drop guarantee and is not yanked.
+- The docs extra now pins `sphinx==9.2.0` on Python 3.13 and later, so
+  `uv.lock` resolves `docutils` 0.23.2 and no longer carries
+  CVE-2026-144963.
 
 ### Fixed
 

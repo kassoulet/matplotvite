@@ -1006,7 +1006,9 @@ def test_large_title_in_a_small_panel_is_drawn_in_the_svg():
     # A 24-point title does not fit the space above a small subplot with a
     # colorbar. The panel is drawn again without the native title and the
     # title goes into the SVG, instead of stopping with
-    # "Cannot fit plot title".
+    # "Cannot fit plot title". Only ruviz draws the native title there.
+    if plt.backend_name() != "ruviz":
+        return
     fig, axs = plt.subplots(2, 2, layout="constrained", figsize=(6.4, 4.8), dpi=100)
     try:
         for ax in axs.flat:

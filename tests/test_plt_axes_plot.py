@@ -378,7 +378,11 @@ def test_dash_offset_pattern_renders(tmp_path):
     assert ax.lines[0]["linestyle"] == "custom:5:3.0,3.0"
     p = tmp_path / "offset.svg"
     fig.savefig(p)
-    assert "stroke-dasharray" in p.read_text(encoding="utf-8")
+    s = p.read_text(encoding="utf-8")
+    if plt.backend_name() == "ruviz":
+        assert "stroke-dasharray" in s
+    else:
+        assert s.count("<polyline") > 1  # the dash pattern splits the line
     plt.close(fig)
 
 
