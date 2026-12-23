@@ -112,7 +112,6 @@
  "MaxNLocator.set_params: extra positional parameters ['nbins', 'steps']",
  "OffsetImage.__init__: extra positional parameters ['zoom', 'cmap', 'norm', 'interpolation', 'origin', 'filternorm', 'filterrad', 'resample', 'dpi_cor']",
  "PaddedBox.__init__: extra positional parameters ['draw_frame', 'patch_attrs']",
- "PatchCollection.__init__: extra positional parameters ['colors']",
  "Path.__init__: positional parameter 3 '_interpolation_steps' is not positional",
  "PathCollection.__init__: extra positional parameters ['offsets']",
  "PolyCollection.__init__: positional parameter 2 is 'colors', Matplotlib's is 'sizes'",

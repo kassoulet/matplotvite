@@ -103,6 +103,25 @@ class _MinPositive:
         return ext
 
 
+class _AxesBackground(Rectangle):
+    """The axes background patch. Matplotlib's `ax.patch` is the axes itself,
+    so a colour set on it becomes the axes facecolor."""
+
+    def __init__(self, axes: Any, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._axes = axes
+
+    def get_facecolor(self) -> Any: return self._axes.get_facecolor()
+
+    def set_facecolor(self, color: Any) -> Any:
+        self._axes.set_facecolor(color)
+        return self
+
+    def set_color(self, color: Any) -> Any:
+        self._axes.set_facecolor(color)
+        return self
+
+
 class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
     """Matplotlib-style axes: plotting calls and axis configuration for one panel."""
     def __init__(self, pos: Any = 0, *args: Any, **kwargs: Any) -> None:
@@ -174,8 +193,8 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         self.transData = _CoordTransform("data")
         self.transScale = _Transform()
         self.transLimits = _Transform()
-        self.patch = Rectangle((0, 0), 1, 1, transform=self.transAxes,
-                               facecolor=self.get_facecolor(), edgecolor="none")
+        self.patch = _AxesBackground(self, (0, 0), 1, 1, transform=self.transAxes,
+                                     facecolor=self.get_facecolor(), edgecolor="none")
         self._axlines = []
         self._xticks = self._yticks = None
         self._xlocator = self._ylocator = None

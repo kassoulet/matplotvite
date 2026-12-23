@@ -894,24 +894,50 @@ patches.Arrow = Arrow
 
 
 class PatchCollection(LineCollection):
-    def __init__(self, patches: Any, colors: Any = None, **kwargs: Any) -> None:
+    def __init__(self, patches: Any, *, match_original: Any = False, **kwargs: Any) -> None:
         self._patches = list(patches)
+        self._offsets = np.empty((0, 2))
+        colors = kwargs.pop("colors", None)
+        if colors is None and match_original:
+            # `match_original=True` keeps the patches' own colours.
+            for patch in self._patches:
+                edge = _call(patch, "get_edgecolor")
+                if edge not in (None, "none", "None"):
+                    colors = edge
+                    break
+                face = _call(patch, "get_facecolor")
+                if face not in (None, "none", "None"):
+                    colors = face
+                    break
         super().__init__([], colors=colors, **kwargs)
 
+    @staticmethod
+    def _outline(patch: Any) -> Any:
+        """Closed data-space outline of one patch, or None."""
+        entry = _patch_entry(patch)
+        if entry is None:
+            return None
+        if entry["kind"] == "rect":
+            x, y, w, h = entry["x"], entry["y"], entry["width"], entry["height"]
+            return np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]], dtype=float)
+        if entry["kind"] == "circle":
+            angle = np.linspace(0.0, 2.0 * np.pi, 37)
+            return np.column_stack((entry["x"] + entry["width"] * np.cos(angle),
+                                    entry["y"] + entry["width"] * np.sin(angle)))
+        if entry["points"]:
+            pts = np.asarray(entry["points"], dtype=float).reshape(-1, 2)
+            return np.vstack([pts, pts[:1]])
+        return None
+
+    def get_offsets(self) -> Any:
+        """The offsets each patch outline is repeated at."""
+        return self._offsets if self._offsets.size else None
+
     def get_segments(self) -> Any:
-        out = []
-        for patch in self._patches:
-            entry = _patch_entry(patch)
-            if entry is None:
-                continue
-            if entry["kind"] == "rect":
-                x, y, w, h = entry["x"], entry["y"], entry["width"], entry["height"]
-                pts = np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]])
-                out.append(pts)
-            elif entry["points"]:
-                pts = np.asarray(entry["points"], dtype=float).reshape(-1, 2)
-                out.append(np.vstack([pts, pts[:1]]))
-        return out
+        loops = [loop for loop in (self._outline(p) for p in self._patches) if loop is not None]
+        if loops and self._offsets.size:
+            return [loop + offset for offset in self._offsets for loop in loops]
+        return loops
 
     def set_paths(self, patches: Any) -> Any:
         self._patches = list(patches)
@@ -923,6 +949,7 @@ class PatchCollection(LineCollection):
 
     def set_edgecolors(self, c: Any) -> Any:
         self._edgecolors = c
+        self._edgecolor = c
         return self
     def set_edgecolor(self, c: Any) -> Any:
         return self.set_edgecolors(c)

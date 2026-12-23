@@ -1604,3 +1604,24 @@ def test_bbox_image_draws_on_its_box(tmp_path):
     top = data[70:100, 150:250, :3].mean()
     bottom = data[300:330, 150:250, :3].mean()
     assert top > bottom
+
+
+def test_patch_collection_offsets_and_background(tmp_path):
+    """`ax.patch.set_color` colours the axes, and a `PatchCollection` draws."""
+    fig, ax = plt.subplots(figsize=(3, 3))
+    circle = plt.patches.Circle((0, 0), radius=1, facecolor="none", edgecolor="green")
+    collection = plt.PatchCollection([circle], match_original=True)
+    collection.set_offsets([[0, 0]])
+    ax.add_collection(collection)
+    ax.patch.set_color("0.5")
+    ax.set_xlim(-2, 2)
+    ax.set_ylim(-2, 2)
+    path = tmp_path / "collection.png"
+    fig.savefig(path, dpi=100)
+
+    data = plt.imread(path)
+    centre = data[150:170, 150:170, :3].mean()
+    corner = data[60:80, 60:80, :3].mean()
+    assert 0.45 < centre < 0.55   # grey axes background, inside the ring
+    assert 0.45 < corner < 0.55   # ... and outside it
+    assert ax.get_facecolor() != "white"
