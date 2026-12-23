@@ -332,6 +332,23 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                 and self._colorbar is None
                 and not self._twin)
 
+    def _layout_margin_inches(self) -> Any:
+        """Room the axes needs around its box, in inches: (left, right,
+        bottom, top). This is the budget a constrained layout gives the tick
+        labels, the axis labels and the title."""
+        if self._axis_off:
+            return (0.0, 0.0, 0.0, 0.0)
+        tick = max(self._tick_style_dict("x")["labelsize"],
+                   self._tick_style_dict("y")["labelsize"], 10.0)
+        label = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
+                    _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0))
+        title = _font_size(self.title_size or rcParams.get("axes.titlesize", 12.0), 12.0)
+        label_h = label / 72.0
+        left = 0.15 + 3.0 * tick * 0.6 / 72.0 + (label_h if self.ylabel else 0.0)
+        bottom = 0.15 + tick * 1.2 / 72.0 + (label_h if self.xlabel else 0.0)
+        top = 0.06 + (title * 0.95 / 72.0 if self.title else 0.0)
+        return (left, 0.1, bottom, top)
+
     def _expanded_panel_bounds(self) -> Any:
         """Expand the axes box by physical margins for the renderer canvas."""
         if self._fig is None:

@@ -84,6 +84,9 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
     current figure is per thread, so `plt` calls stay on the figure the calling
     thread created.
     """
+    layout_kwargs = {key: kwargs.pop(key) for key in
+                     ("layout", "constrained_layout", "tight_layout")
+                     if key in kwargs}
     _check_kwargs(kwargs, "figure", _FIGURE_KWARGS)
     if args:
         first = args[0]
@@ -121,7 +124,8 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
                 return _figures[number]
             number = max(_figures, default=0) + 1
             return _new_figure_locked(number, label=num, figsize=figsize, dpi=dpi,
-                                      facecolor=facecolor, edgecolor=edgecolor)
+                                      facecolor=facecolor, edgecolor=edgecolor,
+                                      **layout_kwargs)
         if num is not None:
             number = int(num)
             if number in _figures:
@@ -130,7 +134,8 @@ def figure(*args: Any, num: Any = None, figsize: Any = None, dpi: Any = None,
         else:
             number = max(_figures, default=0) + 1
         return _new_figure_locked(number, figsize=figsize, dpi=dpi,
-                                  facecolor=facecolor, edgecolor=edgecolor)
+                                  facecolor=facecolor, edgecolor=edgecolor,
+                                  **layout_kwargs)
 
 
 def gcf() -> Figure:

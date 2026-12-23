@@ -516,6 +516,55 @@ def test_subplot_layout_reads_the_figure_subplot_params():
         plt.rcParams.update(old)
 
 
+def test_constrained_layout_reserves_room_for_labels():
+    """A constrained grid shrinks each cell by its label and title space."""
+    plt.rcdefaults()
+    fig, axs = plt.subplots(2, 2, layout="constrained")
+    for ax in axs.flat:
+        ax.plot([1, 2])
+        ax.set_xlabel("x-label", fontsize=24)
+        ax.set_ylabel("y-label", fontsize=24)
+        ax.set_title("Title", fontsize=24)
+    fig.savefig(io.BytesIO(), format="png")
+    boxes = [ax.get_position().bounds for ax in axs.flat]
+    # Matplotlib 3.11 draws this case at (0.1168, 0.6389, 0.3765, 0.2823).
+    assert boxes[0] == pytest.approx((0.1168, 0.6389, 0.3765, 0.2823), abs=0.02)
+    assert boxes[1][0] > boxes[0][0] + boxes[0][2]
+    assert boxes[2][1] < boxes[0][1]
+    assert len({round(box[2], 6) for box in boxes}) == 1
+    assert len({round(box[3], 6) for box in boxes}) == 1
+    assert boxes[0][0] + boxes[0][2] < 0.5
+    assert boxes[0][1] + boxes[0][3] < 1.0
+    plt.close("all")
+
+
+def test_pyplot_figure_honours_the_layout_argument():
+    """`plt.figure(layout=...)` keeps the engine instead of ignoring it."""
+    assert plt.figure(layout="constrained").get_layout_engine().name == "constrained"
+    fig = plt.figure(constrained_layout=True)
+    assert fig.get_layout_engine().name == "constrained"
+    assert fig.get_constrained_layout() is True
+    assert plt.figure(layout="tight").get_layout_engine().name == "tight"
+    fig = plt.figure()
+    assert fig.get_constrained_layout() is False
+    fig.set_constrained_layout(True)
+    assert fig.get_layout_engine().name == "constrained"
+    plt.close("all")
+
+
+def test_constrained_layout_use_rcparam():
+    """`figure.constrained_layout.use` turns the layout on for new figures."""
+    plt.rcdefaults()
+    try:
+        plt.rcParams["figure.constrained_layout.use"] = True
+        fig, _ = plt.subplots()
+        assert fig.get_layout_engine().name == "constrained"
+    finally:
+        plt.rcParams["figure.constrained_layout.use"] = False
+        plt.rcdefaults()
+    plt.close("all")
+
+
 def test_pyplot_subplots_adjust_changes_the_render():
     plt.figure(figsize=(3.2, 2.4))
     plt.plot([0.0, 1.0], [0.0, 1.0])

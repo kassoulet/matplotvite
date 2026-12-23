@@ -142,10 +142,11 @@ class Figure:
         self.transSubfigure = self.transFigure
         self.canvas = _Canvas(self)
         self.layout_engine = _LayoutEngine()
-        if layout is None and tight_layout:
-            layout = "tight"
-        elif layout is None and constrained_layout:
-            layout = "constrained"
+        if layout is None:
+            if tight_layout:
+                layout = "tight"
+            elif constrained_layout or rcParams.get("figure.constrained_layout.use", False):
+                layout = "constrained"
         if layout is not None:
             self.layout_engine = _LayoutEngine(layout)
         self.set_linewidth(linewidth)
@@ -684,8 +685,12 @@ class Figure:
     get_tightbbox = _noop_method("get_tightbbox", 'self, renderer=None, *args, **kwargs')
     set_tight_layout = _noop_method("set_tight_layout", 'self, tight')
     def get_tight_layout(self) -> bool: return False
-    set_constrained_layout = _noop_method("set_constrained_layout", 'self, constrained')
-    def get_constrained_layout(self) -> bool: return False
+    def set_constrained_layout(self, constrained: Any) -> None:
+        """Turn the constrained layout on or off, as Matplotlib does."""
+        self.set_layout_engine("constrained" if constrained else None)
+
+    def get_constrained_layout(self) -> bool:
+        return getattr(self.layout_engine, "name", None) == "constrained"
     set_constrained_layout_pads = _noop_method("set_constrained_layout_pads", 'self, **kwargs')
 
     def set_size_inches(self, w: Any, h: Any = None, forward: Any = True) -> Any:
@@ -808,8 +813,82 @@ class Figure:
             _last_save_stages = stages
         return written
 
+    def _apply_constrained_layout(self) -> None:
+        """Place the subplot cells with room for labels and titles.
+
+        Matplotlib's constrained layout solves the subplot geometry from the
+        space each axes needs. This pass covers the regular grid: every cell
+        loses its decoration margins, the plot areas keep one size, and the
+        columns and rows pack the remaining space. A figure with a colorbar,
+        a twin, a spanning cell or a legend outside its axes keeps the plain
+        grid for now.
+        """
+        engine = getattr(self, "layout_engine", None)
+        if getattr(engine, "name", None) not in ("constrained", "compressed"):
+            return
+        rows, cols = self.grid
+        cells = []
+        for ax in self.axes:
+            if not ax.visible or ax._removed or ax._fig is not self:
+                continue
+            if ax._twin or ax._colorbar is not None or ax._twin_reserve:
+                return
+            if ax.show_legend and ax.legend_anchor is not None:
+                return
+            if getattr(ax, "_bounds_are_axes", False):
+                continue  # add_axes and inset_axes keep their own box
+            if ax._subplotspec is not None:
+                span_rows, span_cols = ax._subplotspec.rows, ax._subplotspec.cols
+            else:
+                row, col = divmod(ax.pos, cols)
+                span_rows, span_cols = (row, row), (col, col)
+            if span_rows[0] != span_rows[1] or span_cols[0] != span_cols[1]:
+                return
+            cells.append((ax, span_rows[0], span_cols[0]))
+        if not cells:
+            return
+        fw, fh = self.get_size_inches()
+        if fw <= 0.0 or fh <= 0.0:
+            return
+        margins = [ax._layout_margin_inches() for ax, _, _ in cells]
+        left = max(margin[0] for margin in margins)
+        right = max(margin[1] for margin in margins)
+        bottom = max(margin[2] for margin in margins)
+        top = max(margin[3] for margin in margins)
+        width = (fw - cols * (left + right)) / cols
+        height = (fh - rows * (bottom + top)) / rows
+        if width <= 0.0 or height <= 0.0:
+            return
+        # An aspect-locked grid keeps square (or ratio-locked) boxes and
+        # centres the smaller grid in the figure, as Matplotlib does.
+        ratios = []
+        for ax, _, _ in cells:
+            aspect = ax.get_aspect()
+            x0, x1 = ax.get_xlim()
+            y0, y1 = ax.get_ylim()
+            if aspect is None or x1 == x0 or y1 == y0:
+                ratios.append(None)
+            else:
+                ratios.append(abs(float(aspect) * (y1 - y0) / (x1 - x0)))
+        locked = [ratio for ratio in ratios if ratio is not None]
+        row_height, y_start = height, bottom
+        if locked:
+            if len(locked) != len(cells) or max(locked) - min(locked) > 1e-6:
+                return
+            row_height = width * locked[0]
+            used = rows * (row_height + bottom + top)
+            if used > fh:
+                return
+            y_start = bottom + (fh - used) / 2.0
+        for ax, row, col in cells:
+            ax._pos_override = (
+                (left + col * (width + left + right)) / fw,
+                (y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
+                width / fw, row_height / fh)
+
     def _render_panels(self, dpi: Any, transparent: Any) -> Any:
         """Panel payloads for one save, already stamped with the render dpi."""
+        self._apply_constrained_layout()
         panels = [a._panel(dpi) for a in self.axes if a.visible and not a._removed]
         # savefig(dpi=) overrides the figure default, and text sizes scale with it.
         for panel in panels:
