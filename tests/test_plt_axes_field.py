@@ -1580,3 +1580,27 @@ def test_imread_decodes_png_without_pillow(tmp_path):
     assert np.allclose(data[..., 3], 1.0)
     with path.open("rb") as stream:
         assert plt.imread(stream).shape == data.shape
+
+
+def test_bbox_image_draws_on_its_box(tmp_path):
+    """A `BboxImage` added with `add_artist` draws its array on the box."""
+    from matplotvite import Bbox, BboxImage
+    from matplotvite._ticker import _TransformedBbox
+
+    fig, ax = plt.subplots(figsize=(4, 4))
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    image = BboxImage(_TransformedBbox(Bbox([[100, 100], [0, 0]]), ax.transData),
+                      interpolation="nearest")
+    image.set_data(np.arange(100.0).reshape(10, 10))
+    ax.add_artist(image)
+    ax.set_aspect("auto")
+    path = tmp_path / "bbox_image.png"
+    fig.savefig(path, dpi=100)
+
+    assert len(ax.images) == 1
+    data = plt.imread(path)
+    # The inverted box puts the low first row at the bottom: the top is bright.
+    top = data[70:100, 150:250, :3].mean()
+    bottom = data[300:330, 150:250, :3].mean()
+    assert top > bottom

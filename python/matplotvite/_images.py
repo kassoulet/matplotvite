@@ -285,6 +285,9 @@ class BboxImage:
         self.origin = origin
         self._data = None
         self._clip_path: Any = None
+        self._cmap = kwargs.get("cmap")
+        self._alpha = kwargs.get("alpha")
+        self._interpolation = kwargs.get("interpolation")
 
     def set_data(self, A: Any) -> Any:
         self._data = A

@@ -2007,6 +2007,43 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                                 label=s["label"] if pos == 0 else ""))
         return out
 
+    def _draw_bbox_images(self) -> None:
+        """Draw the `BboxImage` artists added with `add_artist`.
+
+        A `BboxImage` carries its own array and places it on the box of a
+        `TransformedBbox`, so it is not part of `self.images` until it draws.
+        The box is mapped to data coordinates, and the row order follows the
+        image origin and the box direction, as Matplotlib's `Image.draw` does.
+        """
+        for artist in self.artists:
+            if type(artist).__name__ != "BboxImage" or getattr(artist, "_drawn", False):
+                continue
+            data = artist.get_array()
+            box = artist.get_window_extent()
+            if data is None or box is None:
+                continue
+            kind = getattr(getattr(box, "_transform", None), "kind", "data")
+            xa, ya, xb, yb = box.x0, box.y0, box.x1, box.y1
+            if kind == "figure":
+                (xl, xh), (yl, yh) = self.get_xlim(), self.get_ylim()
+                fx, fy, fw, fh = self.get_position().bounds
+                if fw > 0.0:
+                    xa, xb = (xl + (v - fx) / fw * (xh - xl) for v in (xa, xb))
+                if fh > 0.0:
+                    ya, yb = (yl + (v - fy) / fh * (yh - yl) for v in (ya, yb))
+            extent = (min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb))
+            origin = artist.origin or rcParams.get("image.origin", "upper")
+            # The first row sits on the top of the box; an inverted box in a
+            # normal axis therefore puts it at the bottom.
+            top_first = (ya > yb) if origin == "upper" else (ya < yb)
+            aspect = self.aspect
+            artist._drawn = True
+            self.imshow(data, cmap=artist._cmap, extent=extent,
+                        origin="upper" if top_first else "lower",
+                        alpha=artist._alpha,
+                        interpolation=artist._interpolation)
+            self.aspect = aspect
+
     def _panel_series(self, x0: Any, x1: Any, y0: Any, y1: Any) -> Any:
         """Resolve reference lines, spans, bands and polar geometry."""
         dx, dy = x1 - x0, y1 - y0
@@ -2165,6 +2202,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         return xticks, xticklabels, yticks, yticklabels
 
     def _panel(self, dpi: Any = None) -> Any:
+        self._draw_bbox_images()
         (x0, x1), (y0, y1) = self._limits()
         series, bars, bands, polar_texts = self._panel_series(x0, x1, y0, y1)
         patches = [p for p in (_patch_entry(a) for a in self.artists) if p is not None]
