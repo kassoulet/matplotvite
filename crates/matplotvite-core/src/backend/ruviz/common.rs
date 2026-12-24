@@ -397,7 +397,9 @@ pub(super) fn twin_gap_px(p: &Panel, figure_size: (u32, u32), horizontal: bool) 
 /// True when the panel uses its exact axes box instead of the legacy
 /// content-driven margin path.
 pub(super) fn uses_exact_plot(p: &Panel) -> bool {
-    p.plot_bounds.is_some() && p.colorbar.is_none() && p.twin_reserve.is_empty()
+    p.plot_bounds.is_some()
+        && (p.colorbar.is_none() || p.colorbar_bounds.is_some())
+        && p.twin_reserve.is_empty()
 }
 
 /// Exact plot-area margins from the panel rectangle and the target axes box.
@@ -433,27 +435,29 @@ pub(super) fn panel_margins(
     height: u32,
     figure_size: (u32, u32),
 ) -> Option<MarginConfig> {
-    if let Some((_, _, _, _, _, _, _, orientation, _, _, _, _)) = &p.colorbar {
-        // ruviz only reserves a right margin for its own vertical colorbar.
-        // Reserve the same space ourselves, and a bottom band for a horizontal
-        // colorbar, so the custom panel-level colorbar never covers the data.
-        let horizontal = orientation.as_str() == "horizontal";
-        let right = if horizontal {
-            0.1
-        } else {
-            (125.0 / f64::from(width)).clamp(0.1, 0.45) as f32
-        };
-        let bottom = if horizontal {
-            (110.0 / f64::from(height)).clamp(0.11, 0.45) as f32
-        } else {
-            0.11
-        };
-        return Some(MarginConfig::Proportional {
-            left: 0.125,
-            right,
-            top: 0.12,
-            bottom,
-        });
+    if p.colorbar_bounds.is_none() {
+        if let Some((_, _, _, _, _, _, _, orientation, _, _, _, _)) = &p.colorbar {
+            // ruviz only reserves a right margin for its own vertical colorbar.
+            // Reserve the same space ourselves, and a bottom band for a horizontal
+            // colorbar, so the custom panel-level colorbar never covers the data.
+            let horizontal = orientation.as_str() == "horizontal";
+            let right = if horizontal {
+                0.1
+            } else {
+                (125.0 / f64::from(width)).clamp(0.1, 0.45) as f32
+            };
+            let bottom = if horizontal {
+                (110.0 / f64::from(height)).clamp(0.11, 0.45) as f32
+            } else {
+                0.11
+            };
+            return Some(MarginConfig::Proportional {
+                left: 0.125,
+                right,
+                top: 0.12,
+                bottom,
+            });
+        }
     }
     if !p.twin_reserve.is_empty() {
         // Both panels share the same margins, so the overlay's right or top

@@ -63,6 +63,7 @@ from ._images import (
     ContourSet,
     GridSpec,
     SubplotSpec,
+    _colorbar_axes_bounds,
     _resolve_colorbar_extendfrac,
 )
 from ._plot_helpers import (
@@ -762,6 +763,17 @@ class Figure:
                      extendfrac=_resolve_colorbar_extendfrac(
                          kwargs.get("extendfrac"), None,
                          str(kwargs.get("extend", "neither")).lower()))
+        strip, parent = _colorbar_axes_bounds(
+            axes, orientation, kwargs.get("fraction", 0.15),
+            kwargs.get("pad", 0.05), kwargs.get("shrink", 1.0),
+            kwargs.get("aspect", 20.0))
+        if strip is not None and cax is None:
+            # Matplotlib takes the colorbar strip out of the parent's box and
+            # shrinks the parent by the same amount, then draws the strip at
+            # the far edge of the box it took the space from.
+            entry["bounds"] = strip
+            axes._pos_override = parent
+            axes._bounds_are_axes = False
         axes._colorbar = entry
         self._colorbar = entry
         return Colorbar(entry)

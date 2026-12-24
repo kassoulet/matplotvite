@@ -388,7 +388,16 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         top = (0.25 + (title_pt * 1.2 / 72 + 0.1 if self.title else 0.0)) / fh
         x0, y0 = max(0.0, x - left), max(0.0, y - bottom)
         x1, y1 = min(1.0, x + w + right), min(1.0, y + h + top)
-        return (x0, y0, max(x1 - x0, 0.01), max(y1 - y0, 0.01))
+        strip = self._colorbar.get("bounds") if self._colorbar else None
+        if strip is not None:
+            # The colorbar sits outside the axes box, with its tick labels and
+            # description beyond the strip, so the panel must cover them.
+            cx, cy, cw, ch = (float(v) for v in strip)
+            x0 = min(x0, cx)
+            x1 = max(x1, cx + cw + (0.15 + tick_pt * 0.6 * 4 / 72 if cw else 0.0) / fw)
+            y0 = min(y0, cy)
+            y1 = max(y1, cy + ch)
+        return (max(x0, 0.0), max(y0, 0.0), max(x1 - x0, 0.01), max(y1 - y0, 0.01))
 
     def _render_bounds(self, dpi: Any = None) -> Any:
         """Outer panel rectangle around the axes box for the renderer.
@@ -399,10 +408,10 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
         fixed physical margins (in inches, independent of dpi) and clamp to
         the figure. The renderer places the plot area back on the axes box.
         """
-        special = self._colorbar is not None or bool(self._twin_reserve)
+        special = bool(self._twin_reserve)
         if special:
-            # Colorbar and twin layouts reserve their extra margins in the
-            # renderer; keep the legacy panel rectangle for those paths.
+            # Twin layouts reserve their extra margins in the renderer; keep
+            # the legacy panel rectangle for that path.
             if self._pos_override is None:
                 return None
             if self._fig is None:
@@ -2306,6 +2315,9 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                              for e in scatter],
                     arrows=arrows,
                     colorbar=self._colorbar_tuple(),
+                    colorbar_bounds=(tuple(float(v) for v in self._colorbar["bounds"])
+                                     if self._colorbar and self._colorbar.get("bounds")
+                                     else None),
                     axis_off=self._axis_off,
                     facecolor=_norm_color(self.facecolor or rcParams.get("axes.facecolor")),
                     foreground=_norm_color(rcParams.get("text.color")),

@@ -904,6 +904,10 @@ pub struct Panel {
     pub log_base: f64,
     #[cfg_attr(feature = "python", pyo3(item))]
     pub colorbar: Option<ColorbarItem>,
+    /// Figure-fraction `(x, y, width, height)` of the colorbar strip; `None`
+    /// lets the backend reserve its own strip beside the plot area.
+    #[cfg_attr(feature = "python", pyo3(item))]
+    pub colorbar_bounds: Option<(f64, f64, f64, f64)>,
     /// `axis("off")`: keep the data, drop axes, ticks and tick labels.
     #[cfg_attr(feature = "python", pyo3(item))]
     pub axis_off: bool,

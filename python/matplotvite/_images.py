@@ -762,6 +762,37 @@ def _resolve_colorbar_extendfrac(value: Any, boundaries: Any, extend: Any) -> An
     return fraction
 
 
+def _colorbar_axes_bounds(axes: Any, orientation: Any, fraction: Any = 0.15,
+                          pad: Any = 0.05, shrink: Any = 1.0, aspect: Any = 20.0) -> Any:
+    """Matplotlib's `make_axes` geometry: the colorbar box and the parent box.
+
+    Matplotlib cuts a strip from the parent's position for the colorbar, keeps
+    a `pad` gap, shrinks the parent by both, and then limits the strip width
+    through the box aspect. Both boxes are figure fractions.
+    """
+    fig = getattr(axes, "_fig", None)
+    if fig is None:
+        return None, None
+    box = axes.get_position()
+    fw, fh = fig.get_size_inches()
+    if fw <= 0.0 or fh <= 0.0:
+        return None, None
+    x0, y0, w, h = box.x0, box.y0, box.width, box.height
+    if str(orientation).lower() == "horizontal":
+        height = min(float(fraction) * h, w * fw / (max(float(aspect), 1e-6) * fh))
+        height = max(min(height, float(fraction) * h), min(float(fraction) * h, 0.02))
+        strip = (x0 + w * (1.0 - float(shrink)) / 2.0, y0,
+                 w * float(shrink), height)
+        parent = (x0, y0 + float(fraction) * h + float(pad) * h, w,
+                  h * (1.0 - float(fraction) - float(pad)))
+        return strip, parent
+    width = min(float(fraction) * w, h * fh * float(shrink) / (max(float(aspect), 1e-6) * fw))
+    strip = (x0 + w * (1.0 - float(fraction)), y0 + h * (1.0 - float(shrink)) / 2.0,
+             width, h * float(shrink))
+    parent = (x0, y0, w * (1.0 - float(fraction) - float(pad)), h)
+    return strip, parent
+
+
 class Colorbar:
     """Handle returned by `Figure.colorbar` or constructed around an axes."""
 

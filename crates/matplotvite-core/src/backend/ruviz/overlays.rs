@@ -111,6 +111,21 @@ pub(super) fn colorbar_text_svg(
 /// ruviz's own colorbar is vertical, linear and limited to cmap/range/label.
 /// Drawing it here keeps every option in `ColorbarItem` authoritative and
 /// stops images, contours and scatter from each adding their own strip.
+/// The colorbar strip in panel-local pixels when the caller placed it, as
+/// Matplotlib does through its own colorbar axes.
+fn explicit_strip(p: &Panel, width: u32, height: u32) -> Option<(f64, f64, f64, f64)> {
+    let (bx, by, bw, bh) = p.bounds?;
+    let (cx, cy, cw, ch) = p.colorbar_bounds?;
+    if !(bw > 0.0 && bh > 0.0 && cw > 0.0 && ch > 0.0) {
+        return None;
+    }
+    let x0 = (cx - bx) / bw * f64::from(width);
+    let x1 = (cx + cw - bx) / bw * f64::from(width);
+    let y0 = ((by + bh) - (cy + ch)) / bh * f64::from(height);
+    let y1 = ((by + bh) - cy) / bh * f64::from(height);
+    Some((x0, x1, y0, y1))
+}
+
 pub(super) fn colorbar_svg(
     p: &Panel,
     area: &SvgPlotArea,
@@ -139,20 +154,20 @@ pub(super) fn colorbar_svg(
         return String::new();
     }
     let horizontal = orientation.as_str() == "horizontal";
-    let (x0, x1, y0, y1) = if horizontal {
-        (
+    let (x0, x1, y0, y1) = match explicit_strip(p, width, height) {
+        Some(rect) => rect,
+        None if horizontal => (
             area.left,
             area.right(),
             area.bottom() + 18.0,
             area.bottom() + 48.0,
-        )
-    } else {
-        (
+        ),
+        None => (
             area.right() + 18.0,
             area.right() + 48.0,
             area.top,
             area.bottom(),
-        )
+        ),
     };
     if x0 < 0.0
         || y0 < 0.0

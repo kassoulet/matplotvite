@@ -1701,3 +1701,22 @@ def test_imshow_boundary_norm_spreads_the_bins():
                       cmap="gray", interpolation="nearest")
     # One 0-1 sample per bin, as Matplotlib's BoundaryNorm output maps them.
     assert image._e["data"].ravel().tolist() == pytest.approx([0.0, 1 / 3, 2 / 3, 1.0])
+
+
+def test_colorbar_takes_its_own_axes_rectangle():
+    fig, axs = plt.subplots(1, 2, figsize=(6.4, 4.8))
+    ax = axs[0]
+    image = ax.imshow(np.arange(100.0).reshape(10, 10))
+    box = ax.get_position()
+    fig.colorbar(image, ax=ax)
+    shrunk = ax.get_position()
+    strip = ax._colorbar["bounds"]
+    # Matplotlib keeps 15% of the old width for the strip, 5% as the gap, and
+    # gives the rest to the plot area.
+    assert shrunk.x0 == pytest.approx(box.x0)
+    assert shrunk.width == pytest.approx(box.width * 0.8)
+    assert strip[0] == pytest.approx(box.x0 + box.width * 0.85)
+    assert strip[3] == pytest.approx(box.height)
+    # The box aspect (20) caps the width of a tall strip.
+    assert strip[2] * 6.4 == pytest.approx(box.height * 4.8 / 20.0, rel=1e-6)
+    assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(strip)
