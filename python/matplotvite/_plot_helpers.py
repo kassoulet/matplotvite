@@ -938,7 +938,7 @@ def _contour_args(args: Any, levels: Any) -> tuple[Any, Any, Any, Any]:
         x, y, z, levels = args
     else:
         raise TypeError("contour expects Z or X, Y, Z, optionally followed by levels")
-    z = np.asarray(z, dtype=np.float64)
+    z = np.ma.asarray(z, dtype=np.float64)
     if z.ndim != 2:
         raise ValueError("contour expects a 2-D Z array")
     rows, cols = z.shape
@@ -964,6 +964,9 @@ def _contour_args(args: Any, levels: Any) -> tuple[Any, Any, Any, Any]:
     x, y = x.ravel(), y.ravel()
     if x.size != cols or y.size != rows:
         raise ValueError("expected len(X) == Z.shape[1] and len(Y) == Z.shape[0]")
+    # Masked cells stay blank: the renderer skips cells with a non-finite
+    # corner, as Matplotlib skips masked quads.
+    z = np.ma.filled(z, np.nan)
     return (np.ascontiguousarray(x), np.ascontiguousarray(y),
             np.ascontiguousarray(z), levels)
 

@@ -150,6 +150,17 @@ def test_contour_skips_cells_with_nan_corners(tmp_path):
         assert "NaN" not in text and "</svg>" in text
 
 
+def test_contour_masked_array_leaves_cells_blank():
+    z = np.ma.array(np.add.outer(np.arange(4.0), np.arange(4.0)))
+    z.mask = np.zeros((4, 4), dtype=bool)
+    z.mask[1, 1] = True
+    plt.figure((4, 3))
+    plt.contourf(z, levels=[0.0, 2.0, 4.0, 6.0])
+    entry = plt.gca().contours[-1]
+    assert np.isnan(entry["z"][1, 1])
+    assert np.isfinite(entry["z"][0, 0])
+
+
 def test_contourf_fills(tmp_path):
     z = np.add.outer(np.arange(20.0), np.arange(20.0))
     plt.figure((4, 3))
