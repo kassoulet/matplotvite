@@ -277,7 +277,8 @@ def test_contour_default_and_int_levels(tmp_path):
     x, y, z = _bump()
     plt.figure((4, 3))
     cs = plt.contour(x, y, z)
-    assert len(cs.levels) == 7 and cs.levels == sorted(cs.levels)
+    assert cs.levels == pytest.approx([0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05])
+    assert cs.levels == sorted(cs.levels)
     cs.set_clim(0.0, 1.0)  # accepted no-op
     plt.savefig(tmp_path / "c7.png")
 
@@ -289,6 +290,14 @@ def test_contour_default_and_int_levels(tmp_path):
     assert cs2.get_cmap().name == "gray"
     plt.savefig(tmp_path / "c5.png")
     assert (tmp_path / "c5.png").stat().st_size > 0
+
+
+def test_contour_default_levels_use_nice_steps():
+    z = np.add.outer(np.linspace(0.0, 2.0, 5), np.linspace(0.0, 0.0, 5))
+    plt.figure((4, 3))
+    cs = plt.contourf(z)
+    assert cs.levels == pytest.approx(
+        [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
 
 
 def test_contour_explicit_colors_are_used(tmp_path):

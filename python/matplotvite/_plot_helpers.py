@@ -845,6 +845,42 @@ def _err_pair(err: Any, n: Any, name: Any) -> Any:
     raise ValueError(f"{name} must be a scalar, a length-{n} array, or shape (2, {n})")
 
 
+_LEVEL_STEPS = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0,
+                1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0)
+
+
+def _auto_levels(lo: float, hi: float) -> list[float]:
+    """Default contour levels with Matplotlib's nice steps.
+
+    Matplotlib picks levels with `MaxNLocator(8, min_n_ticks=1)` and keeps at
+    most one step below and one above the data range.
+    """
+    span = hi - lo
+    if not (span > 0.0) or not np.isfinite(span):
+        return [lo, hi]
+    offset = 0.0
+    mean = 0.5 * (lo + hi)
+    if mean and abs(mean) / span >= 100.0:
+        offset = _math.copysign(10.0 ** (_math.log10(abs(mean)) // 1), mean)
+        lo -= offset
+        hi -= offset
+    scale = 10.0 ** _math.floor(_math.log10(span / 8.0))
+    raw = span / 8.0
+    step = _LEVEL_STEPS[-1] * scale
+    for candidate in _LEVEL_STEPS:
+        if candidate * scale >= raw - 1e-12:
+            step = candidate * scale
+            break
+    first = _math.floor(lo / step) * step
+    count = int(_math.ceil((hi - first) / step - 1e-9)) + 1
+    ticks = np.asarray([first + i * step for i in range(max(count, 1))])
+    under = np.nonzero(ticks < lo - 1e-12)[0]
+    over = np.nonzero(ticks > hi + 1e-12)[0]
+    start = int(under[-1]) if under.size else 0
+    stop = int(over[0]) + 1 if over.size else int(ticks.size)
+    return [float(v + offset) for v in ticks[start:stop]]
+
+
 def _levels(z: Any, levels: Any, allow_single: bool = False,
             locator: Any = None) -> Any:
     lo, hi = float(np.nanmin(z)), float(np.nanmax(z))
@@ -860,7 +896,7 @@ def _levels(z: Any, levels: Any, allow_single: bool = False,
         if values.size >= (1 if allow_single else 2):
             return [float(v) for v in np.unique(values)]
     if levels is None:
-        return [float(v) for v in np.linspace(lo, hi, 7)]
+        return _auto_levels(lo, hi)
     if isinstance(levels, (int, np.integer)):
         if levels < 2:
             raise ValueError("levels must be at least 2")
