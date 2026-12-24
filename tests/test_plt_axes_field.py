@@ -586,6 +586,43 @@ def test_small_rasters_follow_reversed_and_full_colormaps():
     assert fills["RdBu_r"] == ["#053061", "#67001F"]
 
 
+def _image_pixels(svg):
+    """RGBA rows of the first embedded raster in an SVG."""
+    encoded = re.search(r'href="data:image/png;base64,([^"]+)"', svg).group(1)
+    return decode_png_rgba(base64.b64decode(encoded))
+
+
+def _raster_column(svg, cells, cell):
+    """One RGBA pixel from column `cell` of `cells` across the raster."""
+    width, height, rows = _image_pixels(svg)
+    x = int((cell + 0.5) * width / cells)
+    y = height // 2
+    return tuple(rows[y][x * 4:x * 4 + 4])
+
+
+def test_imshow_applies_under_and_over_colours():
+    fig, ax = plt.subplots(figsize=(2, 2))
+    cmap = plt.colormaps["RdBu"].with_extremes(under="cyan", over="yellow")
+    ax.imshow(np.array([[0.0, 0.5, 1.0]]), vmin=0.2, vmax=0.8, cmap=cmap,
+              interpolation="nearest")
+    ax.set_axis_off()
+    svg = fig.savefig(None, format="svg").decode()
+    assert _raster_column(svg, 3, 0)[:3] == (0, 255, 255)
+    assert _raster_column(svg, 3, 2)[:3] == (255, 255, 0)
+    inside = _raster_column(svg, 3, 1)
+    assert inside[:3] not in ((0, 255, 255), (255, 255, 0))
+
+
+def test_imshow_maps_nan_to_the_bad_colour():
+    fig, ax = plt.subplots(figsize=(2, 2))
+    ax.imshow(np.array([[0.0, np.nan]]), cmap="gray", interpolation="nearest")
+    ax.set_axis_off()
+    svg = fig.savefig(None, format="svg").decode()
+    assert _raster_column(svg, 2, 0)[3] == 255  # a value stays opaque
+    # NaN uses Matplotlib's transparent `bad` colour.
+    assert _raster_column(svg, 2, 1)[3] == 0
+
+
 def test_colorbar_hidden_tick_labels_keep_marks_and_label():
     fig, ax = plt.subplots(figsize=(3, 2))
     image = ax.imshow(np.arange(9.0).reshape(3, 3))
@@ -1645,3 +1682,22 @@ def test_patch_collection_offsets_and_background(tmp_path):
     assert 0.45 < centre < 0.55   # grey axes background, inside the ring
     assert 0.45 < corner < 0.55   # ... and outside it
     assert ax.get_facecolor() != "white"
+
+
+def test_imshow_masked_cells_use_the_bad_colour():
+    fig, ax = plt.subplots(figsize=(2, 2))
+    data = np.ma.masked_array([[0.0, 1.0]], mask=[[False, True]])
+    ax.imshow(data, cmap=plt.colormaps["gray"].with_extremes(bad="red"),
+              interpolation="nearest")
+    ax.set_axis_off()
+    svg = fig.savefig(None, format="svg").decode()
+    assert _raster_column(svg, 2, 1)[:3] == (255, 0, 0)
+
+
+def test_imshow_boundary_norm_spreads_the_bins():
+    fig, ax = plt.subplots()
+    norm = plt.colors.BoundaryNorm([-1.0, -0.5, 0.0, 0.5, 1.0], ncolors=256)
+    image = ax.imshow(np.array([[-0.75, -0.25, 0.25, 0.75]]), norm=norm,
+                      cmap="gray", interpolation="nearest")
+    # One 0-1 sample per bin, as Matplotlib's BoundaryNorm output maps them.
+    assert image._e["data"].ravel().tolist() == pytest.approx([0.0, 1 / 3, 2 / 3, 1.0])

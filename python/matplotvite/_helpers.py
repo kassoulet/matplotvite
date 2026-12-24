@@ -404,6 +404,44 @@ def _cmap_name(cmap: Any) -> str:
     return str(_core_cmap_name(str(cmap)))
 
 
+def _image_extremes_rgba(a: Any, cmap: Any, vmin: Any, vmax: Any) -> Any:
+    """RGBA pixels for a scalar image that needs under/over/bad colours.
+
+    Matplotlib maps NaN to the colormap's `bad` colour (transparent by
+    default) and values outside `vmin..vmax` to its `under`/`over` colours.
+    The renderer samples a named table and has no such colours, so build the
+    pixels here when they matter. Returns `None` when a plain table lookup
+    already gives the same picture.
+    """
+    from ._cm import _rgba_tuple
+
+    if not isinstance(a, np.ndarray) or a.ndim != 2:
+        return None
+    table = get_cmap(_cmap_name(cmap))
+    under = getattr(cmap, "_under", None) or getattr(table, "_under", None)
+    over = getattr(cmap, "_over", None) or getattr(table, "_over", None)
+    bad = getattr(cmap, "_bad", None) or getattr(table, "_bad", None)
+    finite = np.isfinite(a)
+    if under is None and over is None and bad is None and finite.all():
+        return None
+    values = a[finite]
+    lo = float(values.min()) if values.size else 0.0
+    hi = float(values.max()) if values.size else 1.0
+    lo = lo if vmin is None else float(vmin)
+    hi = hi if vmax is None else float(vmax)
+    span = hi - lo
+    if not span > 0.0:
+        span = 1.0
+    t = (a - lo) / span
+    rgba = np.asarray(table(np.clip(t, 0.0, 1.0)), dtype=np.float64)
+    if under is not None:
+        rgba[t < 0.0] = _rgba_tuple(under)
+    if over is not None:
+        rgba[t > 1.0] = _rgba_tuple(over)
+    rgba[~finite] = _rgba_tuple(bad) if bad is not None else (0.0, 0.0, 0.0, 0.0)
+    return rgba
+
+
 def get_cmap(name: Any = None, lut: Any = None) -> Colormap:
     """Return a `Colormap` by registry name (or the `image.cmap` default)."""
     cmap = name.copy() if isinstance(name, Colormap) else Colormap(

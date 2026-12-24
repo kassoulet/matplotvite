@@ -16,6 +16,7 @@ from ._helpers import (
     Table,
     _check_kwargs,
     _cmap_name,
+    _image_extremes_rgba,
     _looks_like_dates,
     _norm_color,
     _validate_bins,
@@ -90,6 +91,10 @@ class _FieldAxes(_AxesMixinBase):
             "lanczos": "bicubic", "blackman": "bilinear", "sinc": "bicubic",
             "bessel": "bicubic", "mitchell": "bicubic",
         }.get(interp, interp)
+        if np.ma.isMaskedArray(X):
+            # Matplotlib paints masked cells with the colormap's `bad` colour,
+            # which reaches the renderer as a NaN pixel.
+            X = np.ma.asarray(X).astype(np.float64).filled(np.nan)
         a = _as_image(X)
         if isinstance(norm, str):
             # Matplotlib accepts "log" as shorthand for a LogNorm; map it before
@@ -109,7 +114,11 @@ class _FieldAxes(_AxesMixinBase):
             else:
                 raise NotImplementedError(f"norm={norm!r} is not supported yet")
         if norm is not None and a.ndim == 2:
+            # Keep missing cells missing: a norm would map NaN to a bin.
+            invalid = ~np.isfinite(a)
             a, vmin, vmax = _norm_values(norm, a)
+            if invalid.any():
+                a = np.where(invalid, np.nan, a)
         h, w = a.shape[:2]
         if origin == "lower":
             a = a[::-1]
@@ -146,6 +155,10 @@ class _FieldAxes(_AxesMixinBase):
             else:
                 a = a.copy()
                 a[..., 3] *= alpha_data
+        if a.ndim == 2:
+            rgba = _image_extremes_rgba(a, cmap, vmin, vmax)
+            if rgba is not None:
+                a = rgba
         if interp not in ("none", "nearest", "auto", "antialiased", "bilinear", "bicubic"):
             raise ValueError(f"unsupported interpolation: {setting!r}")
         if not np.isfinite(opacity):

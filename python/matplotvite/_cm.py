@@ -169,7 +169,15 @@ def _norm_values(norm: Any, data: Any) -> tuple[np.ndarray, Any, Any]:
         norm.vmin = float(finite.min())
     if getattr(norm, "vmax", None) is None and finite.size:
         norm.vmax = float(finite.max())
-    return np.asarray(norm(values), dtype=float), 0.0, 1.0
+    mapped = np.asarray(norm(values), dtype=float)
+    boundaries = getattr(norm, "boundaries", None)
+    if boundaries is not None and len(boundaries) > 2:
+        # A boundary norm answers with bin indices; spread them over 0-1 so the
+        # renderer's linear mapping lands on the same colours Matplotlib picks.
+        # Matplotlib puts the last bin on 1 and the first on 0, and keeps an
+        # out-of-range value below 0 or above 1 for the under/over colours.
+        mapped = mapped / (len(boundaries) - 2.0)
+    return mapped, 0.0, 1.0
 
 
 class _LinearSegmentedColormap(_ListedColormap):
