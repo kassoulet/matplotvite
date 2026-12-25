@@ -8,7 +8,6 @@ import zlib
 import matplotvite as plt
 import numpy as np
 import pytest
-from matplotlib.ticker import NullFormatter
 from plt_helpers import (
     _fig,
 )
@@ -594,8 +593,8 @@ def test_constrained_layout_skips_room_for_hidden_tick_labels():
     assert ax._tick_labels_hidden() is False
     wide = ax._layout_margin_inches()
 
-    ax.xaxis.set_major_formatter(NullFormatter())
-    ax.yaxis.set_major_formatter(NullFormatter())
+    ax.xaxis.set_major_formatter(plt.mticker.NullFormatter())
+    ax.yaxis.set_major_formatter(plt.mticker.NullFormatter())
     assert ax._tick_labels_hidden() is True
     narrow = ax._layout_margin_inches()
     assert narrow[0] < wide[0]
