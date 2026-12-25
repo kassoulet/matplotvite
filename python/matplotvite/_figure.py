@@ -767,7 +767,12 @@ class Figure:
             axes, orientation, kwargs.get("fraction", 0.15),
             kwargs.get("pad", 0.05), kwargs.get("shrink", 1.0),
             kwargs.get("aspect", 20.0))
-        if strip is not None and cax is None:
+        if cax is not None:
+            # A caller-supplied colorbar axes is the strip: Matplotlib draws
+            # the bar over that whole box, not in a band beside it.
+            box = axes.get_position()
+            entry["bounds"] = (box.x0, box.y0, box.width, box.height)
+        elif strip is not None:
             # Matplotlib takes the colorbar strip out of the parent's box and
             # shrinks the parent by the same amount, then draws the strip at
             # the far edge of the box it took the space from.

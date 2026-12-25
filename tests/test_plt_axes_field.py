@@ -1722,3 +1722,15 @@ def test_colorbar_takes_its_own_axes_rectangle():
     # The box aspect (20) caps the width of a tall strip.
     assert strip[2] * 6.4 == pytest.approx(box.height * 4.8 / 20.0, rel=1e-6)
     assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(strip)
+
+
+def test_colorbar_on_a_given_axes_fills_it():
+    """`colorbar(..., cax=ax)` draws the bar over that axes box."""
+    fig = plt.figure(figsize=(6.4, 4.8))
+    ax = fig.add_axes((0.1, 0.6, 0.8, 0.2))
+    main = fig.add_axes((0.1, 0.1, 0.8, 0.4))
+    mesh = main.pcolormesh(np.arange(100.0).reshape(10, 10))
+    fig.colorbar(mesh, cax=ax, orientation="horizontal")
+    box = ax.get_position().bounds
+    assert tuple(ax._colorbar["bounds"]) == pytest.approx(box)
+    assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
