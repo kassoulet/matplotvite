@@ -195,9 +195,17 @@ class _FieldAxes(_AxesMixinBase):
             dy = float(y[1] - y[0]) if y.size > 1 else 1.0
             extent = (float(x[0]) - dx / 2, float(x[-1]) + dx / 2,
                       float(y[0]) - dy / 2, float(y[-1]) + dy / 2)
-        return self.imshow(z, cmap=_cmap_name(cmap), vmin=vmin, vmax=vmax,
-                           extent=extent, origin="lower", alpha=alpha, norm=norm,
-                           interpolation="nearest")
+        # `imshow` locks the box aspect to `equal`; a mesh keeps whatever the
+        # axes had, which is `auto` unless the caller set one.
+        aspect = kwargs.get("aspect", self.aspect)
+        image = self.imshow(z, cmap=_cmap_name(cmap), vmin=vmin, vmax=vmax,
+                            extent=extent, origin="lower", alpha=alpha, norm=norm,
+                            interpolation="nearest")
+        if aspect is None:
+            self.aspect = None
+        else:
+            self.set_aspect(aspect)
+        return image
 
     def pcolor(self, *args: Any, **kwargs: Any) -> Any:
         return self.pcolormesh(*args, **kwargs)

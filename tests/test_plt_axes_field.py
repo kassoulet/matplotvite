@@ -1044,9 +1044,11 @@ def test_pcolormesh_renders_image(tmp_path):
         assert s.count("<rect") > 8
     else:
         assert "<image" in s and "data:image/png;base64," in s
-    assert plt.gca().get_aspect() == 1.0
+    # Matplotlib's `pcolormesh` keeps the axes aspect (`auto` by default), so
+    # the mesh fills the box instead of squaring it like `imshow`.
+    assert plt.gca().get_aspect() is None
     w, h = _image_box(p)
-    assert abs(w / h - 1.0) < 0.1  # square cells keep a square box
+    assert abs(w / h - 1.0) > 0.1
 
 
 def test_pcolormesh_defaults_and_validation(tmp_path):
