@@ -285,6 +285,8 @@ def test_rendered_axes_box_follows_figure_fractions():
         ((8.0, 4.0), 100, (100.0, 48.0, 620.0, 308.0)),
         ((4.0, 8.0), 100, (50.0, 96.0, 310.0, 616.0)),
         ((6.4, 4.8), 200, (160.0, 115.2, 992.0, 739.2)),
+        # The backend's own floor is 72 dpi, so 40 used to draw a larger canvas.
+        ((8.0, 6.0), 40, (40.0, 28.8, 248.0, 184.8)),
     ]
     for figsize, dpi, expected in cases:
         fig, ax = plt.subplots(figsize=figsize, dpi=dpi)

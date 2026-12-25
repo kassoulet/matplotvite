@@ -43,6 +43,10 @@ pub(super) fn base_plot(
         theme = theme.tick_marks(false);
     }
     let dpi = panel_dpi(p);
+    // ruviz floors its own dpi at 72, so below that it draws a canvas larger
+    // than the pixel size we ask for. Render at the floor and keep the size in
+    // inches the same, so the canvas stays render_w x render_h pixels.
+    let render_dpi = dpi.max(72.0);
     let (render_w, render_h) = render_size;
     let mut plot = Plot::new();
     let margins = if uses_exact_plot(p) {
@@ -54,8 +58,11 @@ pub(super) fn base_plot(
         plot = plot.plot_config(PlotConfig::builder().margins(margins).build());
     }
     plot = plot
-        .size(render_w as f32 / dpi as f32, render_h as f32 / dpi as f32)
-        .dpi(dpi as u32);
+        .size(
+            render_w as f32 / render_dpi as f32,
+            render_h as f32 / render_dpi as f32,
+        )
+        .dpi(render_dpi as u32);
     plot = plot
         .theme(theme.build())
         .grid(p.grid.show && !p.axis_off)
