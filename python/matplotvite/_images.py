@@ -763,20 +763,26 @@ def _resolve_colorbar_extendfrac(value: Any, boundaries: Any, extend: Any) -> An
 
 
 def _colorbar_axes_bounds(axes: Any, orientation: Any, fraction: Any = 0.15,
-                          pad: Any = 0.05, shrink: Any = 1.0, aspect: Any = 20.0) -> Any:
+                          pad: Any = 0.05, shrink: Any = 1.0, aspect: Any = 20.0,
+                          box: Any = None) -> Any:
     """Matplotlib's `make_axes` geometry: the colorbar box and the parent box.
 
     Matplotlib cuts a strip from the parent's position for the colorbar, keeps
     a `pad` gap, shrinks the parent by both, and then limits the strip width
-    through the box aspect. Both boxes are figure fractions.
+    through the box aspect. Both boxes are figure fractions. `box` overrides
+    the parent's current position, for a layout that places the cell later.
     """
     fig = getattr(axes, "_fig", None)
     if fig is None:
         return None, None
-    box = axes.get_position()
+    if box is None:
+        box = axes.get_position()
     fw, fh = fig.get_size_inches()
     if fw <= 0.0 or fh <= 0.0:
         return None, None
+    if not hasattr(box, "x0"):
+        x, y, bw, bh = (float(v) for v in box)
+        box = _Bbox(x, y, x + bw, y + bh)
     x0, y0, w, h = box.x0, box.y0, box.width, box.height
     if str(orientation).lower() == "horizontal":
         height = min(float(fraction) * h, w * fw / (max(float(aspect), 1e-6) * fh))

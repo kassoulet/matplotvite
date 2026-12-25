@@ -772,6 +772,10 @@ class Figure:
             # shrinks the parent by the same amount, then draws the strip at
             # the far edge of the box it took the space from.
             entry["bounds"] = strip
+            entry["_layout"] = (kwargs.get("fraction", 0.15),
+                               kwargs.get("pad", 0.05),
+                               kwargs.get("shrink", 1.0),
+                               kwargs.get("aspect", 20.0))
             axes._pos_override = parent
             axes._bounds_are_axes = False
         axes._colorbar = entry
@@ -831,9 +835,9 @@ class Figure:
         Matplotlib's constrained layout solves the subplot geometry from the
         space each axes needs. This pass covers the regular grid: every cell
         loses its decoration margins, the plot areas keep one size, and the
-        columns and rows pack the remaining space. A figure with a colorbar,
-        a twin, a spanning cell or a legend outside its axes keeps the plain
-        grid for now.
+        columns and rows pack the remaining space. A cell with one vertical
+        colorbar keeps its strip inside the cell. A figure with a twin, a
+        spanning cell or a legend outside its axes keeps the plain grid.
         """
         engine = getattr(self, "layout_engine", None)
         if getattr(engine, "name", None) not in ("constrained", "compressed"):
@@ -843,13 +847,23 @@ class Figure:
         for ax in self.axes:
             if not ax.visible or ax._removed or ax._fig is not self:
                 continue
-            if ax._twin or ax._colorbar is not None or ax._twin_reserve:
+            if ax._twin or ax._twin_reserve:
+                return
+            entry = ax._colorbar
+            if entry is not None and (entry.get("bounds") is None
+                                      or entry.get("orientation") != "vertical"
+                                      or entry.get("_layout") is None):
                 return
             if ax.show_legend and ax.legend_anchor is not None:
                 return
             if getattr(ax, "_bounds_are_axes", False):
                 continue  # add_axes and inset_axes keep their own box
             if ax._subplotspec is not None:
+                # A subfigure has its own grid inside a figure region; this
+                # pass only packs the figure's own grid.
+                spec_grid = ax._subplotspec.gridspec
+                if (spec_grid.nrows, spec_grid.ncols) != (rows, cols):
+                    return
                 span_rows, span_cols = ax._subplotspec.rows, ax._subplotspec.cols
             else:
                 row, col = divmod(ax.pos, cols)
@@ -893,10 +907,20 @@ class Figure:
                 return
             y_start = bottom + (fh - used) / 2.0
         for ax, row, col in cells:
-            ax._pos_override = (
-                (left + col * (width + left + right)) / fw,
-                (y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
-                width / fw, row_height / fh)
+            cell = ((left + col * (width + left + right)) / fw,
+                    (y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
+                    width / fw, row_height / fh)
+            ax._pos_override = cell
+            entry = ax._colorbar
+            if entry is not None:
+                # The strip comes out of the cell the same way it would from a
+                # plain axes box, so the plot area and the strip share the cell.
+                strip, parent = _colorbar_axes_bounds(ax, entry["orientation"],
+                                                      *entry["_layout"], box=cell)
+                if strip is None:
+                    return
+                entry["bounds"] = strip
+                ax._pos_override = parent
 
     def _render_panels(self, dpi: Any, transparent: Any) -> Any:
         """Panel payloads for one save, already stamped with the render dpi."""

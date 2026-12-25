@@ -587,6 +587,28 @@ def test_subplots_adjust_rejects_inverted_margins():
         fig.subplots_adjust(left=float("nan"))
 
 
+def test_constrained_layout_places_a_colorbar_in_its_cell():
+    """A constrained grid still packs the cells when a cell has a colorbar."""
+    plt.rcdefaults()
+    fig, axs = plt.subplots(1, 2, layout="constrained")
+    meshes = [ax.pcolormesh(np.arange(100.0).reshape(10, 10) + 1) for ax in axs]
+    for ax, mesh in zip(axs, meshes):
+        fig.colorbar(mesh, ax=ax, extend="both")
+    fig.savefig(io.BytesIO(), format="png")
+    for ax in axs:
+        box = ax.get_position()
+        strip = ax._colorbar["bounds"]
+        # The plot area fills its cell height, the strip sits at its right edge.
+        assert box.height > 0.8
+        assert strip[0] > box.x0 + box.width
+        assert strip[1] == pytest.approx(box.y0)
+        assert strip[3] == pytest.approx(box.height)
+        assert strip[2] > 0.0
+    # The two cells pack the figure instead of keeping the plain grid.
+    assert axs[1].get_position().x0 - axs[0].get_position().x0 > 0.4
+    plt.close("all")
+
+
 def test_constrained_layout_skips_room_for_hidden_tick_labels():
     """No tick text means the layout gives that band back to the axes."""
     plt.rcdefaults()
