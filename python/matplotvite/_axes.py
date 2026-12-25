@@ -351,6 +351,27 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                 and self._colorbar is None
                 and not self._twin)
 
+    def _tick_labels_hidden(self) -> bool:
+        """True when neither axis draws tick labels, so a layout may skip the
+        room those labels would take."""
+        if self.hide_xticklabels or self.hide_yticklabels:
+            return False
+        for axis in ("x", "y"):
+            labels = self._xticklabels if axis == "x" else self._yticklabels
+            if labels is not None:
+                if any(str(v).strip() for v in labels):
+                    return False
+                continue
+            formatter = self.xaxis._formatter if axis == "x" else self.yaxis._formatter
+            if type(formatter).__name__.lstrip("_") == "NullFormatter":
+                continue
+            ticks = self._xticks if axis == "x" else self._yticks
+            # A missing tick list means the locator has not run yet, so assume
+            # the labels are drawn.
+            if ticks is None or len(ticks):
+                return False
+        return True
+
     def _layout_margin_inches(self) -> Any:
         """Room the axes needs around its box, in inches: (left, right,
         bottom, top). This is the budget a constrained layout gives the tick
@@ -359,6 +380,9 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
             return (0.0, 0.0, 0.0, 0.0)
         tick = max(self._tick_style_dict("x")["labelsize"],
                    self._tick_style_dict("y")["labelsize"], 10.0)
+        if self._tick_labels_hidden():
+            # No tick text means no band for it.
+            tick = 0.0
         label = max(_font_size(self.xlabel_size or rcParams.get("axes.labelsize", 10.0), 10.0),
                     _font_size(self.ylabel_size or rcParams.get("axes.labelsize", 10.0), 10.0))
         title = _font_size(self.title_size or rcParams.get("axes.titlesize", 12.0), 12.0)

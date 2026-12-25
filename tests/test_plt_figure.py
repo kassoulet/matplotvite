@@ -8,6 +8,7 @@ import zlib
 import matplotvite as plt
 import numpy as np
 import pytest
+from matplotlib.ticker import NullFormatter
 from plt_helpers import (
     _fig,
 )
@@ -583,3 +584,26 @@ def test_subplots_adjust_rejects_inverted_margins():
         fig.subplots_adjust(bottom=0.6, top=0.5)
     with pytest.raises(ValueError, match="finite"):
         fig.subplots_adjust(left=float("nan"))
+
+
+def test_constrained_layout_skips_room_for_hidden_tick_labels():
+    """No tick text means the layout gives that band back to the axes."""
+    plt.rcdefaults()
+    fig, ax = plt.subplots(layout="constrained")
+    ax.plot([1, 2])
+    assert ax._tick_labels_hidden() is False
+    wide = ax._layout_margin_inches()
+
+    ax.xaxis.set_major_formatter(NullFormatter())
+    ax.yaxis.set_major_formatter(NullFormatter())
+    assert ax._tick_labels_hidden() is True
+    narrow = ax._layout_margin_inches()
+    assert narrow[0] < wide[0]
+    assert narrow[2] < wide[2]
+
+    fig2, ax2 = plt.subplots(layout="constrained")
+    ax2.plot([1, 2])
+    ax2.set_xticks([])
+    ax2.set_yticks([])
+    assert ax2._tick_labels_hidden() is True
+    plt.close("all")
