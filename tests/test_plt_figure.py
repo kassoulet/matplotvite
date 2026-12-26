@@ -630,3 +630,33 @@ def test_constrained_layout_skips_room_for_hidden_tick_labels():
     ax2.set_yticks([])
     assert ax2._tick_labels_hidden() is True
     plt.close("all")
+
+
+def test_constrained_layout_packs_each_subfigure_grid():
+    """Each subfigure keeps its own grid and colorbar inside its rectangle."""
+    plt.rcdefaults()
+    fig = plt.figure(layout="constrained", figsize=(8.0, 4.0))
+    left, right = fig.subfigures(1, 2)
+    left_axes = left.subplots(2, 2)
+    for ax in left_axes.flat:
+        pc = ax.pcolormesh(np.random.rand(4, 4))
+    left.colorbar(pc, ax=left_axes)
+    left.suptitle("Left Side")
+    right.subplots(1, 1).pcolormesh(np.random.rand(4, 4))
+
+    # The layout runs on every save; ask for the panels to place them now.
+    fig._render_panels(100, False)
+
+    left_box = left.get_position()
+    right_box = right.get_position()
+    for ax in fig.axes:
+        box = ax.get_position()
+        outer = left_box if ax in left_axes.flat else right_box
+        assert box.x0 >= outer.x0 - 1e-6 and box.x0 + box.width <= outer.x0 + outer.width + 1e-6
+        assert box.y0 >= outer.y0 - 1e-6 and box.y0 + box.height <= outer.y0 + outer.height + 1e-6
+    # The strip of the left colorbar stays in the left subfigure too.
+    strip = left_axes.flat[0]._colorbar["bounds"]
+    assert strip[0] >= left_box.x0 and strip[0] + strip[2] <= left_box.x0 + left_box.width + 1e-6
+    # The left grid packs its two columns instead of keeping the plain grid.
+    assert left_axes[0, 1].get_position().x0 - left_axes[0, 0].get_position().x0 > 0.1
+    plt.close("all")

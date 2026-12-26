@@ -136,6 +136,7 @@ class Figure:
         self._figure_texts: list[Any] = []
         self._figure_images: list[Any] = []
         self._figure_legend: Any = None
+        self._subfigure_titles: dict[Any, float] = {}
         self.artists: list[Any] = []
         self.patches: list[Any] = []
         self._render_cache: Any = None
@@ -480,6 +481,7 @@ class Figure:
         self._figure_texts = []
         self._figure_images = []
         self._figure_legend = None
+        self._subfigure_titles = {}
         self.artists = []
         self.patches = []
         self._render_cache = None
@@ -843,9 +845,15 @@ class Figure:
         columns and rows pack the remaining space. A cell with one vertical
         colorbar keeps its strip inside the cell. A figure with a twin, a
         spanning cell or a legend outside its axes keeps the plain grid.
+
+        When a figure holds subfigures, each subfigure solves its own grid
+        inside its own rectangle instead (see `_apply_subfigure_layout`).
         """
         engine = getattr(self, "layout_engine", None)
         if getattr(engine, "name", None) not in ("constrained", "compressed"):
+            return
+        if self._has_subfigure_axes():
+            self._apply_subfigure_layout()
             return
         rows, cols = self.grid
         cells = []
@@ -926,6 +934,151 @@ class Figure:
                     return
                 entry["bounds"] = strip
                 ax._pos_override = parent
+
+    def _has_subfigure_axes(self) -> bool:
+        """True when an axes sits on a subfigure grid."""
+        for ax in self.axes:
+            if not ax.visible or ax._removed or ax._fig is not self:
+                continue
+            spec = ax._subplotspec
+            if spec is not None and getattr(spec.gridspec, "_subfigure", False):
+                return True
+        return False
+
+    def _apply_subfigure_layout(self) -> None:
+        """Solve each subfigure's own grid inside its rectangle.
+
+        A subfigure owns a part of the figure and places its own grid there.
+        Each group of axes that shares a grid is packed inside that grid's
+        rectangle, so the labels of one subfigure stay inside its own region.
+        """
+        groups: dict[Any, dict[str, Any]] = {}
+        bad: set[Any] = set()
+        for ax in self.axes:
+            if not ax.visible or ax._removed or ax._fig is not self:
+                continue
+            if getattr(ax, "_bounds_are_axes", False):
+                continue  # add_axes and inset_axes keep their own box
+            spec = ax._subplotspec
+            if spec is not None and getattr(spec.gridspec, "_subfigure", False):
+                gs = spec.gridspec
+                key: Any = id(gs)
+                bounds = (gs.left, gs.bottom, gs.right - gs.left,
+                          gs.top - gs.bottom)
+                rows, cols = gs.nrows, gs.ncols
+                spans = (spec.rows, spec.cols)
+            else:
+                # The figure's own grid fills the figure.
+                key = None
+                bounds = (0.0, 0.0, 1.0, 1.0)
+                if spec is not None:
+                    rows, cols = spec.gridspec.nrows, spec.gridspec.ncols
+                    spans = (spec.rows, spec.cols)
+                else:
+                    rows, cols = self.grid
+                    row, col = divmod(ax.pos, cols)
+                    spans = ((row, row), (col, col))
+            entry = ax._colorbar
+            if (ax._twin or ax._twin_reserve
+                    or (entry is not None and (entry.get("bounds") is None
+                                               or entry.get("_layout") is None))
+                    or (ax.show_legend and ax.legend_anchor is not None)):
+                bad.add(key)
+                continue
+            if spans[0][0] != spans[0][1] or spans[1][0] != spans[1][1]:
+                bad.add(key)
+                continue
+            group = groups.get(key)
+            if group is None:
+                group = groups[key] = dict(bounds=bounds, rows=rows, cols=cols,
+                                           cells=[])
+            elif (group["rows"], group["cols"]) != (rows, cols):
+                bad.add(key)
+                continue
+            group["cells"].append((ax, spans[0][0], spans[1][0]))
+        fw, fh = self.get_size_inches()
+        if fw <= 0.0 or fh <= 0.0:
+            return
+        for key, group in groups.items():
+            if key not in bad:
+                self._place_constrained_group(group, fw, fh)
+
+    def _place_constrained_group(self, group: Any, fw: Any, fh: Any) -> None:
+        """Pack one group of cells inside its rectangle, as `group` describes."""
+        cells = group["cells"]
+        rows, cols = group["rows"], group["cols"]
+        gx = group["bounds"][0] * fw
+        gy = group["bounds"][1] * fh
+        gw = group["bounds"][2] * fw
+        gh = group["bounds"][3] * fh
+        if gw <= 0.0 or gh <= 0.0:
+            return
+        margins = [ax._layout_margin_inches() for ax, _, _ in cells]
+        left = max(margin[0] for margin in margins)
+        right = max(margin[1] for margin in margins)
+        bottom = max(margin[2] for margin in margins)
+        top = max(margin[3] for margin in margins)
+        top += self._subfigure_title_band(group["bounds"], fh)
+        # A group colorbar spans the cells, not the title band above them.
+        bars = [(ax, ax._colorbar) for ax, _, _ in cells if ax._colorbar is not None]
+        group_bar = None
+        if len(bars) == 1:
+            bar_ax, group_bar = bars[0]
+            cell_box = (group["bounds"][0], group["bounds"][1] + bottom / fh,
+                        group["bounds"][2], group["bounds"][3] - (bottom + top) / fh)
+            strip, parent = _colorbar_axes_bounds(
+                bar_ax, group_bar["orientation"], *group_bar["_layout"],
+                box=cell_box)
+            if strip is None:
+                return
+            group_bar["bounds"] = strip
+            gx, gy = parent[0] * fw, parent[1] * fh
+            gw, gh = parent[2] * fw, parent[3] * fh
+            if gw <= 0.0 or gh <= 0.0:
+                return
+        width = (gw - cols * (left + right)) / cols
+        height = (gh - rows * (bottom + top)) / rows
+        if width <= 0.0 or height <= 0.0:
+            return
+        ratios = []
+        for ax, _, _ in cells:
+            aspect = ax.get_aspect()
+            x0, x1 = ax.get_xlim()
+            y0, y1 = ax.get_ylim()
+            if aspect is None or x1 == x0 or y1 == y0:
+                ratios.append(None)
+            else:
+                ratios.append(abs(float(aspect) * (y1 - y0) / (x1 - x0)))
+        locked = [ratio for ratio in ratios if ratio is not None]
+        row_height, y_start = height, bottom
+        if locked:
+            if len(locked) != len(cells) or max(locked) - min(locked) > 1e-6:
+                return
+            row_height = width * locked[0]
+            used = rows * (row_height + bottom + top)
+            if used > gh:
+                return
+            y_start = bottom + (gh - used) / 2.0
+        for ax, row, col in cells:
+            cell = ((gx + left + col * (width + left + right)) / fw,
+                    (gy + y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
+                    width / fw, row_height / fh)
+            ax._pos_override = cell
+            entry = ax._colorbar
+            if entry is not None and entry is not group_bar:
+                strip, parent = _colorbar_axes_bounds(ax, entry["orientation"],
+                                                      *entry["_layout"], box=cell)
+                if strip is None:
+                    return
+                entry["bounds"] = strip
+                ax._pos_override = parent
+
+    def _subfigure_title_band(self, bounds: Any, fh: Any) -> float:
+        """Room a subfigure title needs above its grid, in inches."""
+        for title_bounds, size in self._subfigure_titles.items():
+            if all(abs(a - b) < 1e-9 for a, b in zip(title_bounds, bounds)):
+                return size * 1.3 / 72.0 + 0.02 * bounds[3] * fh
+        return 0.0
 
     def _render_panels(self, dpi: Any, transparent: Any) -> Any:
         """Panel payloads for one save, already stamped with the render dpi."""
@@ -1085,6 +1238,9 @@ class _SubFigure:
         gs = GridSpec(nrows, ncols, figure=self.figure,
                       left=x, right=x + width, bottom=y, top=y + height,
                       **(gridspec_kw or {}))
+        # Mark the grid so the constrained layout knows this one belongs to a
+        # subfigure and must be solved inside the subfigure's rectangle.
+        gs._subfigure = True
         subplot_kw = dict(subplot_kw or {})
         axs = [self.figure.add_subplot(gs[i], **subplot_kw)
                for i in range(nrows * ncols)]
@@ -1121,6 +1277,8 @@ class _SubFigure:
     def suptitle(self, text: Any, x: Any = 0.5, y: Any = 0.98, fontsize: Any = None, **kwargs: Any) -> Any:
         left, bottom, width, height = self._bounds
         size = _font_size(fontsize, rcParams.get("figure.titlesize", 12.0))
+        # The constrained layout keeps the panel grid below this title.
+        self.figure._subfigure_titles[self._bounds] = size
         return self.figure.text(left + x * width, bottom + y * height, text,
                                 ha="center", va="top", fontsize=size)
 
