@@ -911,18 +911,23 @@ class Figure:
                 ratios.append(abs(float(aspect) * (y1 - y0) / (x1 - x0)))
         locked = [ratio for ratio in ratios if ratio is not None]
         row_height, y_start = height, bottom
-        if locked:
-            if len(locked) != len(cells) or max(locked) - min(locked) > 1e-6:
-                return
+        # When every cell locks to one ratio the whole grid shrinks to that
+        # ratio and centres. Cells with different ratios keep the solved cell
+        # and each axes shrinks inside its own cell, as Matplotlib does.
+        per_cell = bool(locked) and (len(locked) != len(cells)
+                                     or max(locked) - min(locked) > 1e-6)
+        if locked and not per_cell:
             row_height = width * locked[0]
             used = rows * (row_height + bottom + top)
             if used > fh:
                 return
             y_start = bottom + (fh - used) / 2.0
-        for ax, row, col in cells:
+        for (ax, row, col), ratio in zip(cells, ratios):
             cell = ((left + col * (width + left + right)) / fw,
                     (y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
                     width / fw, row_height / fh)
+            if per_cell and ratio is not None:
+                cell = _fit_aspect_cell(cell, ratio, fw, fh)
             ax._pos_override = cell
             entry = ax._colorbar
             if entry is not None:
@@ -1051,18 +1056,20 @@ class Figure:
                 ratios.append(abs(float(aspect) * (y1 - y0) / (x1 - x0)))
         locked = [ratio for ratio in ratios if ratio is not None]
         row_height, y_start = height, bottom
-        if locked:
-            if len(locked) != len(cells) or max(locked) - min(locked) > 1e-6:
-                return
+        per_cell = bool(locked) and (len(locked) != len(cells)
+                                     or max(locked) - min(locked) > 1e-6)
+        if locked and not per_cell:
             row_height = width * locked[0]
             used = rows * (row_height + bottom + top)
             if used > gh:
                 return
             y_start = bottom + (gh - used) / 2.0
-        for ax, row, col in cells:
+        for (ax, row, col), ratio in zip(cells, ratios):
             cell = ((gx + left + col * (width + left + right)) / fw,
                     (gy + y_start + (rows - 1 - row) * (row_height + bottom + top)) / fh,
                     width / fw, row_height / fh)
+            if per_cell and ratio is not None:
+                cell = _fit_aspect_cell(cell, ratio, fw, fh)
             ax._pos_override = cell
             entry = ax._colorbar
             if entry is not None and entry is not group_bar:
@@ -1164,6 +1171,25 @@ def _savefig_request(fname: Any, format: Any, dpi: Any, bbox_inches: Any, transp
     if bbox_inches not in (None, "tight"):
         raise ValueError(f"unsupported bbox_inches: {bbox_inches!r} (use 'tight')")
     return _output_format(fname, format), dpi, transparent, compression
+
+
+def _fit_aspect_cell(cell: Any, ratio: Any, fw: Any, fh: Any) -> Any:
+    """Shrink a cell to `ratio` (height / width) and centre it in the cell.
+
+    Matplotlib's default `adjustable="box"` keeps the axes box smaller than
+    its subplotspec when the aspect locks it; the freed space is split evenly
+    on both sides.
+    """
+    x, y, w, h = (float(v) for v in cell)
+    width_in, height_in = w * fw, h * fh
+    if ratio <= 0.0 or width_in <= 0.0 or height_in <= 0.0:
+        return cell
+    if height_in / width_in > ratio:
+        height_in = width_in * ratio
+    else:
+        width_in = height_in / ratio
+    return (x + (w - width_in / fw) / 2.0, y + (h - height_in / fh) / 2.0,
+            width_in / fw, height_in / fh)
 
 
 def _canvas_pixels(figsize: Any, dpi: Any) -> Any:

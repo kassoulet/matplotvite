@@ -1757,3 +1757,26 @@ def test_colorbar_on_a_given_axes_fills_it():
     box = ax.get_position().bounds
     assert tuple(ax._colorbar["bounds"]) == pytest.approx(box)
     assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
+
+
+def test_antialiased_image_averages_shrunk_pixels(tmp_path):
+    """`antialiased`/`auto` averages the source pixels when the image shrinks."""
+    from PIL import Image
+
+    # One-pixel stripes: nearest sampling keeps them, a shrinking filter
+    # averages them into the middle grey.
+    data = np.zeros((200, 200))
+    data[:, ::2] = 1.0
+    for interp, expected in (("antialiased", 128), ("nearest", None)):
+        fig, ax = plt.subplots(figsize=(1.2, 1.2), dpi=100)
+        ax.imshow(data, cmap="gray", interpolation=interp)
+        path = tmp_path / f"{interp}.png"
+        fig.savefig(path, dpi=100)
+        pixels = Image.open(path).convert("RGB")
+        width, height = pixels.size
+        value = pixels.getpixel((width // 2, height // 2))[0]
+        if expected is None:
+            # Nearest keeps each stripe at full black or full white.
+            assert value in (0, 255)
+        else:
+            assert abs(value - expected) <= 12

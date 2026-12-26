@@ -660,3 +660,23 @@ def test_constrained_layout_packs_each_subfigure_grid():
     # The left grid packs its two columns instead of keeping the plain grid.
     assert left_axes[0, 1].get_position().x0 - left_axes[0, 0].get_position().x0 > 0.1
     plt.close("all")
+
+
+def test_constrained_layout_fits_each_aspect_locked_cell():
+    """Cells with different aspect ratios each shrink inside their own cell."""
+    plt.rcdefaults()
+    fig, axs = plt.subplots(1, 2, layout="constrained", figsize=(8.0, 4.0))
+    # A square view box and a 2:1 view box: the grid used to fall back to the
+    # plain subplot box because the two ratios did not agree.
+    axs[0].imshow(np.zeros((10, 10)), cmap="gray")
+    axs[1].imshow(np.zeros((5, 10)), cmap="gray")
+    fig.savefig(io.BytesIO(), format="png")
+    left, right = (ax.get_position() for ax in axs)
+    fw, fh = fig.get_size_inches()
+    for box, ratio in ((left, 1.0), (right, 0.5)):
+        assert box.width * fw / (box.height * fh) == pytest.approx(1.0 / ratio, abs=0.02)
+    # The cells stay apart: the first axes ends before the second one starts.
+    assert left.x0 + left.width < right.x0
+    # The square panel is centred in a taller cell, so it leaves a band above.
+    assert left.y0 > 0.02 and left.y0 + left.height < 0.98
+    plt.close("all")

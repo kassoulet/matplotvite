@@ -144,13 +144,13 @@ fn image_display_span(spec: &AxisSpec, extent: (f64, f64), chart: (f64, f64), pl
     }
 }
 
-fn auto_uses_nearest(
+/// Size of the image in display pixels, one entry per axis.
+fn auto_display_size(
     p: &Panel,
     extent: (f64, f64, f64, f64),
-    pixels: (usize, usize),
     figure_size: (u32, u32),
     panel_size: (u32, u32),
-) -> bool {
+) -> (f64, f64) {
     let plot_px = |fraction: Option<(f64, f64, f64, f64)>, full: u32, fallback: f64| {
         fraction
             .map(|b| full as f64 * b.2)
@@ -161,6 +161,75 @@ fn auto_uses_nearest(
     let plot_h = plot_px(p.plot_bounds, figure_size.1, panel_size.1 as f64 * 0.775);
     let dispx = image_display_span(&p.x, (extent.0, extent.1), manual_axes(p).x.chart, plot_w);
     let dispy = image_display_span(&p.y, (extent.2, extent.3), manual_axes(p).y.chart, plot_h);
+    (dispx, dispy)
+}
+
+/// Average an RGBA buffer down to `dw` x `dh` pixels with a box filter.
+///
+/// Matplotlib's `antialiased` filter averages the source pixels an output
+/// pixel covers when the image is shrunk; nearest sampling would alias.
+fn downsample_rgba(pixels: &[u8], w: usize, h: usize, dw: usize, dh: usize) -> Vec<u8> {
+    let sx = w as f64 / dw as f64;
+    let sy = h as f64 / dh as f64;
+    let mut tmp = vec![0f64; dw * h * 4];
+    for y in 0..h {
+        for x in 0..dw {
+            let x0 = x as f64 * sx;
+            let x1 = x0 + sx;
+            let mut sum = [0f64; 4];
+            let mut total = 0f64;
+            let mut i = x0.floor() as usize;
+            while (i as f64) < x1 && i < w {
+                let weight = ((i + 1) as f64).min(x1) - (i as f64).max(x0);
+                if weight > 0.0 {
+                    let base = (y * w + i) * 4;
+                    for c in 0..4 {
+                        sum[c] += f64::from(pixels[base + c]) * weight;
+                    }
+                    total += weight;
+                }
+                i += 1;
+            }
+            if total > 0.0 {
+                for c in 0..4 {
+                    tmp[(y * dw + x) * 4 + c] = sum[c] / total;
+                }
+            }
+        }
+    }
+    let mut out = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
+        let y0 = y as f64 * sy;
+        let y1 = y0 + sy;
+        let mut acc = vec![0f64; dw * 4];
+        let mut total = 0f64;
+        let mut j = y0.floor() as usize;
+        while (j as f64) < y1 && j < h {
+            let weight = ((j + 1) as f64).min(y1) - (j as f64).max(y0);
+            if weight > 0.0 {
+                for x in 0..dw * 4 {
+                    acc[x] += tmp[j * dw * 4 + x] * weight;
+                }
+                total += weight;
+            }
+            j += 1;
+        }
+        for x in 0..dw * 4 {
+            let value = if total > 0.0 { acc[x] / total } else { 0.0 };
+            out[y * dw * 4 + x] = value.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+fn auto_uses_nearest(
+    p: &Panel,
+    extent: (f64, f64, f64, f64),
+    pixels: (usize, usize),
+    figure_size: (u32, u32),
+    panel_size: (u32, u32),
+) -> bool {
+    let (dispx, dispy) = auto_display_size(p, extent, figure_size, panel_size);
     let nearest_ratio = |disp: f64, count: usize| {
         let count = count as f64;
         disp > 3.0 * count || (disp - count).abs() < 0.5 || (disp - 2.0 * count).abs() < 0.5
@@ -234,6 +303,21 @@ pub(super) fn add_images(
             }
             _ => false,
         };
+        // Matplotlib's antialiased filter averages the source pixels when the
+        // image is shrunk. Nearest sampling on the full image aliases, so
+        // average it down to the display size first.
+        let shrink = if matches!(interpolation.as_str(), "auto" | "antialiased") {
+            let (dispx, dispy) = auto_display_size(p, *extent, figure_size, panel_size);
+            let dw = (dispx.round().max(1.0) as usize).min(pixels.0);
+            let dh = (dispy.round().max(1.0) as usize).min(pixels.1);
+            if dw < pixels.0 || dh < pixels.1 {
+                Some((dw, dh))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let interp = if use_nearest {
             ImageInterpolation::Nearest
         } else {
@@ -255,16 +339,22 @@ pub(super) fn add_images(
                 {
                     let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
                     let span = if hi > lo { hi - lo } else { 1.0 };
-                    let (width, height) = (*w as u32, *h as u32);
-                    let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                    let mut rgba = Vec::with_capacity((*h) * (*w) * 4);
                     for y in 0..*h {
                         for x in 0..*w {
                             let c = cmap.sample((arr[[y, x]] - lo) / span);
                             let a = crate::image::scaled_alpha(f64::from(c[3]), opacity);
-                            pixels.extend_from_slice(&[c[0], c[1], c[2], a]);
+                            rgba.extend_from_slice(&[c[0], c[1], c[2], a]);
                         }
                     }
-                    let image = RuvizImage::new(width, height, pixels);
+                    let (width, height) = match shrink {
+                        Some((dw, dh)) => {
+                            rgba = downsample_rgba(&rgba, *w, *h, dw, dh);
+                            (dw as u32, dh as u32)
+                        }
+                        None => (*w as u32, *h as u32),
+                    };
+                    let image = RuvizImage::new(width, height, rgba);
                     let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
                     plot = plot.image_with(&image, cfg).into_plot();
                 } else {
@@ -297,8 +387,7 @@ pub(super) fn add_images(
                 }
             }
             [h, w, channels] if (*channels == 3 || *channels == 4) => {
-                let (width, height) = (*w as u32, *h as u32);
-                let mut pixels = Vec::with_capacity((*h) * (*w) * 4);
+                let mut rgba = Vec::with_capacity((*h) * (*w) * 4);
                 for y in 0..*h {
                     for x in 0..*w {
                         let ch = |i: usize| -> u8 {
@@ -309,10 +398,17 @@ pub(super) fn add_images(
                         } else {
                             crate::image::scaled_alpha(255.0, opacity)
                         };
-                        pixels.extend_from_slice(&[ch(0), ch(1), ch(2), a]);
+                        rgba.extend_from_slice(&[ch(0), ch(1), ch(2), a]);
                     }
                 }
-                let image = RuvizImage::new(width, height, pixels);
+                let (width, height) = match shrink {
+                    Some((dw, dh)) => {
+                        rgba = downsample_rgba(&rgba, *w, *h, dw, dh);
+                        (dw as u32, dh as u32)
+                    }
+                    None => (*w as u32, *h as u32),
+                };
+                let image = RuvizImage::new(width, height, rgba);
                 let cfg = image_config((xmin, xmax, ymin, ymax), inverted_y, interp);
                 plot = plot.image_with(&image, cfg).into_plot();
             }
