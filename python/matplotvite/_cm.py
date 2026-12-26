@@ -106,9 +106,21 @@ class _ListedColormap:
 
     @classmethod
     def from_list(cls: Any, name: Any, colors: Any, N: Any = 256) -> Any:
+        """Resample a colour list into `N` steps, as Matplotlib does."""
         if len(colors) and isinstance(colors[0], (tuple, list)) and len(colors[0]) == 2:
             colors = [c for _, c in colors]
-        return cls(colors, name)
+        stops = np.asarray([_rgba_tuple(c)[:3] for c in colors], dtype=float)
+        count = max(int(N), 1)
+        samples = np.linspace(0.0, 1.0, count)
+        if stops.shape[0] > 1:
+            positions = np.linspace(0.0, 1.0, stops.shape[0])
+            table = np.stack([np.interp(samples, positions, stops[:, channel])
+                              for channel in range(3)], axis=1)
+        else:
+            table = np.tile(stops.reshape(-1, 3)[:1], (count, 1)) if stops.size else stops
+        hexes = [f"#{int(round(r * 255)):02x}{int(round(g * 255)):02x}{int(round(b * 255)):02x}"
+                 for r, g, b in table]
+        return cls(hexes, name)
 
     @property
     def _rgb(self) -> np.ndarray:

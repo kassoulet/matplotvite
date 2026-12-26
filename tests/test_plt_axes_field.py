@@ -1425,6 +1425,29 @@ def test_colormap_integer_input_indexes_the_table():
     assert np.allclose(listed(np.array([0.0, 1.0])), listed(np.array([0, 2])))
 
 
+def test_short_colormap_tables_paint_flat_bands(tmp_path):
+    """A listed or resampled colormap must reach the renderer as its own table."""
+    from PIL import Image
+
+    data = np.tile(np.linspace(0.0, 1.0, 4), (2, 1))
+    for tag, cmap, ends in (
+        ("listed", plt.colors.ListedColormap(["red", "blue"]),
+         ((255, 0, 0), (0, 0, 255))),
+        ("resampled", plt.colormaps["RdBu"].resampled(5),
+         ((103, 0, 31), (5, 48, 97))),
+    ):
+        fig, ax = plt.subplots(figsize=(4, 2))
+        ax.imshow(data, cmap=cmap, interpolation="nearest")
+        ax.set_axis_off()
+        path = tmp_path / f"{tag}.png"
+        fig.savefig(path, dpi=50)
+        pixels = Image.open(path).convert("RGB")
+        width, height = pixels.size
+        left = pixels.getpixel((width // 4, height // 2))
+        right = pixels.getpixel((width * 85 // 100, height // 2))
+        assert (left, right) == ends
+
+
 def test_colormap_registry_and_spine_selections():
     names = plt.colormaps()
     assert "viridis" in names

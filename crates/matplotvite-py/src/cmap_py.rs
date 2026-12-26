@@ -24,12 +24,15 @@ mod py {
         if !rgb.len().is_multiple_of(3) {
             return Err(PyValueError::new_err("a colormap table needs RGB triples"));
         }
-        let colors = rgb
+        let colors: Vec<[u8; 3]> = rgb
             .as_chunks::<3>()
             .0
             .iter()
             .map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect();
+        // The renderer resolves colormaps by name, so the table must also live
+        // in the core registry for images, contours and colorbars to find it.
+        cmap_data::register(name, colors.clone());
         custom()
             .lock()
             .map_err(|_| PyValueError::new_err("colormap registry is poisoned"))?

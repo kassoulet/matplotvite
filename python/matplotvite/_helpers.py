@@ -367,16 +367,25 @@ def _mathtext(text: Any, family: Any = None) -> str:
 _AUTO_CMAP_KEYS: set[str] = set()
 
 
-def _register_custom_cmap(cmap: Any, name: Any = None, anonymous: Any = False) -> Any:
-    """Add a `Colormap` built in Python to the table the renderer reads."""
-    base = str(name or getattr(cmap, "name", "custom"))
+def _cmap_table_rgb(cmap: Any) -> Any:
+    """The lookup table of a colormap, in the order it is sampled."""
     rgb = np.asarray(cmap._rgb, dtype=np.float64)
-    if rgb.ndim != 2 or rgb.shape[1] != 3 or not len(rgb):
+    if getattr(cmap, "_reverse", False) and len(rgb):
+        rgb = rgb[::-1]
+    return rgb
+
+
+def _register_custom_cmap(cmap: Any, name: Any = None, anonymous: Any = False) -> Any:
+    """Add a `Colormap` built in Python to the table the renderer reads.
+
+    The table is stored as given: a short table means a discrete colormap
+    with hard bands, as in Matplotlib. Do not resample it to 256 steps, or
+    the renderer draws a gradient instead of bands.
+    """
+    base = str(name or getattr(cmap, "name", "custom"))
+    table = _cmap_table_rgb(cmap)
+    if table.ndim != 2 or table.shape[1] != 3 or not len(table):
         raise ValueError(f"unsupported colormap: {cmap!r}")
-    positions = np.linspace(0.0, 1.0, rgb.shape[0])
-    samples = np.linspace(0.0, 1.0, 256)
-    table = np.stack([np.interp(samples, positions, rgb[:, channel])
-                      for channel in range(3)], axis=1)
     pixels = np.clip(table * 255.0, 0, 255).astype(np.uint8)
     if anonymous:
         # The key carries a fingerprint of the table, so different levels keep
@@ -393,7 +402,16 @@ def _register_custom_cmap(cmap: Any, name: Any = None, anonymous: Any = False) -
 def _cmap_name(cmap: Any) -> str:
     """Canonical registry name; `None` picks up the `image.cmap` rcParam."""
     if isinstance(cmap, Colormap):
-        return str(cmap.name)
+        name = str(cmap.name)
+        # A resampled or otherwise re-tabled colormap must not resolve back to
+        # the full registry table, or its bands are lost.
+        try:
+            known = get_cmap(name).N
+        except ValueError:
+            return name
+        if len(cmap._rgb) == known:
+            return name
+        return str(_register_custom_cmap(cmap, anonymous=True))
     if isinstance(cmap, _ListedColormap):
         name = str(getattr(cmap, "name", "custom"))
         if name in _CMAP_DATA and name not in _AUTO_CMAP_KEYS:

@@ -244,9 +244,14 @@ pub(super) fn add_images(
             [h, w] => {
                 // Smooth sampling needs the raster image path: ruviz's heatmap
                 // emits one flat-coloured cell per source pixel, so bilinear
-                // interpolation has no effect there.
+                // interpolation has no effect there. A short table means a
+                // discrete colormap with flat bands, which ruviz's heatmap
+                // blends between entries, so sample the colours here instead.
+                let table = cmap.rgb_table();
+                let discrete = table.len() > 1 && table.len() < 64;
                 if (*h).saturating_mul(*w) > MAX_SVG_HEATMAP_CELLS
                     || !matches!(interp, ImageInterpolation::Nearest)
+                    || discrete
                 {
                     let (lo, hi) = crate::image::image_value_range(&arr, *vmin, *vmax);
                     let span = if hi > lo { hi - lo } else { 1.0 };
