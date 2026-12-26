@@ -853,6 +853,14 @@ class Colorbar:
                      orientation=orientation, extend=extend,
                      extendrect=bool(extendrect),
                      extendfrac=_resolve_colorbar_extendfrac(extendfrac, bounds, extend))
+        # Matplotlib draws a colorbar built on a given axes over that whole
+        # box, not in a band beside the plot area of the box.
+        try:
+            box = ax.get_position()
+        except (AttributeError, TypeError):
+            box = None
+        if box is not None and hasattr(box, "bounds"):
+            entry["bounds"] = tuple(float(v) for v in box.bounds)
         ax._colorbar = entry
         fig = getattr(ax, "_fig", None)
         if fig is not None:

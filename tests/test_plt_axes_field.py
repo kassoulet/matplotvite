@@ -549,6 +549,17 @@ def test_standalone_colorbar_constructor_and_dividers(tmp_path):
     fig.savefig(tmp_path / "standalone-colorbar.png")
 
 
+def test_standalone_colorbar_fills_the_axes_it_is_built_on():
+    """`Colorbar(ax)` draws the bar over that whole axes box."""
+    fig, ax = plt.subplots(figsize=(6, 2))
+    norm = plt.colors.BoundaryNorm([0, 1, 2, 3, 4], 4, extend="both")
+    plt.Colorbar(ax, cmap=plt.get_cmap("viridis"), norm=norm,
+                orientation="horizontal", drawedges=True)
+    box = ax.get_position().bounds
+    assert tuple(ax._colorbar["bounds"]) == pytest.approx(box)
+    assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
+
+
 def test_colorbar_ticks_have_no_float_noise():
     fig, ax = plt.subplots(figsize=(5, 4))
     x = np.linspace(0, 4, 40)
