@@ -662,6 +662,30 @@ def test_constrained_layout_packs_each_subfigure_grid():
     plt.close("all")
 
 
+def test_subfigure_colorbar_location_takes_a_band_below_its_group():
+    """`location="bottom"` puts the bar under the axes it spans."""
+    plt.rcdefaults()
+    fig = plt.figure(layout="constrained", figsize=(8.0, 4.0))
+    left, right = fig.subfigures(1, 2)
+    left.subplots(1, 1).pcolormesh(np.random.rand(4, 4))
+    axes = right.subplots(1, 3)
+    for ax in axes.flat:
+        pc = ax.pcolormesh(np.random.rand(4, 4))
+    right.colorbar(pc, ax=axes, location="bottom")
+
+    fig._render_panels(100, False)
+
+    entry = axes.flat[0]._colorbar
+    assert entry["orientation"] == "horizontal"
+    strip = entry["bounds"]
+    # The bar is wide and thin, and it sits below every axes of the group.
+    assert strip[2] > strip[3]
+    assert strip[2] > axes.flat[0].get_position().width
+    for ax in axes.flat:
+        assert ax.get_position().y0 > strip[1] + strip[3] - 1e-6
+    plt.close("all")
+
+
 def test_constrained_layout_fits_each_aspect_locked_cell():
     """Cells with different aspect ratios each shrink inside their own cell."""
     plt.rcdefaults()

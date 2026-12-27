@@ -751,6 +751,21 @@ class Figure:
             if collection is None:
                 raise ValueError("colorbar needs an image or contour to describe")
             spec = collection._colorbar_spec()
+        # Matplotlib names the side of the axes the bar goes on; the side
+        # decides the orientation when the caller does not set one.
+        location = str(kwargs.pop("location", "") or "").lower()
+        if location:
+            if location not in ("left", "right", "top", "bottom"):
+                raise ValueError(f"unsupported colorbar location: {location!r}")
+            if location in ("top", "bottom") and not self._has_subfigure_axes():
+                # Only the group pass below a subfigure gives a bar a band
+                # under the axes it spans; this figure's grid keeps the
+                # vertical strip beside them.
+                kwargs.setdefault("orientation", "vertical")
+            else:
+                kwargs.setdefault(
+                    "orientation",
+                    "horizontal" if location in ("top", "bottom") else "vertical")
         orientation = str(kwargs.get("orientation", "vertical")).lower()
         if orientation not in ("horizontal", "vertical"):
             raise ValueError(f"unsupported colorbar orientation: {orientation!r}")
