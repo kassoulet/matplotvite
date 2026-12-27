@@ -1177,7 +1177,7 @@ pub(super) fn add_scatter(mut plot: Plot, p: &Panel) -> Plot {
 
 pub(super) fn add_contours(mut plot: Plot, p: &Panel) -> Plot {
     for item in &p.contours {
-        let (x, y, z, levels, linewidths, colors, cmap, _filled, opacity) = item;
+        let (x, y, z, levels, linewidths, colors, cmap, _filled, opacity, _hatches) = item;
         let Some((xs, ys, grid)) = contour_grid(p, x, y, z) else {
             continue;
         };

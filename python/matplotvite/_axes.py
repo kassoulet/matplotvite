@@ -2267,7 +2267,7 @@ class Axes(_PlotAxes, _StatsAxes, _FieldAxes, _DecorAxes):
                   for e in self.arrows]
         contours = [(c["x"], c["y"], c["z"], c["levels"], c["linewidths"],
                      [_norm_color(v) for v in c["colors"]], c["cmap"], c["filled"],
-                     c["alpha"])
+                     c["alpha"], list(c.get("hatches") or ()))
                     for c in self.contours]
         font = float(rcParams.get("font.size", 10.0))  # type: ignore[arg-type]
         legend_font = (float(self.legend_fontsize) if self.legend_fontsize is not None

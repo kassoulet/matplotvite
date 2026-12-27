@@ -1781,6 +1781,28 @@ def test_colorbar_on_a_given_axes_fills_it():
     assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
 
 
+def test_contourf_hatches_draw_inside_the_bands():
+    """`contourf(..., hatches=[...])` fills its bands with hatch lines."""
+    from PIL import Image
+
+    x = np.linspace(0.0, 1.0, 60)
+    y = np.linspace(0.0, 1.0, 60)
+    z = np.cos(x)[np.newaxis, :] + np.sin(y)[:, np.newaxis]
+
+    def dark_pixels(**kwargs):
+        fig, ax = plt.subplots(figsize=(2.0, 2.0), dpi=100)
+        ax.contourf(x, y, z, levels=[-1.5, 0.0, 1.5], cmap="viridis", **kwargs)
+        data = fig.savefig(None, format="png")
+        plt.close(fig)
+        import io
+        image = np.asarray(Image.open(io.BytesIO(data)).convert("L"))
+        return int((image < 60).sum())
+
+    plain = dark_pixels()
+    hatched = dark_pixels(hatches=["/", "-"])
+    assert hatched > plain + 200
+
+
 def test_antialiased_image_averages_shrunk_pixels(tmp_path):
     """`antialiased`/`auto` averages the source pixels when the image shrinks."""
     from PIL import Image

@@ -1839,6 +1839,7 @@ mod tests {
                 Cmap::parse("viridis"),
                 false,
                 1.0,
+                Vec::new(),
             ));
             let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
                 .expect("ruviz figure renders");
@@ -1907,6 +1908,7 @@ mod tests {
                 Cmap::parse("viridis"),
                 true,
                 1.0,
+                Vec::new(),
             ));
             let svg = render_figure((400, 300), (1, 1), &[panel], smoke_options("svg"))
                 .expect("ruviz figure renders");
@@ -1977,6 +1979,7 @@ mod tests {
                     Cmap::parse("viridis"),
                     filled,
                     1.0,
+                    Vec::new(),
                 ));
                 panel.colorbar = Some((
                     Cmap::parse("viridis"),
@@ -2060,6 +2063,7 @@ mod tests {
                     Cmap::parse("viridis"),
                     true,
                     1.0,
+                    Vec::new(),
                 ));
             }
             panel.colorbar = Some((
@@ -2161,6 +2165,7 @@ mod tests {
                 Cmap::parse(cmap),
                 true,
                 1.0,
+                Vec::new(),
             ));
         }
         panel.colorbar = Some((
@@ -2298,6 +2303,7 @@ mod tests {
                 Cmap::parse(cmap),
                 true,
                 1.0,
+                Vec::new(),
             ));
         }
         panel.colorbar = Some((
@@ -2366,6 +2372,7 @@ mod tests {
             Cmap::parse("viridis"),
             true,
             1.0,
+            Vec::new(),
         ));
         panel.colorbar = Some((
             Cmap::parse("viridis"),

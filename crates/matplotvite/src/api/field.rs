@@ -139,6 +139,7 @@ impl Axes<'_> {
             Cmap::parse("viridis"),
             filled,
             1.0,
+            Vec::new(),
         ));
         self.last = None;
         Ok(self)

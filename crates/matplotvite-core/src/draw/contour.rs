@@ -21,7 +21,7 @@ where
     {
         let chart_area = chart.plotting_area();
         let base = area.get_base_pixel();
-        for (x, y, z, levels, _linewidths, colors, cmap, filled, alpha) in &p.contours {
+        for (x, y, z, levels, _linewidths, colors, cmap, filled, alpha, _) in &p.contours {
             if !*filled || levels.len() < 2 {
                 continue;
             }
@@ -143,7 +143,7 @@ where
     {
         let chart_area = chart.plotting_area();
         let base = area.get_base_pixel();
-        for (x, y, z, levels, linewidths, colors, cmap, filled, alpha) in &p.contours {
+        for (x, y, z, levels, linewidths, colors, cmap, filled, alpha, _) in &p.contours {
             if *filled || levels.is_empty() {
                 continue;
             }

@@ -545,21 +545,23 @@ class _FieldAxes(_AxesMixinBase):
     def contour(self, *args: Any, levels: Any = None, colors: Any = None,
                 cmap: Any = None, linewidths: Any = None, alpha: Any = None,
                 locator: Any = None, norm: Any = None, colorizer: Any = None,
-                **kwargs: Any) -> Any:
+                hatches: Any = None, **kwargs: Any) -> Any:
         """Iso-lines of a 2-D array: `contour(Z)` or `contour(X, Y, Z)`, optionally
         followed by `levels`. Matplotlib contour kwargs are accepted."""
         cmap, norm = _colorizer_cmap_norm(colorizer, cmap, norm)
         return self._add_contour(args, levels, colors, cmap, False, linewidths,
-                                 alpha, locator, norm)
+                                 alpha, locator, norm, hatches,
+                                 kwargs.get("extend"))
 
     def contourf(self, *args: Any, levels: Any = None, colors: Any = None,
                  cmap: Any = None, linewidths: Any = None, alpha: Any = None,
                  locator: Any = None, norm: Any = None, colorizer: Any = None,
-                 **kwargs: Any) -> Any:
+                 hatches: Any = None, **kwargs: Any) -> Any:
         """Filled iso-bands of a 2-D array; takes the same forms as `contour`."""
         cmap, norm = _colorizer_cmap_norm(colorizer, cmap, norm)
         return self._add_contour(args, levels, colors, cmap, True, linewidths,
-                                 alpha, locator, norm)
+                                 alpha, locator, norm, hatches,
+                                 kwargs.get("extend"))
 
     def triplot(self, *args: Any, **kwargs: Any) -> Any:
         """Draw the edges of an unstructured triangular grid.
@@ -628,7 +630,8 @@ class _FieldAxes(_AxesMixinBase):
 
     def _add_contour(self, args: Any, levels: Any, colors: Any, cmap: Any,
                      filled: Any, linewidths: Any = None, alpha: Any = None,
-                     locator: Any = None, norm: Any = None) -> Any:
+                     locator: Any = None, norm: Any = None,
+                     hatches: Any = None, extend: Any = None) -> Any:
         x, y, z, levels = _contour_args(args, levels)
         levels = _levels(z, levels, allow_single=not filled, locator=locator)
         values = np.asarray(levels, dtype=float)
@@ -656,9 +659,19 @@ class _FieldAxes(_AxesMixinBase):
         opacity = 1.0 if alpha is None else float(alpha)
         if not np.isfinite(opacity):
             raise ValueError("alpha must be finite")
+        if hatches is None:
+            patterns: list[str] = []
+        elif isinstance(hatches, str):
+            patterns = [hatches]
+        else:
+            patterns = ["" if h is None else str(h) for h in hatches]
+        if patterns:
+            # Matplotlib cycles the list across every band it draws, and an
+            # open end adds its own band before the first level.
+            patterns = [patterns[i % len(patterns)] for i in range(len(values))]
         entry = dict(x=x, y=y, z=z, levels=levels, linewidths=widths,
                      colors=_colors(colors), cmap=_cmap_name(cmap), filled=filled,
-                     alpha=float(np.clip(opacity, 0.0, 1.0)))
+                     alpha=float(np.clip(opacity, 0.0, 1.0)), hatches=patterns)
         self.contours.append(entry)
         return ContourSet(entry, axes=self)
 

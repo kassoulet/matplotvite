@@ -596,7 +596,10 @@ pub struct Arrow {
     pub pivot: String,
 }
 
-/// (x, y, z, levels, linewidths, colors, colormap, filled, opacity).
+/// (x, y, z, levels, linewidths, colors, colormap, filled, opacity, hatches).
+///
+/// `hatches` holds one hatch string per level, cycled from the caller's list;
+/// an empty string draws no hatch for that level.
 pub type ContourItem = (
     OwnedArray1,
     OwnedArray1,
@@ -607,6 +610,7 @@ pub type ContourItem = (
     Cmap,
     bool,
     f64,
+    Vec<String>,
 );
 
 #[derive(Default)]

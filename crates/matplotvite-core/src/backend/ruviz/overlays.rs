@@ -501,7 +501,7 @@ pub(super) fn contour_fill_polygons<F>(
     map: &impl Fn(f64, f64) -> (f64, f64),
     mut emit: F,
 ) where
-    F: FnMut(&[(f64, f64)], RGBAColor),
+    F: FnMut(&[(f64, f64)], RGBAColor, usize),
 {
     let (rows, cols) = (ys.len(), xs.len());
     let bands = levels.len() - 1;
@@ -539,7 +539,7 @@ pub(super) fn contour_fill_polygons<F>(
                             .iter()
                             .map(|&(x, y)| map(x, y))
                             .collect();
-                    emit(&mapped, col);
+                    emit(&mapped, col, band);
                     continue;
                 }
                 let p00 = (xs[j], y0, z00);
@@ -552,7 +552,7 @@ pub(super) fn contour_fill_polygons<F>(
                         continue;
                     }
                     let mapped: Vec<(f64, f64)> = poly.iter().map(|&(x, y, _)| map(x, y)).collect();
-                    emit(&mapped, col);
+                    emit(&mapped, col, band);
                 }
             }
         }
@@ -566,6 +566,120 @@ pub(super) const MAX_VECTOR_CONTOUR_SAMPLES: usize = 40_000;
 pub(super) fn contour_fill_is_dense(xs: &[f64], ys: &[f64], levels: &[f64]) -> bool {
     let bands = levels.len().saturating_sub(1);
     xs.len().saturating_mul(ys.len()).saturating_mul(bands) > MAX_VECTOR_CONTOUR_SAMPLES
+}
+
+/// Add the hatch lines of one polygon to the path of its pattern.
+fn record_hatch(
+    hatch_paths: &mut Vec<(String, RGBAColor, tiny_skia::PathBuilder)>,
+    points: &[(f64, f64)],
+    pattern: &str,
+    colour: RGBAColor,
+    spacing: f64,
+) {
+    if pattern.is_empty() {
+        return;
+    }
+    let segments = hatch_segments(points, pattern, spacing);
+    if segments.is_empty() {
+        return;
+    }
+    let same =
+        |p: &str, c: RGBAColor| p == pattern && (c.0, c.1, c.2) == (colour.0, colour.1, colour.2);
+    let slot = hatch_paths.iter().position(|(p, c, _)| same(p, *c));
+    let index = match slot {
+        Some(index) => index,
+        None => {
+            hatch_paths.push((pattern.to_string(), colour, tiny_skia::PathBuilder::new()));
+            hatch_paths.len() - 1
+        }
+    };
+    let pb = &mut hatch_paths[index].2;
+    for ((ax, ay), (bx, by)) in segments {
+        pb.move_to(ax as f32, ay as f32);
+        pb.line_to(bx as f32, by as f32);
+    }
+}
+
+/// The line segments of one hatch pattern inside a polygon.
+///
+/// A hatch walks a family of parallel lines across the polygon at a fixed
+/// spacing and keeps the parts inside it, as Matplotlib clips its hatch
+/// patterns to each band. Every character of the pattern draws its own
+/// direction, so `//` repeats the same diagonal twice as often.
+fn hatch_segments(
+    points: &[(f64, f64)],
+    pattern: &str,
+    spacing: f64,
+) -> Vec<((f64, f64), (f64, f64))> {
+    let mut segments = Vec::new();
+    if points.len() < 3 || !spacing.is_finite() || spacing <= 0.0 {
+        return segments;
+    }
+    let mut directions: Vec<(f64, f64)> = Vec::new();
+    for c in pattern.chars() {
+        match c {
+            '/' => directions.push((1.0, -1.0)),
+            '\\' => directions.push((1.0, 1.0)),
+            '|' => directions.push((0.0, 1.0)),
+            '-' => directions.push((1.0, 0.0)),
+            '+' => {
+                directions.push((1.0, 0.0));
+                directions.push((0.0, 1.0));
+            }
+            'x' | 'X' => {
+                directions.push((1.0, -1.0));
+                directions.push((1.0, 1.0));
+            }
+            _ => {}
+        }
+    }
+    for (dx, dy) in directions {
+        let len = (dx * dx + dy * dy).sqrt();
+        let (dx, dy) = (dx / len, dy / len);
+        let (nx, ny) = (-dy, dx);
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for &(x, y) in points {
+            let t = x * nx + y * ny;
+            lo = lo.min(t);
+            hi = hi.max(t);
+        }
+        if !(lo.is_finite() && hi.is_finite()) {
+            continue;
+        }
+        // Matplotlib halves the first step, so a line sits in the middle of
+        // each tile instead of on its edge.
+        let mut t = (lo / spacing - 0.5).floor() * spacing + 0.5 * spacing;
+        while t <= hi {
+            let mut hits: Vec<f64> = Vec::new();
+            for i in 0..points.len() {
+                let a = points[i];
+                let b = points[(i + 1) % points.len()];
+                let da = a.0 * nx + a.1 * ny - t;
+                let db = b.0 * nx + b.1 * ny - t;
+                if (da > 0.0) == (db > 0.0) || da == db {
+                    continue;
+                }
+                let f = da / (da - db);
+                let px = a.0 + f * (b.0 - a.0);
+                let py = a.1 + f * (b.1 - a.1);
+                hits.push(px * dx + py * dy);
+            }
+            hits.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            for pair in hits.chunks(2) {
+                if pair.len() < 2 || pair[1] - pair[0] <= 0.5 {
+                    continue;
+                }
+                let (bx, by) = (t * nx, t * ny);
+                segments.push((
+                    (bx + pair[0] * dx, by + pair[0] * dy),
+                    (bx + pair[1] * dx, by + pair[1] * dy),
+                ));
+            }
+            t += spacing;
+        }
+    }
+    segments
 }
 
 pub(super) fn append_contour_polygon(pb: &mut tiny_skia::PathBuilder, points: &[(f64, f64)]) {
@@ -612,7 +726,11 @@ pub(super) fn filled_contours_svg(
     };
     let mut out = String::new();
     let mut paths: Vec<(RGBAColor, tiny_skia::PathBuilder)> = Vec::new();
-    for (x, y, z, levels, _linewidths, colors, cmap, filled, opacity) in &p.contours {
+    // Matplotlib repeats a hatch line every sixth of an inch.
+    let hatch_spacing = panel_dpi(p) / 6.0;
+    // Hatch lines, kept in one path per pattern so each pattern strokes once.
+    let mut hatch_paths: Vec<(String, RGBAColor, tiny_skia::PathBuilder)> = Vec::new();
+    for (x, y, z, levels, _linewidths, colors, cmap, filled, opacity, hatches) in &p.contours {
         if !*filled || levels.len() < 2 {
             continue;
         }
@@ -630,7 +748,7 @@ pub(super) fn filled_contours_svg(
                 cmap,
                 opacity,
                 &map,
-                |points, col| {
+                |points, col, band| {
                     let key = (col.0, col.1, col.2, col.3.to_bits());
                     let index = paths
                         .iter()
@@ -642,6 +760,18 @@ pub(super) fn filled_contours_svg(
                         append_contour_polygon(&mut pb, points);
                         paths.push((col, pb));
                     }
+                    let pattern = hatches
+                        .get(band % hatches.len().max(1))
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    // Matplotlib hatches in the band's edge colour; an
+                    // explicit colour list is that edge, the colormap is not.
+                    let ink = if colors.is_empty() {
+                        RGBAColor(0, 0, 0, 1.0)
+                    } else {
+                        col
+                    };
+                    record_hatch(&mut hatch_paths, points, pattern, ink, hatch_spacing);
                 },
             );
         } else {
@@ -654,11 +784,25 @@ pub(super) fn filled_contours_svg(
                 cmap,
                 opacity,
                 &map,
-                |points, col| out.push_str(&seam_polygon_svg(points, col)),
+                |points, col, band| {
+                    out.push_str(&seam_polygon_svg(points, col));
+                    let pattern = hatches
+                        .get(band % hatches.len().max(1))
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    // Matplotlib hatches in the band's edge colour; an
+                    // explicit colour list is that edge, the colormap is not.
+                    let ink = if colors.is_empty() {
+                        RGBAColor(0, 0, 0, 1.0)
+                    } else {
+                        col
+                    };
+                    record_hatch(&mut hatch_paths, points, pattern, ink, hatch_spacing);
+                },
             );
         }
     }
-    if !paths.is_empty() {
+    if !paths.is_empty() || !hatch_paths.is_empty() {
         let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
             .ok_or("failed to allocate contour raster layer")?;
         for (col, pb) in paths {
@@ -688,6 +832,32 @@ pub(super) fn filled_contours_svg(
                 &path,
                 &paint,
                 &outline,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        let hatch_stroke = tiny_skia::Stroke {
+            width: (panel_dpi(p) / 72.0).max(1.0) as f32,
+            ..Default::default()
+        };
+        for (_, colour, pb) in hatch_paths {
+            let Some(path) = pb.finish() else {
+                continue;
+            };
+            let paint = tiny_skia::Paint {
+                shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
+                    colour.0,
+                    colour.1,
+                    colour.2,
+                    (colour.3.clamp(0.0, 1.0) * 255.0).round() as u8,
+                )),
+                anti_alias: true,
+                ..Default::default()
+            };
+            pixmap.stroke_path(
+                &path,
+                &paint,
+                &hatch_stroke,
                 tiny_skia::Transform::identity(),
                 None,
             );
