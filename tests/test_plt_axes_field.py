@@ -1781,6 +1781,21 @@ def test_colorbar_on_a_given_axes_fills_it():
     assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
 
 
+def test_a_narrow_panel_keeps_its_image_inside_its_box():
+    """A panel under an inch wide draws its image on the axes box."""
+    from PIL import Image
+
+    fig = plt.figure(figsize=(6.4, 4.8), dpi=100)
+    ax = fig.add_axes((0.2, 0.3, 0.073, 0.4))
+    ax.pcolormesh(np.random.rand(10, 10))
+    data = fig.savefig(None, format="png", dpi=100)
+    plt.close(fig)
+    image = np.asarray(Image.open(io.BytesIO(data)).convert("RGB")).astype(int)
+    coloured = np.where((image.max(2) - image.min(2)) > 20)[1]
+    assert coloured.min() >= 127
+    assert coloured.max() <= 176
+
+
 def test_contourf_hatches_draw_inside_the_bands():
     """`contourf(..., hatches=[...])` fills its bands with hatch lines."""
     from PIL import Image

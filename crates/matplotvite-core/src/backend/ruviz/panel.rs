@@ -570,8 +570,8 @@ pub(super) fn render_panel_svg(
                 plot = plot.ylim(ylo, yhi);
             }
         }
-        let strip_count = (height as f64 / 2.5).clamp(48.0, 360.0) as usize;
-        plot = add_images(plot, p, figure_size, (width, height))?;
+        let strip_count = (render_size.1 as f64 / 2.5).clamp(48.0, 360.0) as usize;
+        plot = add_images(plot, p, figure_size, render_size)?;
         plot = add_bars(plot, p);
         plot = add_patches_and_collections(plot, p, strip_count);
         plot = add_series(plot, p, render_size.0 as usize);
@@ -697,7 +697,7 @@ pub(super) fn render_panel_svg(
             let area = area
                 .as_ref()
                 .map(|a| (a.left, a.top, a.width, a.height))
-                .unwrap_or((0.0, 0.0, width as f64, height as f64));
+                .unwrap_or((0.0, 0.0, render_size.0 as f64, render_size.1 as f64));
             let fg = p
                 .foreground
                 .map(|c| c.rgba())
@@ -714,7 +714,9 @@ pub(super) fn render_panel_svg(
     }
     if p.colorbar.is_some() {
         if let Some(area) = &area {
-            body.push_str(&colorbar_svg(p, area, width, height, dpi));
+            // The body is drawn at the render size and scaled to the requested
+            // size at the end, so every overlay works in render coordinates.
+            body.push_str(&colorbar_svg(p, area, render_size.0, render_size.1, dpi));
         }
     }
     if !p.twin.is_empty() && !p.axis_off {

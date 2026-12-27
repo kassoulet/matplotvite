@@ -123,12 +123,41 @@ pub(super) fn panel_dpi(p: &Panel) -> f64 {
     p.dpi.round().clamp(16.0, 600.0)
 }
 
+/// The share of the panel the plot area covers, as (width, height) fractions.
+pub(super) fn plot_area_fractions(p: &Panel) -> (f64, f64) {
+    let margins = plot_bounds_margins(p);
+    match margins {
+        Some(MarginConfig::Proportional {
+            left,
+            right,
+            top,
+            bottom,
+        }) => (
+            (1.0 - f64::from(left) - f64::from(right)).max(0.0),
+            (1.0 - f64::from(top) - f64::from(bottom)).max(0.0),
+        ),
+        _ => (0.7, 0.7),
+    }
+}
+
 /// ruviz clamps each side to at least one inch and rejects canvases smaller
 /// than 100x100 pixels. Render small panels at that minimum and scale the
-/// result back to the requested size.
+/// result back to the requested size. It also drops the margins and uses its
+/// own when the plot area would be 50 pixels or less, which pushes the plot
+/// area off the axes box, so render big enough for the real plot area.
 pub(super) fn panel_render_size(p: &Panel, width: u32, height: u32) -> (u32, u32) {
     let min = (panel_dpi(p).ceil() as u32).max(100);
-    (width.max(min), height.max(min))
+    let (fx, fy) = plot_area_fractions(p);
+    let need = |fraction: f64, have: u32| -> u32 {
+        if fraction <= 0.0 || f64::from(have) * fraction > 50.0 {
+            have
+        } else {
+            (50.5 / fraction).ceil() as u32
+        }
+    };
+    let w = width.max(min);
+    let h = height.max(min);
+    (need(fx, w), need(fy, h))
 }
 
 /// Convert a matplotlib marker area (`s`, in points squared) to ruviz's
