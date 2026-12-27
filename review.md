@@ -1,7 +1,10 @@
 # Review: performance, security and Matplotlib parity
 
-Scope: `main` after the workspace split, Axes refactor and 0.7 corpus work.
-Results on this tree: Python suite **590 passed, 5 skipped**;
+Scope: `main` after the workspace split, the Axes refactor, the 0.7 corpus work
+and the 0.8 plot families. The rows below A4s are the static-parity fixes that
+follow the corpus metric (current sum of `mismatch_pct`: **5826.40** over 423
+scored cases).
+Results on this tree: Python suite **898 passed, 11 skipped**;
 `cargo test --workspace --all-targets` passes; `ruff`, `cargo fmt`,
 `cargo clippy --workspace --all-targets -- -D warnings` and pre-commit are
 clean.

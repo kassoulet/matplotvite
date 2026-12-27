@@ -357,7 +357,10 @@ process and never links a system graphics library.
   depth. Other formats use Pillow when it is installed
 - `contour(X, Y, Z, levels=, colors=, cmap=, linewidths=, alpha=)` — contour
   lines computed by marching squares
-- `contourf(X, Y, Z, levels=, colors=, cmap=, alpha=)` — filled contour bands
+- `contourf(X, Y, Z, levels=, colors=, cmap=, alpha=, hatches=)` — filled contour
+  bands, with hatched bands when `hatches=` gives one pattern per band
+  (`contour` takes `hatches=` too, and an explicit `colors=` list colours the
+  hatch, as matplotlib draws it in the band's edge colour)
 - `contours.clabel(levels=, fmt=, colors=, fontsize=)` — labels each contour level
   at the midpoint of its longest segment (`manual=True` raises)
 - `pcolormesh(X, Y, Z, cmap=, vmin=, vmax=)` — quad mesh, drawn as an image
@@ -371,7 +374,11 @@ process and never links a system graphics library.
 - `colormaps`, `get_cmap(name)`, `cm` and `set_cmap` — all 182 matplotlib colormap
   names (including every `_r` reversal). The colour tables are embedded
   in the wheel, so matplotlib is not needed at runtime
-- `colorbar(mappable, ax=, label=)` — gradient strip with min/mid/max ticks, one per axes
+- `colorbar(mappable, ax=, label=, location=, orientation=, extend=, extendfrac=,
+  fraction=, aspect=, shrink=)` — gradient strip with min/mid/max ticks, one per
+  axes. `location=`/`orientation=` pick the side, `extend=` draws the open ends
+  inside the bar's box, and a bar for a contour set takes the set's `extend` and
+  `extendfrac` when the call gives none
 - `Colorbar(ax, cmap=, norm=, boundaries=, orientation=, drawedges=, extend=, extendfrac=)`
   — builds a vertical or horizontal colorbar directly, with its own axes geometry.
   `extend=` adds triangular or rectangular ends, with `extendfrac` lengths

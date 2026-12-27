@@ -10,7 +10,8 @@
 
 - **Current version: 0.7.0** — milestones 0.1 through 0.7 are complete. Since 0.6.0 it clips series to the axes rectangle and closes the remaining Matplotlib gallery API errors: custom and function scales, custom and geographic projections, 3-D/skew compatibility shims, `polar=True` axes construction, standard-library PNG `imread`, polar bar linewidths, `FT2Font` glyph/kerning queries, and `cbook.boxplot_stats`. It also adds musllinux wheels and creation-order legend entries. The Rust code is now a Cargo workspace: `matplotvite-core` builds without Python, `matplotvite` exposes the native builder, and `matplotvite-py` is the thin extension module. On the Python side, `Axes` is split into plotting, statistics, field and decoration mixins.
 - **0.7 (released)** — widens the parity corpus (Matplotlib's own tests and example gallery, Seaborn's gallery) and adds pandas `.plot()` compatibility. The checked-in corpus metadata, Seaborn wrapper pixel diffs and pandas backend are all included.
-- **0.8** turns the Seaborn needs-API ranking into plot families: joint/marginal axes, FacetGrid/PairGrid grids, hue grouping with confidence bands, and the distribution/composition plots.
+- **0.8** turns the Seaborn needs-API ranking into plot families: joint/marginal axes, FacetGrid/PairGrid grids, hue grouping with confidence bands, and the distribution/composition plots. Every item below is done except `clustermap`, which is not planned.
+- **After 0.8 — static parity** — the work now follows the Matplotlib corpus metric: sum of `mismatch_pct` over the scored cases, currently **5826.40** over 423 scored cases. Each change is measured with a full run and must not raise that sum. The remaining gaps are listed in *Static parity gaps* below.
 - Interactive/GUI work built on **GPUI** is planned for a later version, after 0.6.
 
 ---
@@ -247,7 +248,7 @@
 
 ---
 
-## 🎯 0.8 — Plot families the Seaborn gallery asks for
+## ✅ 0.8 — Plot families the Seaborn gallery asks for (done, unreleased)
 
 > Goal: turn the needs-API ranking into actual plot families, so seaborn-style figures can be expressed
 > through our Matplotlib surface. The order below follows how many of Seaborn's 48 needs-API gallery
@@ -281,6 +282,51 @@
 
 ### Not planned
 - [ ] `clustermap` — hierarchical clustering and dendrogram layout need SciPy, which the dependency-free renderer does not take on
+
+---
+
+## 🔧 Static parity gaps (working list)
+
+> The corpus ships no failure list any more: 495 of 526 cases render, and the
+> remaining difference is pixels. This is the gap list the metric points at.
+> Each line names the cause we already found, so the next change starts from a
+> diagnosis instead of a screenshot.
+
+Worst cases in the current run (423 scored):
+
+| Case | Mismatch |
+|------|----------|
+| `test_colorbar/test_colorbar_contourf_extend_patches` | 67.3 % |
+| `test_colorbar/test_colorbar_extend_drawedges` | 66.5 % |
+| `test_figure/test_subfigure_ss` | 64.5 % |
+| `test_image/test_rgba_antialias` | 63.3 % |
+| `test_axes/test_contour_hatching` | 59.5 % |
+| `test_offsetbox/test_offsetbox_clipping` | 58.9 % |
+| `test_figure/test_subfigure` | 57.6 % |
+| `test_contour/test_hatch_colors` | 57.1 % |
+| `test_figure/test_subfigure_double` | 56.4 % |
+| `test_axes/test_pcolormesh` | 55.6 % |
+
+Known causes, not yet fixed:
+
+- [ ] A filled contour does not draw the `extend=` under and over bands, so an
+      extended `contourf` loses its lowest and highest colours at the edges of
+      the data (`test_colorbar_contourf_extend_patches`, `contourf_extend`)
+- [ ] A colorbar does not draw the `drawedges` dividers between its bands
+      (`test_colorbar_extend_drawedges`)
+- [ ] A colorbar ignores `boundaries=` and `alpha=`
+- [ ] A subfigure grid gives its cells about half the width Matplotlib gives
+      them, so its panels are narrow and the bar beside them moves
+      (`test_subfigure_ss`, `test_subfigure_double`)
+- [ ] A subfigure case with a `fig.legend` has no legend box, and the subfigure
+      face colours are not drawn (`test_subfigure`, `test_subfigure_ss`)
+- [ ] A contour hatch keeps its own density and phase, so it is sparser and
+      shifted against Matplotlib's dpi/6 spacing (`test_contour_hatching`,
+      `test_hatch_colors`)
+- [ ] `imshow(interpolation_stage=)` is accepted but does not change the
+      sampling point
+- [ ] `location=` on a colorbar gives a band only under a subfigure group; a
+      plain figure grid keeps the vertical strip beside the axes
 
 ---
 

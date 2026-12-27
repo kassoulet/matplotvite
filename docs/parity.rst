@@ -29,6 +29,29 @@ The full corpus run currently renders 495 of 526 cases, with 0 failures, 26
 unsupported cases and 5 intentionally blank cases. Pixel metrics remain in the
 gallery manifest so a successful render is not mistaken for visual parity.
 
+How to read the metrics
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Each rendered case records two numbers against its Matplotlib baseline, read
+through matplotlib itself:
+
+- ``mismatch_pct`` is the share of figure pixels whose colour differs from the
+  baseline by more than the comparison tolerance. It is the headline number.
+- ``rms`` is the root mean square of the per-channel difference over the whole
+  image. It also counts small colour shifts that stay under the tolerance.
+
+A case is scored only when its baseline image can be read. A local run without
+``pypdfium2``, ``cairosvg`` and Ghostscript scores the PNG baselines only, so it
+scores about 420 of the 495 rendered cases; the rest compare PDF, SVG or EPS
+baselines.
+
+We track the **sum of ``mismatch_pct`` over the scored cases**, not the mean,
+because it moves with the number of cases and shows a real change in a single
+case. A change must not raise that sum. On this tree the 423 scored cases sum to
+**5826.40** points, a mean of 13.8 % per case. A handful of cases sit far above
+that mean; they are the working list in
+`ROADMAP.md <https://github.com/kassoulet/matplotvite/blob/main/ROADMAP.md>`_.
+
 Seaborn wrapper scenes
 ----------------------
 
