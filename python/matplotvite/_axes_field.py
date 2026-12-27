@@ -671,7 +671,8 @@ class _FieldAxes(_AxesMixinBase):
             patterns = [patterns[i % len(patterns)] for i in range(len(values))]
         entry = dict(x=x, y=y, z=z, levels=levels, linewidths=widths,
                      colors=_colors(colors), cmap=_cmap_name(cmap), filled=filled,
-                     alpha=float(np.clip(opacity, 0.0, 1.0)), hatches=patterns)
+                     alpha=float(np.clip(opacity, 0.0, 1.0)), hatches=patterns,
+                     extend=str(extend or "neither").lower())
         self.contours.append(entry)
         return ContourSet(entry, axes=self)
 

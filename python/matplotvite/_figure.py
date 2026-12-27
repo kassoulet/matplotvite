@@ -775,11 +775,13 @@ class Figure:
                             else spec.get("ticks")),
                      format=kwargs.get("format"),
                      orientation=orientation,
-                     extend=str(kwargs.get("extend", "neither")).lower(),
+                     extend=str(kwargs.get("extend")
+                                or spec.get("extend") or "neither").lower(),
                      extendrect=bool(kwargs.get("extendrect", False)),
                      extendfrac=_resolve_colorbar_extendfrac(
                          kwargs.get("extendfrac"), None,
-                         str(kwargs.get("extend", "neither")).lower()))
+                         str(kwargs.get("extend")
+                             or spec.get("extend") or "neither").lower()))
         strip, parent = _colorbar_axes_bounds(
             axes, orientation, kwargs.get("fraction", 0.15),
             kwargs.get("pad", 0.05), kwargs.get("shrink", 1.0),

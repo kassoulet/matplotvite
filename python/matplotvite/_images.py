@@ -274,7 +274,9 @@ class ContourSet:
 
     def _colorbar_spec(self) -> Any:
         lv = self._e["levels"]
-        return dict(cmap=self._e["cmap"], vmin=lv[0], vmax=lv[-1], ticks=lv)
+        # A colorbar for a contour set takes its open ends from the set.
+        return dict(cmap=self._e["cmap"], vmin=lv[0], vmax=lv[-1], ticks=lv,
+                    extend=self._e.get("extend"))
 
 
 class BboxImage:
