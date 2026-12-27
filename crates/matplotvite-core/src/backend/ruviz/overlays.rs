@@ -178,6 +178,26 @@ pub(super) fn colorbar_svg(
     {
         return String::new();
     }
+    // Matplotlib shrinks the bar inside its slot, so the extension triangles
+    // or rectangles fill the freed band and stay inside the slot.
+    let slot = (x0, x1, y0, y1);
+    let open_low = matches!(extend.as_str(), "min" | "both");
+    let open_high = matches!(extend.as_str(), "max" | "both");
+    let frac = (*extendfrac).clamp(0.0, 1.0);
+    let inner = if horizontal {
+        (slot.1 - slot.0)
+            / (1.0 + if open_low { frac } else { 0.0 } + if open_high { frac } else { 0.0 })
+    } else {
+        (slot.3 - slot.2)
+            / (1.0 + if open_low { frac } else { 0.0 } + if open_high { frac } else { 0.0 })
+    };
+    let band_low = if open_low { inner * frac } else { 0.0 };
+    let band_high = if open_high { inner * frac } else { 0.0 };
+    let (x0, x1, y0, y1) = if horizontal {
+        (slot.0 + band_low, slot.1 - band_high, slot.2, slot.3)
+    } else {
+        (slot.0, slot.1, slot.2 + band_high, slot.3 - band_low)
+    };
     let (lo, hi) = (*limits)
         .map(|(a, b)| (a.min(b), a.max(b)))
         .unwrap_or((vmin.min(*vmax), vmin.max(*vmax)));
@@ -239,18 +259,16 @@ pub(super) fn colorbar_svg(
         "fill=\"none\" stroke=\"{}\" stroke-width=\"1\"",
         svg_rgb(frame)
     );
-    let span = if horizontal { x1 - x0 } else { y1 - y0 };
-    let tri = (span * (*extendfrac).clamp(0.0, 1.0)).round();
     let low_color = cmap.sample(0.0);
     let high_color = cmap.sample(1.0);
     let low_fill = svg_rgb(RGBAColor(low_color[0], low_color[1], low_color[2], 1.0));
     let high_fill = svg_rgb(RGBAColor(high_color[0], high_color[1], high_color[2], 1.0));
-    if matches!(extend.as_str(), "min" | "both") {
+    if open_low {
         if *extendrect {
             let (rx, ry, rw, rh) = if horizontal {
-                (x0 - tri, y0, tri, y1 - y0)
+                (slot.0, y0, band_low, y1 - y0)
             } else {
-                (x0, y1, x1 - x0, tri)
+                (x0, y1, x1 - x0, band_low)
             };
             let _ = writeln!(
                 out,
@@ -261,14 +279,14 @@ pub(super) fn colorbar_svg(
             let points = if horizontal {
                 format!(
                     "{x0:.2},{y0:.2} {x0:.2},{y1:.2} {:.2},{:.2}",
-                    x0 - tri,
+                    slot.0,
                     (y0 + y1) / 2.0
                 )
             } else {
                 format!(
                     "{x0:.2},{y1:.2} {x1:.2},{y1:.2} {:.2},{:.2}",
                     (x0 + x1) / 2.0,
-                    y1 + tri
+                    slot.3
                 )
             };
             let _ = writeln!(
@@ -278,12 +296,12 @@ pub(super) fn colorbar_svg(
             );
         }
     }
-    if matches!(extend.as_str(), "max" | "both") {
+    if open_high {
         if *extendrect {
             let (rx, ry, rw, rh) = if horizontal {
-                (x1, y0, tri, y1 - y0)
+                (x1, y0, band_high, y1 - y0)
             } else {
-                (x0, y0 - tri, x1 - x0, tri)
+                (x0, slot.2, x1 - x0, band_high)
             };
             let _ = writeln!(
                 out,
@@ -294,14 +312,14 @@ pub(super) fn colorbar_svg(
             let points = if horizontal {
                 format!(
                     "{x1:.2},{y0:.2} {x1:.2},{y1:.2} {:.2},{:.2}",
-                    x1 + tri,
+                    slot.1,
                     (y0 + y1) / 2.0
                 )
             } else {
                 format!(
                     "{x0:.2},{y0:.2} {x1:.2},{y0:.2} {:.2},{:.2}",
                     (x0 + x1) / 2.0,
-                    y0 - tri
+                    slot.2
                 )
             };
             let _ = writeln!(

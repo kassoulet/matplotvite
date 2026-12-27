@@ -1,4 +1,5 @@
 """Image, contour and colorbar artists."""
+import contextlib
 import math as _math
 from typing import TYPE_CHECKING, Any
 
@@ -860,7 +861,26 @@ class Colorbar:
         except (AttributeError, TypeError):
             box = None
         if box is not None and hasattr(box, "bounds"):
-            entry["bounds"] = tuple(float(v) for v in box.bounds)
+            slot = tuple(float(v) for v in box.bounds)
+            entry["bounds"] = slot
+            # Matplotlib's axes locator shrinks this axes, so the bar covers
+            # what is left of the slot and the extensions use the rest.
+            frac = float(entry["extendfrac"])
+            open_low = extend in ("min", "both")
+            open_high = extend in ("max", "both")
+            total = 1.0 + (frac if open_low else 0.0) + (frac if open_high else 0.0)
+            x, y, w, h = slot
+            if orientation == "horizontal":
+                x += w * (frac / total if open_low else 0.0)
+                w /= total
+            else:
+                y += h * (frac / total if open_high else 0.0)
+                h /= total
+            with contextlib.suppress(AttributeError, TypeError):
+                ax.set_position((x, y, w, h))
+        # Matplotlib's colorbar axes shows the colorbar, not data ticks.
+        if hasattr(ax, "_axis_off"):
+            ax._axis_off = True
         ax._colorbar = entry
         fig = getattr(ax, "_fig", None)
         if fig is not None:

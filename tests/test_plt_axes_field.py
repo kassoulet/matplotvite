@@ -550,14 +550,25 @@ def test_standalone_colorbar_constructor_and_dividers(tmp_path):
 
 
 def test_standalone_colorbar_fills_the_axes_it_is_built_on():
-    """`Colorbar(ax)` draws the bar over that whole axes box."""
+    """`Colorbar(ax)` uses that whole axes box, extensions included."""
     fig, ax = plt.subplots(figsize=(6, 2))
     norm = plt.colors.BoundaryNorm([0, 1, 2, 3, 4], 4, extend="both")
+    slot = ax.get_position().bounds
     plt.Colorbar(ax, cmap=plt.get_cmap("viridis"), norm=norm,
                 orientation="horizontal", drawedges=True)
-    box = ax.get_position().bounds
-    assert tuple(ax._colorbar["bounds"]) == pytest.approx(box)
-    assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(box)
+    assert tuple(ax._colorbar["bounds"]) == pytest.approx(slot)
+    assert tuple(ax._panel()["colorbar_bounds"]) == pytest.approx(slot)
+    # Matplotlib's axes locator shrinks this axes by the two extensions, so
+    # the bar and the two triangles together fill the slot.
+    frac = ax._colorbar["extendfrac"]
+    total = 1.0 + 2.0 * frac
+    bar = ax.get_position().bounds
+    assert bar[0] == pytest.approx(slot[0] + slot[2] * frac / total)
+    assert bar[2] == pytest.approx(slot[2] / total)
+    assert bar[1] == pytest.approx(slot[1])
+    assert bar[3] == pytest.approx(slot[3])
+    # The colorbar axes draws the bar, not the 0..1 data ticks underneath.
+    assert ax._panel()["axis_off"] is True
 
 
 def test_colorbar_ticks_have_no_float_noise():
